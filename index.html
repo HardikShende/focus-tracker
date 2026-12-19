@@ -132,6 +132,21 @@
           <!-- Session items are populated safely by app.js -->
         </ul>
       </section>
+
+      <section class="card weekly-card" aria-labelledby="weekly-heading">
+        <div class="card-header">
+          <h2 id="weekly-heading" class="card-title">Last 7 Days</h2>
+          <span id="weekly-total" class="weekly-total">0m total</span>
+        </div>
+
+        <div id="weekly-chart" class="weekly-chart" role="img" aria-label="Bar chart of focus time over the last 7 days">
+          <!-- 7 day columns are populated safely by app.js -->
+        </div>
+
+        <p id="weekly-empty-note" class="chart-empty-note" hidden>
+          Complete a session to see your 7-day trend.
+        </p>
+      </section>
     </main>
   </div>
 </body>

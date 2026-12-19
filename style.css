@@ -607,6 +607,117 @@ body {
 }
 
 /* ==========================================================================
+   Last 7 Days Bar Chart
+   ========================================================================== */
+.weekly-total {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.weekly-chart {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.5rem;
+  padding: 1rem 0.65rem 0.85rem;
+  background-color: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.chart-column {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.chart-value {
+  /* Fixed minimum height keeps all 7 bar tracks lined up even if a value wraps */
+  min-height: 2.3em;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.72rem;
+  line-height: 1.15;
+  color: var(--color-text-muted);
+  word-break: break-word;
+}
+
+.chart-bar-track {
+  width: 100%;
+  max-width: 40px;
+  height: 136px;
+  display: flex;
+  align-items: flex-end;
+  background-color: var(--color-surface-elevated);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.chart-bar-fill {
+  width: 100%;
+  height: 0%;
+  background-color: var(--color-text-subtle);
+  border-radius: 6px 6px 0 0;
+  transition: height 0.25s ease, background-color 0.2s ease;
+}
+
+.chart-bar-fill.chart-bar-has-value {
+  min-height: 4px;
+}
+
+.chart-column-today .chart-bar-fill {
+  background-color: var(--color-primary);
+}
+
+.chart-column-today .chart-value {
+  color: var(--color-primary);
+  font-weight: 700;
+}
+
+.chart-day-label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.chart-weekday {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.chart-day-number {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--color-text-subtle);
+}
+
+.chart-column-today .chart-weekday {
+  color: var(--color-primary);
+}
+
+.chart-column-today .chart-day-number {
+  color: var(--color-text);
+}
+
+.chart-empty-note {
+  margin: 0.85rem 0 0;
+  text-align: center;
+  font-size: 0.9rem;
+  color: var(--color-text-muted);
+}
+
+/* ==========================================================================
    Responsive Adjustments (phones and narrow screens down to 360px)
    ========================================================================== */
 @media (max-width: 520px) {
@@ -634,5 +745,26 @@ body {
   .today-summary {
     flex-direction: column;
     align-items: flex-start;
+  }
+
+  .weekly-chart {
+    gap: 0.25rem;
+    padding: 0.85rem 0.4rem 0.75rem;
+  }
+
+  .chart-value {
+    font-size: 0.65rem;
+  }
+
+  .chart-weekday {
+    font-size: 0.68rem;
+  }
+
+  .chart-day-number {
+    font-size: 0.65rem;
+  }
+
+  .chart-bar-track {
+    height: 116px;
   }
 }

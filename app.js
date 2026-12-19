@@ -41,6 +41,9 @@ const elements = {
   todayTotal: document.getElementById("today-total"),
   todayEmpty: document.getElementById("today-empty"),
   todaySessionsList: document.getElementById("today-sessions-list"),
+  weeklyTotal: document.getElementById("weekly-total"),
+  weeklyChart: document.getElementById("weekly-chart"),
+  weeklyEmptyNote: document.getElementById("weekly-empty-note"),
 };
 
 // ==========================================================================
@@ -308,6 +311,62 @@ function getLocalDateString(date) {
   return year + "-" + month + "-" + day;
 }
 
+// Generate the 7 local "YYYY-MM-DD" date strings from 6 days ago up to today.
+function getLastSevenDateStrings() {
+  const dateStrings = [];
+  // Anchor at local noon so subtracting days never skips/repeats around DST transitions.
+  const baseDate = new Date();
+  baseDate.setHours(12, 0, 0, 0);
+
+  for (let daysAgo = 6; daysAgo >= 0; daysAgo -= 1) {
+    const dayDate = new Date(baseDate.getTime());
+    dayDate.setDate(baseDate.getDate() - daysAgo);
+    dateStrings.push(getLocalDateString(dayDate));
+  }
+
+  return dateStrings;
+}
+
+// Format seconds compactly for the chart labels (for example: "0m", "<1m", "45m", "1h 20m").
+function formatChartMinutes(totalSeconds) {
+  const safeSeconds = Math.max(0, Math.floor(totalSeconds));
+
+  if (safeSeconds === 0) {
+    return "0m";
+  }
+
+  if (safeSeconds < 60) {
+    return "<1m";
+  }
+
+  const totalMinutes = Math.floor(safeSeconds / 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+
+  if (hours > 0 && minutes > 0) {
+    return hours + "h " + minutes + "m";
+  }
+  if (hours > 0) {
+    return hours + "h";
+  }
+  return minutes + "m";
+}
+
+// Build the short weekday and day number displayed beneath each chart bar.
+function getChartDayLabel(dateString, isToday) {
+  const weekdayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const parts = dateString.split("-");
+  const year = Number(parts[0]);
+  const monthIndex = Number(parts[1]) - 1;
+  const dayNumber = Number(parts[2]);
+  const localDate = new Date(year, monthIndex, dayNumber, 12, 0, 0, 0);
+
+  return {
+    weekday: isToday ? "Today" : weekdayNames[localDate.getDay()],
+    dayNumber: String(dayNumber),
+  };
+}
+
 // Generate a unique ID for each saved session.
 // Falls back to timestamp + random digits when crypto.randomUUID is unavailable (e.g. file://).
 function createSessionId() {
@@ -534,6 +593,7 @@ function deleteSession(sessionId) {
   saveSessions(state.sessions);
   renderTodayPanel();
   renderGoalAndStreak();
+  renderWeeklyChart();
 }
 
 // Validate and save a new custom label entered by the user.
@@ -778,12 +838,89 @@ function renderGoalAndStreak() {
   }
 }
 
+// Render the Last 7 Days vertical bar chart using plain HTML and CSS.
+function renderWeeklyChart() {
+  const dateStrings = getLastSevenDateStrings();
+  const totalsByDate = groupSecondsByDate(state.sessions);
+  const dayTotals = [];
+
+  let maxSeconds = 0;
+  let weekTotalSeconds = 0;
+
+  for (let i = 0; i < dateStrings.length; i += 1) {
+    const dateString = dateStrings[i];
+    const seconds = totalsByDate[dateString] || 0;
+    dayTotals.push({ dateString: dateString, seconds: seconds });
+
+    weekTotalSeconds += seconds;
+    if (seconds > maxSeconds) {
+      maxSeconds = seconds;
+    }
+  }
+
+  elements.weeklyTotal.textContent = formatChartMinutes(weekTotalSeconds) + " total";
+  elements.weeklyChart.textContent = "";
+
+  for (let i = 0; i < dayTotals.length; i += 1) {
+    const entry = dayTotals[i];
+    const isToday = i === dayTotals.length - 1;
+    const labelParts = getChartDayLabel(entry.dateString, isToday);
+    const shortTime = formatChartMinutes(entry.seconds);
+    // Avoid dividing by 0 when all 7 days are empty.
+    const heightPercent = maxSeconds > 0 ? (entry.seconds / maxSeconds) * 100 : 0;
+
+    const column = document.createElement("div");
+    column.className = "chart-column";
+    if (isToday) {
+      column.classList.add("chart-column-today");
+    }
+    column.title = entry.dateString + ": " + formatReadableDuration(entry.seconds);
+
+    const valueLabel = document.createElement("span");
+    valueLabel.className = "chart-value";
+    valueLabel.textContent = shortTime;
+
+    const track = document.createElement("div");
+    track.className = "chart-bar-track";
+
+    const fill = document.createElement("div");
+    fill.className = "chart-bar-fill";
+    fill.style.height = heightPercent + "%";
+    if (entry.seconds > 0) {
+      fill.classList.add("chart-bar-has-value");
+    }
+    track.appendChild(fill);
+
+    const dayLabel = document.createElement("div");
+    dayLabel.className = "chart-day-label";
+
+    const weekdaySpan = document.createElement("span");
+    weekdaySpan.className = "chart-weekday";
+    weekdaySpan.textContent = labelParts.weekday;
+
+    const dayNumberSpan = document.createElement("span");
+    dayNumberSpan.className = "chart-day-number";
+    dayNumberSpan.textContent = labelParts.dayNumber;
+
+    dayLabel.appendChild(weekdaySpan);
+    dayLabel.appendChild(dayNumberSpan);
+
+    column.appendChild(valueLabel);
+    column.appendChild(track);
+    column.appendChild(dayLabel);
+    elements.weeklyChart.appendChild(column);
+  }
+
+  elements.weeklyEmptyNote.hidden = maxSeconds > 0;
+}
+
 function renderAll() {
   renderLabelOptions();
   renderTimerDisplay();
   renderControlsAndStatus();
   renderGoalAndStreak();
   renderTodayPanel();
+  renderWeeklyChart();
 }
 
 // ==========================================================================
@@ -826,7 +963,7 @@ function setupEventListeners() {
   elements.resumeButton.addEventListener("click", resumeSession);
   elements.stopButton.addEventListener("click", stopSession);
 
-  // Immediately repaint the timer, goal progress, and Today panel when returning to the tab.
+  // Immediately repaint the timer, goal progress, Today panel, and 7-day chart when returning to the tab.
   document.addEventListener("visibilitychange", function () {
     if (!document.hidden) {
       if (state.activeSession !== null) {
@@ -834,6 +971,7 @@ function setupEventListeners() {
       }
       renderGoalAndStreak();
       renderTodayPanel();
+      renderWeeklyChart();
     }
   });
 }
