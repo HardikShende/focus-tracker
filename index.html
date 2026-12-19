@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Daily Focus Tracker</title>
+  <link rel="stylesheet" href="style.css">
+  <!-- defer ensures the HTML finishes parsing before app.js looks for elements -->
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="page-wrapper">
+    <header class="app-header">
+      <h1 class="app-title">Daily Focus Tracker</h1>
+      <p class="app-subtitle">Time your focus sessions simply and reliably.</p>
+    </header>
+
+    <main class="main-content">
+      <section class="card timer-card" aria-labelledby="timer-heading">
+        <div class="card-header">
+          <h2 id="timer-heading" class="card-title">Focus Timer</h2>
+          <span id="timer-status" class="status-badge status-idle">Ready</span>
+        </div>
+
+        <div class="label-section">
+          <div class="field-group">
+            <label for="label-select" class="field-label">Session Label</label>
+            <select id="label-select" class="select-input">
+              <!-- Options are populated by app.js from localStorage -->
+            </select>
+          </div>
+
+          <form id="add-label-form" class="add-label-form" novalidate>
+            <label for="new-label-input" class="visually-hidden">New custom label</label>
+            <input
+              type="text"
+              id="new-label-input"
+              class="text-input"
+              placeholder="Add custom label..."
+              maxlength="40"
+              autocomplete="off"
+            >
+            <button type="submit" id="add-label-button" class="btn btn-secondary">
+              Add Label
+            </button>
+          </form>
+
+          <p id="label-feedback" class="feedback-message" aria-live="polite"></p>
+        </div>
+
+        <div class="timer-display-wrapper">
+          <p id="timer-display" class="timer-display" aria-live="off" aria-label="Elapsed time">
+            00:00:00
+          </p>
+          <p id="active-label-hint" class="active-label-hint">
+            Select a label and press Start when you are ready.
+          </p>
+        </div>
+
+        <div class="timer-controls" role="group" aria-label="Timer controls">
+          <button type="button" id="start-button" class="btn btn-primary">Start</button>
+          <button type="button" id="pause-button" class="btn btn-warning" disabled>Pause</button>
+          <button type="button" id="resume-button" class="btn btn-primary" disabled>Resume</button>
+          <button type="button" id="stop-button" class="btn btn-danger" disabled>Stop</button>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
