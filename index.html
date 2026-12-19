@@ -63,6 +63,28 @@
           <button type="button" id="resume-button" class="btn btn-primary" disabled>Resume</button>
           <button type="button" id="stop-button" class="btn btn-danger" disabled>Stop</button>
         </div>
+
+        <p id="timer-feedback" class="feedback-message timer-feedback" aria-live="polite"></p>
+      </section>
+
+      <section class="card today-card" aria-labelledby="today-heading">
+        <div class="card-header">
+          <h2 id="today-heading" class="card-title">Today</h2>
+          <span id="today-date" class="today-date"></span>
+        </div>
+
+        <div class="today-summary">
+          <span class="today-total-label">Total focus time</span>
+          <p id="today-total" class="today-total">00:00:00</p>
+        </div>
+
+        <p id="today-empty" class="empty-state">
+          No sessions logged today yet. Start the timer to log your first one.
+        </p>
+
+        <ul id="today-sessions-list" class="sessions-list" aria-label="Today's completed sessions">
+          <!-- Session items are populated safely by app.js -->
+        </ul>
       </section>
     </main>
   </div>

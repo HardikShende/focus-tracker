@@ -389,6 +389,124 @@ body {
   background-color: var(--color-danger-active);
 }
 
+.timer-feedback {
+  margin-top: 0.75rem;
+  text-align: center;
+}
+
+/* ==========================================================================
+   Today Panel
+   ========================================================================== */
+.today-date {
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+
+.today-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 1rem 1.15rem;
+  margin-bottom: 1.15rem;
+  background-color: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.today-total-label {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.today-total {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--color-primary);
+}
+
+.empty-state {
+  margin: 0;
+  padding: 1.25rem 0.5rem;
+  text-align: center;
+  font-size: 0.95rem;
+  color: var(--color-text-muted);
+}
+
+.sessions-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+/* Keep the HTML hidden attribute working even when display: flex is set */
+.sessions-list[hidden],
+.empty-state[hidden] {
+  display: none;
+}
+
+.session-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 0.9rem;
+  background-color: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.session-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.session-label {
+  font-size: 0.98rem;
+  font-weight: 600;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.session-duration {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+}
+
+.btn-delete {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0.4rem 0.75rem;
+  background-color: var(--color-danger-bg);
+  color: var(--color-error-text);
+  border-color: transparent;
+  font-size: 0.85rem;
+}
+
+.btn-delete:hover:not(:disabled) {
+  background-color: var(--color-danger);
+  color: #ffffff;
+}
+
+.btn-delete:active:not(:disabled) {
+  background-color: var(--color-danger-active);
+  color: #ffffff;
+}
+
 /* ==========================================================================
    Responsive Adjustments (phones and narrow screens down to 360px)
    ========================================================================== */
@@ -407,5 +525,10 @@ body {
 
   .timer-controls {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .today-summary {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }

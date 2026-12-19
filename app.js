@@ -4,6 +4,7 @@
 const STORAGE_KEYS = {
   LABELS: "dft_labels",
   ACTIVE_SESSION: "dft_active_session",
+  SESSIONS: "dft_sessions",
 };
 
 const DEFAULT_LABELS = ["Coding", "Study", "Editing", "Other"];
@@ -25,6 +26,11 @@ const elements = {
   pauseButton: document.getElementById("pause-button"),
   resumeButton: document.getElementById("resume-button"),
   stopButton: document.getElementById("stop-button"),
+  timerFeedback: document.getElementById("timer-feedback"),
+  todayDate: document.getElementById("today-date"),
+  todayTotal: document.getElementById("today-total"),
+  todayEmpty: document.getElementById("today-empty"),
+  todaySessionsList: document.getElementById("today-sessions-list"),
 };
 
 // ==========================================================================
@@ -32,6 +38,7 @@ const elements = {
 // ==========================================================================
 const state = {
   labels: [],
+  sessions: [], // array of { id, date, label, durationSeconds, createdAt }
   activeSession: null, // null or { label, status, startedAt, elapsedBeforePauseMs }
   selectedLabel: "",
   displayIntervalId: null,
@@ -171,6 +178,49 @@ function saveActiveSession(session) {
   }
 }
 
+// Verify that a saved session object has all expected fields and valid values.
+function isValidSession(session) {
+  if (session === null || typeof session !== "object") {
+    return false;
+  }
+
+  const hasValidId = typeof session.id === "string" && session.id.trim().length > 0;
+  const hasValidDate = typeof session.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(session.date);
+  const hasValidLabel = typeof session.label === "string" && session.label.trim().length > 0;
+  const hasValidDuration =
+    typeof session.durationSeconds === "number" &&
+    Number.isInteger(session.durationSeconds) &&
+    session.durationSeconds >= 1;
+  const hasValidCreatedAt =
+    typeof session.createdAt === "number" &&
+    Number.isFinite(session.createdAt) &&
+    session.createdAt >= 0;
+
+  return hasValidId && hasValidDate && hasValidLabel && hasValidDuration && hasValidCreatedAt;
+}
+
+// Load saved sessions from localStorage, ignoring any corrupted entries.
+function loadSessions() {
+  const savedSessions = readStorageJson(STORAGE_KEYS.SESSIONS);
+
+  if (!Array.isArray(savedSessions)) {
+    return [];
+  }
+
+  const validSessions = [];
+  for (let i = 0; i < savedSessions.length; i += 1) {
+    if (isValidSession(savedSessions[i])) {
+      validSessions.push(savedSessions[i]);
+    }
+  }
+
+  return validSessions;
+}
+
+function saveSessions(sessions) {
+  writeStorageJson(STORAGE_KEYS.SESSIONS, sessions);
+}
+
 // ==========================================================================
 // 4. Timer Logic
 // ==========================================================================
@@ -205,6 +255,64 @@ function formatDuration(milliseconds) {
   return padTwoDigits(hours) + ":" + padTwoDigits(minutes) + ":" + padTwoDigits(seconds);
 }
 
+// Format whole seconds as a friendly duration like "1h 15m 20s", "4m 5s", or "12s".
+function formatReadableDuration(totalSeconds) {
+  const safeSeconds = Math.max(0, Math.floor(totalSeconds));
+  const hours = Math.floor(safeSeconds / 3600);
+  const minutes = Math.floor((safeSeconds % 3600) / 60);
+  const seconds = safeSeconds % 60;
+
+  if (hours > 0) {
+    return hours + "h " + minutes + "m " + seconds + "s";
+  }
+  if (minutes > 0) {
+    return minutes + "m " + seconds + "s";
+  }
+  return seconds + "s";
+}
+
+// Return the user's local calendar date as "YYYY-MM-DD" (never UTC).
+function getLocalDateString(date) {
+  const targetDate = date || new Date();
+  const year = targetDate.getFullYear();
+  // getMonth() starts at 0 for January, so add 1 before padding.
+  const month = padTwoDigits(targetDate.getMonth() + 1);
+  const day = padTwoDigits(targetDate.getDate());
+
+  return year + "-" + month + "-" + day;
+}
+
+// Generate a unique ID for each saved session.
+// Falls back to timestamp + random digits when crypto.randomUUID is unavailable (e.g. file://).
+function createSessionId() {
+  if (window.crypto && typeof window.crypto.randomUUID === "function") {
+    return window.crypto.randomUUID();
+  }
+  return "session-" + Date.now() + "-" + Math.floor(Math.random() * 1000000);
+}
+
+// Return all sessions matching a given local date string, sorted newest first.
+function getSessionsForDate(dateString) {
+  const matchingSessions = state.sessions.filter(function (session) {
+    return session.date === dateString;
+  });
+
+  matchingSessions.sort(function (a, b) {
+    return b.createdAt - a.createdAt;
+  });
+
+  return matchingSessions;
+}
+
+// Sum durationSeconds across a list of sessions.
+function calculateTotalSeconds(sessions) {
+  let total = 0;
+  for (let i = 0; i < sessions.length; i += 1) {
+    total += sessions[i].durationSeconds;
+  }
+  return total;
+}
+
 // Stop the background screen-refresh timer if one is active.
 function stopDisplayRefresh() {
   if (state.displayIntervalId !== null) {
@@ -236,6 +344,7 @@ function startSession() {
   };
 
   saveActiveSession(state.activeSession);
+  showTimerFeedback("", "");
   startDisplayRefresh();
   renderAll();
 }
@@ -273,20 +382,56 @@ function resumeSession() {
   };
 
   saveActiveSession(state.activeSession);
+  showTimerFeedback("", "");
   startDisplayRefresh();
   renderAll();
 }
 
-// In Phase 1, Stop discards the active session and resets the timer to 00:00:00.
+// Stop the active session, save it if it lasted at least 1 full second, and reset the timer.
 function stopSession() {
   if (state.activeSession === null) {
     return;
   }
 
+  const elapsedMs = getElapsedMilliseconds(state.activeSession);
+  const durationSeconds = Math.floor(elapsedMs / 1000);
+  const sessionLabel = state.activeSession.label;
+
   state.activeSession = null;
   saveActiveSession(null);
   stopDisplayRefresh();
+
+  if (durationSeconds < 1) {
+    showTimerFeedback("Session was under 1 second and wasn't saved.", "info");
+  } else {
+    const now = Date.now();
+    const newSession = {
+      id: createSessionId(),
+      date: getLocalDateString(new Date(now)),
+      label: sessionLabel,
+      durationSeconds: durationSeconds,
+      createdAt: now,
+    };
+
+    state.sessions.push(newSession);
+    saveSessions(state.sessions);
+    showTimerFeedback(
+      'Saved "' + sessionLabel + '" (' + formatReadableDuration(durationSeconds) + ").",
+      "success"
+    );
+  }
+
   renderAll();
+}
+
+// Delete a saved session by its ID and update the Today panel.
+function deleteSession(sessionId) {
+  state.sessions = state.sessions.filter(function (session) {
+    return session.id !== sessionId;
+  });
+
+  saveSessions(state.sessions);
+  renderTodayPanel();
 }
 
 // Validate and save a new custom label entered by the user.
@@ -325,18 +470,32 @@ function addCustomLabel(rawInput) {
 // ==========================================================================
 // 5. Rendering
 // ==========================================================================
-// Show a plain-text validation or status message under the Add Label form.
-function showLabelFeedback(message, type) {
-  elements.labelFeedback.textContent = message;
-  elements.labelFeedback.className = "feedback-message";
+// Shared helper to show plain-text feedback messages safely.
+function setFeedbackMessage(element, message, type) {
+  element.textContent = message;
+  element.className = "feedback-message";
+
+  if (element === elements.timerFeedback) {
+    element.classList.add("timer-feedback");
+  }
 
   if (type === "error") {
-    elements.labelFeedback.classList.add("feedback-error");
+    element.classList.add("feedback-error");
   } else if (type === "success") {
-    elements.labelFeedback.classList.add("feedback-success");
+    element.classList.add("feedback-success");
   } else if (type === "info") {
-    elements.labelFeedback.classList.add("feedback-info");
+    element.classList.add("feedback-info");
   }
+}
+
+// Show a plain-text validation or status message under the Add Label form.
+function showLabelFeedback(message, type) {
+  setFeedbackMessage(elements.labelFeedback, message, type);
+}
+
+// Show a brief plain-text message under the timer buttons.
+function showTimerFeedback(message, type) {
+  setFeedbackMessage(elements.timerFeedback, message, type);
 }
 
 // Rebuild the <select> options safely using DOM methods (never innerHTML).
@@ -414,10 +573,69 @@ function renderControlsAndStatus() {
   }
 }
 
+// Render today's date, total focus time, and saved sessions (newest first).
+function renderTodayPanel() {
+  const todayString = getLocalDateString(new Date());
+  const todaySessions = getSessionsForDate(todayString);
+  const totalSeconds = calculateTotalSeconds(todaySessions);
+
+  elements.todayDate.textContent = todayString;
+  elements.todayTotal.textContent = formatDuration(totalSeconds * 1000);
+  elements.todaySessionsList.textContent = "";
+
+  if (todaySessions.length === 0) {
+    elements.todayEmpty.hidden = false;
+    elements.todaySessionsList.hidden = true;
+    return;
+  }
+
+  elements.todayEmpty.hidden = true;
+  elements.todaySessionsList.hidden = false;
+
+  for (let i = 0; i < todaySessions.length; i += 1) {
+    const session = todaySessions[i];
+    const readableDuration = formatReadableDuration(session.durationSeconds);
+
+    const listItem = document.createElement("li");
+    listItem.className = "session-item";
+
+    const infoContainer = document.createElement("div");
+    infoContainer.className = "session-info";
+
+    const labelSpan = document.createElement("span");
+    labelSpan.className = "session-label";
+    labelSpan.textContent = session.label;
+
+    const durationSpan = document.createElement("span");
+    durationSpan.className = "session-duration";
+    durationSpan.textContent = readableDuration;
+
+    infoContainer.appendChild(labelSpan);
+    infoContainer.appendChild(durationSpan);
+
+    const deleteButton = document.createElement("button");
+    deleteButton.type = "button";
+    deleteButton.className = "btn btn-delete";
+    deleteButton.textContent = "Delete";
+    deleteButton.setAttribute(
+      "aria-label",
+      "Delete " + session.label + " session (" + readableDuration + ")"
+    );
+    deleteButton.addEventListener("click", function () {
+      deleteSession(session.id);
+    });
+
+    listItem.appendChild(infoContainer);
+    listItem.appendChild(deleteButton);
+    elements.todaySessionsList.appendChild(listItem);
+  }
+}
+
 function renderAll() {
   renderLabelOptions();
   renderTimerDisplay();
   renderControlsAndStatus();
+  renderTodayPanel();
 }
 
 // ==========================================================================
@@ -449,10 +667,13 @@ function setupEventListeners() {
   elements.resumeButton.addEventListener("click", resumeSession);
   elements.stopButton.addEventListener("click", stopSession);
 
-  // Immediately repaint the timer when returning to a hidden/background tab.
+  // Immediately repaint the timer and Today panel when returning to a hidden/background tab.
   document.addEventListener("visibilitychange", function () {
-    if (!document.hidden && state.activeSession !== null) {
-      renderTimerDisplay();
+    if (!document.hidden) {
+      if (state.activeSession !== null) {
+        renderTimerDisplay();
+      }
+      renderTodayPanel();
     }
   });
 }
@@ -465,6 +686,7 @@ function init() {
   // Save defaults on first visit so dft_labels always exists in localStorage.
   saveLabels(state.labels);
 
+  state.sessions = loadSessions();
   state.activeSession = loadActiveSession();
 
   if (state.activeSession !== null) {
