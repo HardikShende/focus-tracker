@@ -5,9 +5,11 @@ const STORAGE_KEYS = {
   LABELS: "dft_labels",
   ACTIVE_SESSION: "dft_active_session",
   SESSIONS: "dft_sessions",
+  GOAL_MINUTES: "dft_goal_minutes",
 };
 
 const DEFAULT_LABELS = ["Coding", "Study", "Editing", "Other"];
+const DEFAULT_GOAL_MINUTES = 60;
 
 // How often (in milliseconds) we repaint the on-screen clock text.
 // This interval does NOT measure elapsed time; Date.now() always does that.
@@ -27,6 +29,14 @@ const elements = {
   resumeButton: document.getElementById("resume-button"),
   stopButton: document.getElementById("stop-button"),
   timerFeedback: document.getElementById("timer-feedback"),
+  streakDisplay: document.getElementById("streak-display"),
+  goalForm: document.getElementById("goal-form"),
+  goalInput: document.getElementById("goal-input"),
+  goalFeedback: document.getElementById("goal-feedback"),
+  goalProgressText: document.getElementById("goal-progress-text"),
+  goalProgressBar: document.getElementById("goal-progress-bar"),
+  goalProgressFill: document.getElementById("goal-progress-fill"),
+  goalStatusNote: document.getElementById("goal-status-note"),
   todayDate: document.getElementById("today-date"),
   todayTotal: document.getElementById("today-total"),
   todayEmpty: document.getElementById("today-empty"),
@@ -39,6 +49,7 @@ const elements = {
 const state = {
   labels: [],
   sessions: [], // array of { id, date, label, durationSeconds, createdAt }
+  goalMinutes: DEFAULT_GOAL_MINUTES,
   activeSession: null, // null or { label, status, startedAt, elapsedBeforePauseMs }
   selectedLabel: "",
   displayIntervalId: null,
@@ -221,6 +232,21 @@ function saveSessions(sessions) {
   writeStorageJson(STORAGE_KEYS.SESSIONS, sessions);
 }
 
+// Load daily goal in minutes, falling back to DEFAULT_GOAL_MINUTES if missing or invalid.
+function loadGoalMinutes() {
+  const savedGoal = readStorageJson(STORAGE_KEYS.GOAL_MINUTES);
+
+  if (typeof savedGoal === "number" && Number.isInteger(savedGoal) && savedGoal >= 1) {
+    return savedGoal;
+  }
+
+  return DEFAULT_GOAL_MINUTES;
+}
+
+function saveGoalMinutes(goalMinutes) {
+  writeStorageJson(STORAGE_KEYS.GOAL_MINUTES, goalMinutes);
+}
+
 // ==========================================================================
 // 4. Timer Logic
 // ==========================================================================
@@ -311,6 +337,81 @@ function calculateTotalSeconds(sessions) {
     total += sessions[i].durationSeconds;
   }
   return total;
+}
+
+// Group total durationSeconds by local "YYYY-MM-DD" date string.
+function groupSecondsByDate(sessions) {
+  const totalsByDate = {};
+
+  for (let i = 0; i < sessions.length; i += 1) {
+    const session = sessions[i];
+    if (totalsByDate[session.date] === undefined) {
+      totalsByDate[session.date] = 0;
+    }
+    totalsByDate[session.date] += session.durationSeconds;
+  }
+
+  return totalsByDate;
+}
+
+// Count consecutive local calendar days where total focus time meets the daily goal.
+// - If today meets the goal, start counting backward from today.
+// - If today does not meet the goal yet, start counting backward from yesterday
+//   so an active streak does not look broken before the user finishes today.
+function calculateStreak(sessions, goalMinutes) {
+  const goalSeconds = goalMinutes * 60;
+  const totalsByDate = groupSecondsByDate(sessions);
+
+  // Use local noon (12:00:00) so subtracting days never skips/repeats around DST changes.
+  const cursorDate = new Date();
+  cursorDate.setHours(12, 0, 0, 0);
+
+  const todayKey = getLocalDateString(cursorDate);
+  const todaySeconds = totalsByDate[todayKey] || 0;
+
+  if (todaySeconds < goalSeconds) {
+    cursorDate.setDate(cursorDate.getDate() - 1);
+  }
+
+  let streak = 0;
+  while (true) {
+    const dateKey = getLocalDateString(cursorDate);
+    const daySeconds = totalsByDate[dateKey] || 0;
+
+    if (daySeconds < goalSeconds) {
+      break;
+    }
+
+    streak += 1;
+    cursorDate.setDate(cursorDate.getDate() - 1);
+  }
+
+  return streak;
+}
+
+// Validate and save a new daily goal entered by the user.
+function updateDailyGoal(rawInput) {
+  const trimmed = rawInput.trim();
+  const isWholeNumber = /^\d+$/.test(trimmed);
+
+  if (!isWholeNumber) {
+    showGoalFeedback("Please enter a whole number of at least 1 minute.", "error");
+    return false;
+  }
+
+  const parsedMinutes = Number(trimmed);
+  if (!Number.isSafeInteger(parsedMinutes) || parsedMinutes < 1) {
+    showGoalFeedback("Please enter a whole number of at least 1 minute.", "error");
+    return false;
+  }
+
+  state.goalMinutes = parsedMinutes;
+  saveGoalMinutes(state.goalMinutes);
+  elements.goalInput.value = String(state.goalMinutes);
+
+  showGoalFeedback("Daily goal saved: " + state.goalMinutes + " min.", "success");
+  renderGoalAndStreak();
+  return true;
 }
 
 // Stop the background screen-refresh timer if one is active.
@@ -424,7 +525,7 @@ function stopSession() {
   renderAll();
 }
 
-// Delete a saved session by its ID and update the Today panel.
+// Delete a saved session by its ID and update the Today panel, goal progress, and streak.
 function deleteSession(sessionId) {
   state.sessions = state.sessions.filter(function (session) {
     return session.id !== sessionId;
@@ -432,6 +533,7 @@ function deleteSession(sessionId) {
 
   saveSessions(state.sessions);
   renderTodayPanel();
+  renderGoalAndStreak();
 }
 
 // Validate and save a new custom label entered by the user.
@@ -496,6 +598,11 @@ function showLabelFeedback(message, type) {
 // Show a brief plain-text message under the timer buttons.
 function showTimerFeedback(message, type) {
   setFeedbackMessage(elements.timerFeedback, message, type);
+}
+
+// Show a plain-text validation or status message under the Daily Goal form.
+function showGoalFeedback(message, type) {
+  setFeedbackMessage(elements.goalFeedback, message, type);
 }
 
 // Rebuild the <select> options safely using DOM methods (never innerHTML).
@@ -631,10 +738,51 @@ function renderTodayPanel() {
   }
 }
 
+// Render the daily goal progress bar, percentage text, and streak counter.
+function renderGoalAndStreak() {
+  const todayString = getLocalDateString(new Date());
+  const todaySessions = getSessionsForDate(todayString);
+  const todaySeconds = calculateTotalSeconds(todaySessions);
+
+  const goalSeconds = state.goalMinutes * 60;
+  const rawPercent = (todaySeconds / goalSeconds) * 100;
+  // Cap the visual bar at 100% while still showing the real rounded percentage in text.
+  const barPercent = Math.min(100, rawPercent);
+  const ariaPercent = Math.min(100, Math.round(rawPercent));
+  const displayPercent = Math.round(rawPercent);
+  const todayMinutes = Math.floor(todaySeconds / 60);
+
+  elements.goalProgressText.textContent =
+    todayMinutes + " / " + state.goalMinutes + " min (" + displayPercent + "%)";
+  elements.goalProgressFill.style.width = barPercent + "%";
+  elements.goalProgressBar.setAttribute("aria-valuenow", String(ariaPercent));
+
+  if (todaySeconds >= goalSeconds) {
+    elements.goalProgressFill.classList.add("progress-fill-complete");
+    elements.goalStatusNote.textContent = "Goal reached today!";
+    elements.goalStatusNote.hidden = false;
+  } else {
+    elements.goalProgressFill.classList.remove("progress-fill-complete");
+    elements.goalStatusNote.textContent = "";
+    elements.goalStatusNote.hidden = true;
+  }
+
+  const streakDays = calculateStreak(state.sessions, state.goalMinutes);
+  const dayWord = streakDays === 1 ? "day" : "days";
+  elements.streakDisplay.textContent = "Streak: " + streakDays + " " + dayWord;
+
+  if (streakDays > 0) {
+    elements.streakDisplay.classList.add("streak-active");
+  } else {
+    elements.streakDisplay.classList.remove("streak-active");
+  }
+}
+
 function renderAll() {
   renderLabelOptions();
   renderTimerDisplay();
   renderControlsAndStatus();
+  renderGoalAndStreak();
   renderTodayPanel();
 }
 
@@ -662,17 +810,29 @@ function setupEventListeners() {
     }
   });
 
+  elements.goalForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    updateDailyGoal(elements.goalInput.value);
+  });
+
+  elements.goalInput.addEventListener("input", function () {
+    if (elements.goalFeedback.textContent.length > 0) {
+      showGoalFeedback("", "");
+    }
+  });
+
   elements.startButton.addEventListener("click", startSession);
   elements.pauseButton.addEventListener("click", pauseSession);
   elements.resumeButton.addEventListener("click", resumeSession);
   elements.stopButton.addEventListener("click", stopSession);
 
-  // Immediately repaint the timer and Today panel when returning to a hidden/background tab.
+  // Immediately repaint the timer, goal progress, and Today panel when returning to the tab.
   document.addEventListener("visibilitychange", function () {
     if (!document.hidden) {
       if (state.activeSession !== null) {
         renderTimerDisplay();
       }
+      renderGoalAndStreak();
       renderTodayPanel();
     }
   });
@@ -685,6 +845,10 @@ function init() {
   state.labels = loadLabels();
   // Save defaults on first visit so dft_labels always exists in localStorage.
   saveLabels(state.labels);
+
+  state.goalMinutes = loadGoalMinutes();
+  saveGoalMinutes(state.goalMinutes);
+  elements.goalInput.value = String(state.goalMinutes);
 
   state.sessions = loadSessions();
   state.activeSession = loadActiveSession();

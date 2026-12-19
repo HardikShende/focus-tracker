@@ -67,6 +67,52 @@
         <p id="timer-feedback" class="feedback-message timer-feedback" aria-live="polite"></p>
       </section>
 
+      <section class="card goal-card" aria-labelledby="goal-heading">
+        <div class="card-header">
+          <h2 id="goal-heading" class="card-title">Daily Goal &amp; Streak</h2>
+          <span id="streak-display" class="streak-badge">Streak: 0 days</span>
+        </div>
+
+        <form id="goal-form" class="goal-form" novalidate>
+          <label for="goal-input" class="field-label">Daily goal (minutes)</label>
+          <div class="goal-input-row">
+            <input
+              type="number"
+              id="goal-input"
+              class="text-input"
+              min="1"
+              step="1"
+              inputmode="numeric"
+              placeholder="60"
+            >
+            <button type="submit" id="save-goal-button" class="btn btn-secondary">
+              Save Goal
+            </button>
+          </div>
+        </form>
+
+        <p id="goal-feedback" class="feedback-message" aria-live="polite"></p>
+
+        <div class="progress-section">
+          <div class="progress-header">
+            <span class="progress-label">Today's progress</span>
+            <span id="goal-progress-text" class="progress-text">0 / 60 min (0%)</span>
+          </div>
+          <div
+            id="goal-progress-bar"
+            class="progress-track"
+            role="progressbar"
+            aria-label="Daily goal progress"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="0"
+          >
+            <div id="goal-progress-fill" class="progress-fill"></div>
+          </div>
+          <p id="goal-status-note" class="goal-status-note" hidden></p>
+        </div>
+      </section>
+
       <section class="card today-card" aria-labelledby="today-heading">
         <div class="card-header">
           <h2 id="today-heading" class="card-title">Today</h2>
