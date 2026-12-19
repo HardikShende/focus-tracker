@@ -17,6 +17,7 @@ const DISPLAY_REFRESH_INTERVAL_MS = 250;
 
 // Grab references to all interactive HTML elements once when the script loads.
 const elements = {
+  storageWarning: document.getElementById("storage-warning"),
   labelSelect: document.getElementById("label-select"),
   addLabelForm: document.getElementById("add-label-form"),
   newLabelInput: document.getElementById("new-label-input"),
@@ -44,6 +45,10 @@ const elements = {
   weeklyTotal: document.getElementById("weekly-total"),
   weeklyChart: document.getElementById("weekly-chart"),
   weeklyEmptyNote: document.getElementById("weekly-empty-note"),
+  exportButton: document.getElementById("export-button"),
+  importButton: document.getElementById("import-button"),
+  importFileInput: document.getElementById("import-file-input"),
+  backupFeedback: document.getElementById("backup-feedback"),
 };
 
 // ==========================================================================
@@ -56,23 +61,41 @@ const state = {
   activeSession: null, // null or { label, status, startedAt, elapsedBeforePauseMs }
   selectedLabel: "",
   displayIntervalId: null,
+  storageWarnings: [],
 };
 
 // ==========================================================================
 // 3. Storage Helpers
 // ==========================================================================
-// Safely read a JSON value from localStorage.
-// try/catch prevents the app from crashing if storage is blocked or data is corrupted.
-function readStorageJson(key) {
+// Record a non-blocking warning message to show at the top of the page.
+function addStorageWarning(message) {
+  if (state.storageWarnings.indexOf(message) === -1) {
+    state.storageWarnings.push(message);
+  }
+}
+
+// Safely read and parse a JSON value from localStorage.
+// Distinguishes between a missing key (normal on first visit) and corrupted/blocked storage.
+function readStorageState(key) {
+  let rawValue = null;
+
   try {
-    const rawValue = window.localStorage.getItem(key);
-    if (rawValue === null) {
-      return null;
-    }
-    return JSON.parse(rawValue);
+    rawValue = window.localStorage.getItem(key);
   } catch (error) {
-    console.warn("Could not read from localStorage key:", key, error);
-    return null;
+    console.warn("localStorage is unavailable while reading:", key, error);
+    addStorageWarning("Browser storage is unavailable. Changes may not persist after refreshing.");
+    return { status: "error", value: null };
+  }
+
+  if (rawValue === null) {
+    return { status: "missing", value: null };
+  }
+
+  try {
+    return { status: "ok", value: JSON.parse(rawValue) };
+  } catch (error) {
+    console.warn("Corrupted JSON in localStorage key:", key, error);
+    return { status: "corrupted", value: null };
   }
 }
 
@@ -83,6 +106,8 @@ function writeStorageJson(key, value) {
     return true;
   } catch (error) {
     console.warn("Could not write to localStorage key:", key, error);
+    addStorageWarning("Could not save changes to browser storage. Changes will stay active for this visit.");
+    renderStorageWarning();
     return false;
   }
 }
@@ -98,6 +123,26 @@ function removeStorageKey(key) {
   }
 }
 
+// Check whether a string is a real local calendar date in "YYYY-MM-DD" format.
+function isValidDateString(dateString) {
+  if (typeof dateString !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(dateString)) {
+    return false;
+  }
+
+  const parts = dateString.split("-");
+  const year = Number(parts[0]);
+  const month = Number(parts[1]);
+  const day = Number(parts[2]);
+
+  // Building a local noon Date verifies impossible dates like "2026-02-30" are rejected.
+  const testDate = new Date(year, month - 1, day, 12, 0, 0, 0);
+  return (
+    testDate.getFullYear() === year &&
+    testDate.getMonth() === month - 1 &&
+    testDate.getDate() === day
+  );
+}
+
 // Check if a label already exists in a list, ignoring uppercase/lowercase differences.
 function hasLabelCaseInsensitive(labels, candidateLabel) {
   const normalizedCandidate = candidateLabel.toLowerCase();
@@ -111,21 +156,30 @@ function hasLabelCaseInsensitive(labels, candidateLabel) {
 
 // Load saved labels, falling back to DEFAULT_LABELS if missing or invalid.
 function loadLabels() {
-  const savedLabels = readStorageJson(STORAGE_KEYS.LABELS);
+  const result = readStorageState(STORAGE_KEYS.LABELS);
 
-  if (!Array.isArray(savedLabels)) {
+  if (result.status === "missing" || result.status === "error") {
+    return DEFAULT_LABELS.slice();
+  }
+
+  if (result.status === "corrupted" || !Array.isArray(result.value)) {
+    addStorageWarning("Saved labels were corrupted and have been reset to defaults.");
     return DEFAULT_LABELS.slice();
   }
 
   const cleanLabels = [];
-  for (let i = 0; i < savedLabels.length; i += 1) {
-    const item = savedLabels[i];
+  let skippedInvalid = false;
+
+  for (let i = 0; i < result.value.length; i += 1) {
+    const item = result.value[i];
     if (typeof item !== "string") {
+      skippedInvalid = true;
       continue;
     }
 
     const trimmed = item.trim();
     if (trimmed.length === 0) {
+      skippedInvalid = true;
       continue;
     }
 
@@ -135,19 +189,24 @@ function loadLabels() {
   }
 
   if (cleanLabels.length === 0) {
+    addStorageWarning("Saved labels were empty or invalid and have been reset to defaults.");
     return DEFAULT_LABELS.slice();
+  }
+
+  if (skippedInvalid) {
+    addStorageWarning("Some invalid entries in your saved labels were ignored.");
   }
 
   return cleanLabels;
 }
 
 function saveLabels(labels) {
-  writeStorageJson(STORAGE_KEYS.LABELS, labels);
+  return writeStorageJson(STORAGE_KEYS.LABELS, labels);
 }
 
 // Verify that a loaded active session object has the exact shape we expect.
 function isValidActiveSession(session) {
-  if (session === null || typeof session !== "object") {
+  if (session === null || typeof session !== "object" || Array.isArray(session)) {
     return false;
   }
 
@@ -177,34 +236,51 @@ function isValidActiveSession(session) {
 }
 
 function loadActiveSession() {
-  const savedSession = readStorageJson(STORAGE_KEYS.ACTIVE_SESSION);
-  if (!isValidActiveSession(savedSession)) {
+  const result = readStorageState(STORAGE_KEYS.ACTIVE_SESSION);
+
+  if (result.status === "missing" || result.status === "error") {
     return null;
   }
-  return savedSession;
+
+  if (result.status === "corrupted") {
+    addStorageWarning("An interrupted timer session was corrupted and cleared.");
+    removeStorageKey(STORAGE_KEYS.ACTIVE_SESSION);
+    return null;
+  }
+
+  if (result.value === null) {
+    return null;
+  }
+
+  if (!isValidActiveSession(result.value)) {
+    addStorageWarning("An interrupted timer session was invalid and cleared.");
+    removeStorageKey(STORAGE_KEYS.ACTIVE_SESSION);
+    return null;
+  }
+
+  return result.value;
 }
 
 function saveActiveSession(session) {
   if (session === null) {
-    removeStorageKey(STORAGE_KEYS.ACTIVE_SESSION);
-  } else {
-    writeStorageJson(STORAGE_KEYS.ACTIVE_SESSION, session);
+    return removeStorageKey(STORAGE_KEYS.ACTIVE_SESSION);
   }
+  return writeStorageJson(STORAGE_KEYS.ACTIVE_SESSION, session);
 }
 
 // Verify that a saved session object has all expected fields and valid values.
 function isValidSession(session) {
-  if (session === null || typeof session !== "object") {
+  if (session === null || typeof session !== "object" || Array.isArray(session)) {
     return false;
   }
 
   const hasValidId = typeof session.id === "string" && session.id.trim().length > 0;
-  const hasValidDate = typeof session.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(session.date);
+  const hasValidDate = isValidDateString(session.date);
   const hasValidLabel = typeof session.label === "string" && session.label.trim().length > 0;
   const hasValidDuration =
     typeof session.durationSeconds === "number" &&
-    Number.isInteger(session.durationSeconds) &&
-    session.durationSeconds >= 1;
+    Number.isFinite(session.durationSeconds) &&
+    session.durationSeconds > 0;
   const hasValidCreatedAt =
     typeof session.createdAt === "number" &&
     Number.isFinite(session.createdAt) &&
@@ -215,39 +291,62 @@ function isValidSession(session) {
 
 // Load saved sessions from localStorage, ignoring any corrupted entries.
 function loadSessions() {
-  const savedSessions = readStorageJson(STORAGE_KEYS.SESSIONS);
+  const result = readStorageState(STORAGE_KEYS.SESSIONS);
 
-  if (!Array.isArray(savedSessions)) {
+  if (result.status === "missing" || result.status === "error") {
+    return [];
+  }
+
+  if (result.status === "corrupted" || !Array.isArray(result.value)) {
+    addStorageWarning("Saved session history was corrupted and could not be loaded.");
     return [];
   }
 
   const validSessions = [];
-  for (let i = 0; i < savedSessions.length; i += 1) {
-    if (isValidSession(savedSessions[i])) {
-      validSessions.push(savedSessions[i]);
+  let skippedInvalid = false;
+
+  for (let i = 0; i < result.value.length; i += 1) {
+    if (isValidSession(result.value[i])) {
+      validSessions.push(result.value[i]);
+    } else {
+      skippedInvalid = true;
     }
+  }
+
+  if (skippedInvalid) {
+    addStorageWarning("Some corrupted entries in your saved sessions were skipped.");
   }
 
   return validSessions;
 }
 
 function saveSessions(sessions) {
-  writeStorageJson(STORAGE_KEYS.SESSIONS, sessions);
+  return writeStorageJson(STORAGE_KEYS.SESSIONS, sessions);
 }
 
 // Load daily goal in minutes, falling back to DEFAULT_GOAL_MINUTES if missing or invalid.
 function loadGoalMinutes() {
-  const savedGoal = readStorageJson(STORAGE_KEYS.GOAL_MINUTES);
+  const result = readStorageState(STORAGE_KEYS.GOAL_MINUTES);
 
-  if (typeof savedGoal === "number" && Number.isInteger(savedGoal) && savedGoal >= 1) {
-    return savedGoal;
+  if (result.status === "missing" || result.status === "error") {
+    return DEFAULT_GOAL_MINUTES;
   }
 
+  if (
+    result.status === "ok" &&
+    typeof result.value === "number" &&
+    Number.isInteger(result.value) &&
+    result.value >= 1
+  ) {
+    return result.value;
+  }
+
+  addStorageWarning("Saved daily goal was invalid and has been reset to 60 minutes.");
   return DEFAULT_GOAL_MINUTES;
 }
 
 function saveGoalMinutes(goalMinutes) {
-  writeStorageJson(STORAGE_KEYS.GOAL_MINUTES, goalMinutes);
+  return writeStorageJson(STORAGE_KEYS.GOAL_MINUTES, goalMinutes);
 }
 
 // ==========================================================================
@@ -630,6 +729,280 @@ function addCustomLabel(rawInput) {
 }
 
 // ==========================================================================
+// 4b. Backup Export & Import Logic
+// ==========================================================================
+// Bundle current data into a formatted JSON file and trigger a browser download.
+function exportBackupJson() {
+  try {
+    const backupData = {
+      version: 1,
+      // exportedAt is a machine timestamp (UTC ISO format) for backup metadata only.
+      // All calendar dates in the app and backup filename use local getLocalDateString().
+      exportedAt: new Date().toISOString(),
+      goalMinutes: state.goalMinutes,
+      labels: state.labels.slice(),
+      sessions: state.sessions.slice(),
+    };
+
+    const jsonText = JSON.stringify(backupData, null, 2);
+    const blob = new Blob([jsonText], { type: "application/json" });
+    const objectUrl = URL.createObjectURL(blob);
+    const fileName = "daily-focus-backup-" + getLocalDateString(new Date()) + ".json";
+
+    const downloadLink = document.createElement("a");
+    downloadLink.href = objectUrl;
+    downloadLink.download = fileName;
+    document.body.appendChild(downloadLink);
+    downloadLink.click();
+    document.body.removeChild(downloadLink);
+
+    // Wait briefly before revoking the temporary URL so every browser starts the download cleanly.
+    window.setTimeout(function () {
+      URL.revokeObjectURL(objectUrl);
+    }, 1000);
+
+    showBackupFeedback("Backup exported as " + fileName + ".", "success");
+  } catch (error) {
+    console.warn("Could not export backup JSON:", error);
+    showBackupFeedback("Could not export your backup file. Please try again.", "error");
+  }
+}
+
+// Strictly validate parsed backup data before changing any existing state or storage.
+function validateBackupData(parsed) {
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { valid: false, error: "Backup file must contain a JSON object." };
+  }
+
+  if (
+    typeof parsed.goalMinutes !== "number" ||
+    !Number.isInteger(parsed.goalMinutes) ||
+    parsed.goalMinutes < 1
+  ) {
+    return {
+      valid: false,
+      error: "Invalid backup: goalMinutes must be a whole number of at least 1.",
+    };
+  }
+
+  if (!Array.isArray(parsed.labels) || parsed.labels.length === 0) {
+    return {
+      valid: false,
+      error: "Invalid backup: labels must be a non-empty array of strings.",
+    };
+  }
+
+  const cleanLabels = [];
+  for (let i = 0; i < parsed.labels.length; i += 1) {
+    const labelItem = parsed.labels[i];
+    if (typeof labelItem !== "string" || labelItem.trim().length === 0) {
+      return {
+        valid: false,
+        error: "Invalid backup: every label must be a non-empty string.",
+      };
+    }
+
+    const trimmedLabel = labelItem.trim();
+    if (!hasLabelCaseInsensitive(cleanLabels, trimmedLabel)) {
+      cleanLabels.push(trimmedLabel);
+    }
+  }
+
+  if (!Array.isArray(parsed.sessions)) {
+    return {
+      valid: false,
+      error: "Invalid backup: sessions must be an array.",
+    };
+  }
+
+  const cleanSessions = [];
+  const seenIds = {};
+  const fallbackBaseTime = Date.now();
+
+  for (let i = 0; i < parsed.sessions.length; i += 1) {
+    const session = parsed.sessions[i];
+    const sessionNumber = i + 1;
+
+    if (session === null || typeof session !== "object" || Array.isArray(session)) {
+      return {
+        valid: false,
+        error: "Invalid backup: session #" + sessionNumber + " is not an object.",
+      };
+    }
+
+    if (typeof session.id !== "string" || session.id.trim().length === 0) {
+      return {
+        valid: false,
+        error: "Invalid backup: session #" + sessionNumber + " has an invalid id.",
+      };
+    }
+
+    const cleanId = session.id.trim();
+    if (seenIds[cleanId]) {
+      return {
+        valid: false,
+        error: "Invalid backup: duplicate session id found (" + cleanId + ").",
+      };
+    }
+    seenIds[cleanId] = true;
+
+    if (!isValidDateString(session.date)) {
+      return {
+        valid: false,
+        error:
+          "Invalid backup: session #" +
+          sessionNumber +
+          " must have a valid YYYY-MM-DD date.",
+      };
+    }
+
+    if (typeof session.label !== "string" || session.label.trim().length === 0) {
+      return {
+        valid: false,
+        error: "Invalid backup: session #" + sessionNumber + " must have a non-empty label.",
+      };
+    }
+
+    if (
+      typeof session.durationSeconds !== "number" ||
+      !Number.isFinite(session.durationSeconds) ||
+      session.durationSeconds <= 0
+    ) {
+      return {
+        valid: false,
+        error:
+          "Invalid backup: session #" +
+          sessionNumber +
+          " must have a positive number for durationSeconds.",
+      };
+    }
+
+    const hasValidCreatedAt =
+      typeof session.createdAt === "number" &&
+      Number.isFinite(session.createdAt) &&
+      session.createdAt >= 0;
+
+    cleanSessions.push({
+      id: cleanId,
+      date: session.date,
+      label: session.label.trim(),
+      durationSeconds: session.durationSeconds,
+      createdAt: hasValidCreatedAt ? session.createdAt : fallbackBaseTime + i,
+    });
+  }
+
+  return {
+    valid: true,
+    data: {
+      goalMinutes: parsed.goalMinutes,
+      labels: cleanLabels,
+      sessions: cleanSessions,
+    },
+  };
+}
+
+// Read, validate, confirm, and apply an imported JSON backup file.
+function handleImportFileChange(event) {
+  const files = event.target.files;
+  if (!files || files.length === 0) {
+    return;
+  }
+
+  const selectedFile = files[0];
+  const reader = new FileReader();
+
+  reader.onload = function () {
+    // Always reset the file input so the same file can be imported again later.
+    elements.importFileInput.value = "";
+
+    let parsedData = null;
+    try {
+      parsedData = JSON.parse(String(reader.result));
+    } catch (error) {
+      showBackupFeedback(
+        "Import failed: the selected file is not valid JSON. Existing data was kept.",
+        "error"
+      );
+      return;
+    }
+
+    const validation = validateBackupData(parsedData);
+    if (!validation.valid) {
+      showBackupFeedback(
+        "Import failed: " + validation.error + " Existing data was kept.",
+        "error"
+      );
+      return;
+    }
+
+    const imported = validation.data;
+    const confirmMessage =
+      "Replace your current data with this backup?\n\n" +
+      "Sessions: " +
+      imported.sessions.length +
+      "\n" +
+      "Labels: " +
+      imported.labels.length +
+      "\n" +
+      "Daily goal: " +
+      imported.goalMinutes +
+      " min\n\n" +
+      "This will overwrite your existing saved data.";
+
+    const confirmed = window.confirm(confirmMessage);
+    if (!confirmed) {
+      showBackupFeedback("Import canceled. Your existing data was kept.", "info");
+      return;
+    }
+
+    state.labels = imported.labels;
+    state.goalMinutes = imported.goalMinutes;
+    state.sessions = imported.sessions;
+
+    if (
+      state.activeSession === null &&
+      state.labels.indexOf(state.selectedLabel) === -1
+    ) {
+      state.selectedLabel = state.labels[0];
+    }
+
+    const savedLabelsOk = saveLabels(state.labels);
+    const savedGoalOk = saveGoalMinutes(state.goalMinutes);
+    const savedSessionsOk = saveSessions(state.sessions);
+
+    elements.goalInput.value = String(state.goalMinutes);
+    renderAll();
+
+    if (savedLabelsOk && savedGoalOk && savedSessionsOk) {
+      state.storageWarnings = [];
+      renderStorageWarning();
+      showBackupFeedback(
+        "Backup imported: " +
+          imported.sessions.length +
+          " sessions, " +
+          imported.labels.length +
+          " labels, " +
+          imported.goalMinutes +
+          " min goal.",
+        "success"
+      );
+    } else {
+      showBackupFeedback(
+        "Backup loaded for this visit, but browser storage could not save all data.",
+        "error"
+      );
+    }
+  };
+
+  reader.onerror = function () {
+    elements.importFileInput.value = "";
+    showBackupFeedback("Could not read the selected file. Please try again.", "error");
+  };
+
+  reader.readAsText(selectedFile);
+}
+
+// ==========================================================================
 // 5. Rendering
 // ==========================================================================
 // Shared helper to show plain-text feedback messages safely.
@@ -639,6 +1012,8 @@ function setFeedbackMessage(element, message, type) {
 
   if (element === elements.timerFeedback) {
     element.classList.add("timer-feedback");
+  } else if (element === elements.backupFeedback) {
+    element.classList.add("backup-feedback");
   }
 
   if (type === "error") {
@@ -663,6 +1038,23 @@ function showTimerFeedback(message, type) {
 // Show a plain-text validation or status message under the Daily Goal form.
 function showGoalFeedback(message, type) {
   setFeedbackMessage(elements.goalFeedback, message, type);
+}
+
+// Show a plain-text status message inside the Backup & Data card.
+function showBackupFeedback(message, type) {
+  setFeedbackMessage(elements.backupFeedback, message, type);
+}
+
+// Show or hide the non-blocking storage warning banner at the top of the page.
+function renderStorageWarning() {
+  if (state.storageWarnings.length === 0) {
+    elements.storageWarning.textContent = "";
+    elements.storageWarning.hidden = true;
+    return;
+  }
+
+  elements.storageWarning.textContent = state.storageWarnings.join(" ");
+  elements.storageWarning.hidden = false;
 }
 
 // Rebuild the <select> options safely using DOM methods (never innerHTML).
@@ -963,6 +1355,12 @@ function setupEventListeners() {
   elements.resumeButton.addEventListener("click", resumeSession);
   elements.stopButton.addEventListener("click", stopSession);
 
+  elements.exportButton.addEventListener("click", exportBackupJson);
+  elements.importButton.addEventListener("click", function () {
+    elements.importFileInput.click();
+  });
+  elements.importFileInput.addEventListener("change", handleImportFileChange);
+
   // Immediately repaint the timer, goal progress, Today panel, and 7-day chart when returning to the tab.
   document.addEventListener("visibilitychange", function () {
     if (!document.hidden) {
@@ -998,6 +1396,7 @@ function init() {
   }
 
   setupEventListeners();
+  renderStorageWarning();
   renderAll();
 
   if (state.activeSession !== null && state.activeSession.status === "running") {

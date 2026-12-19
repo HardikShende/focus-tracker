@@ -16,6 +16,8 @@
     </header>
 
     <main class="main-content">
+      <p id="storage-warning" class="storage-warning" role="alert" hidden></p>
+
       <section class="card timer-card" aria-labelledby="timer-heading">
         <div class="card-header">
           <h2 id="timer-heading" class="card-title">Focus Timer</h2>
@@ -146,6 +148,35 @@
         <p id="weekly-empty-note" class="chart-empty-note" hidden>
           Complete a session to see your 7-day trend.
         </p>
+      </section>
+
+      <section class="card backup-card" aria-labelledby="backup-heading">
+        <div class="card-header">
+          <h2 id="backup-heading" class="card-title">Backup &amp; Data</h2>
+        </div>
+
+        <p class="backup-description">
+          Export a JSON backup of your labels, daily goal, and sessions, or restore from a saved backup file.
+        </p>
+
+        <div class="backup-actions">
+          <button type="button" id="export-button" class="btn btn-secondary">
+            Export JSON
+          </button>
+          <button type="button" id="import-button" class="btn btn-secondary">
+            Import JSON
+          </button>
+          <input
+            type="file"
+            id="import-file-input"
+            class="visually-hidden"
+            accept=".json,application/json"
+            tabindex="-1"
+            aria-label="Choose a JSON backup file to import"
+          >
+        </div>
+
+        <p id="backup-feedback" class="feedback-message backup-feedback" aria-live="polite"></p>
       </section>
     </main>
   </div>
