@@ -26,9 +26,6 @@ const IMMERSIVE_IDLE_DELAY_MS = 3000;
 // Elapsed time is always computed from Date.now(), never by counting ticks.
 const DISPLAY_REFRESH_INTERVAL_MS = 250;
 
-// SVG circle geometry in viewBox 0 0 340 340.
-const RING_RADIUS = 162;
-const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 // Cache DOM element references once on load.
@@ -57,7 +54,6 @@ const elements = {
   cancelAddLabelButton: document.getElementById("cancel-add-label-button"),
   inlineLabelFeedback: document.getElementById("inline-label-feedback"),
   timerRingShell: document.getElementById("timer-ring-shell"),
-  timerRingProgress: document.getElementById("timer-ring-progress"),
   timerTickDotOrbit: document.getElementById("timer-tick-dot-orbit"),
   timerStatus: document.getElementById("timer-status"),
   timerDisplay: document.getElementById("timer-display"),
@@ -1690,7 +1686,7 @@ function triggerGoalPulseOnce() {
   state.goalPulseTimeoutId = window.setTimeout(function () {
     elements.timerRingShell.classList.remove("is-goal-pulse");
     state.goalPulseTimeoutId = null;
-  }, 750);
+  }, 620);
 }
 
 // Lightweight live update called every 250ms while running.
@@ -1708,13 +1704,7 @@ function renderTimerLive() {
   const todayStats = getTodaySecondsWithLive();
   const goalSeconds = state.goalMinutes * 60;
   const progress = Math.min(1, todayStats.totalSeconds / goalSeconds);
-  const offset = RING_CIRCUMFERENCE * (1 - progress);
-
-  elements.timerRingProgress.style.strokeDasharray = String(RING_CIRCUMFERENCE);
-  elements.timerRingProgress.style.strokeDashoffset = String(offset);
-
   const isGoalReached = todayStats.totalSeconds >= goalSeconds;
-  elements.timerRingShell.classList.toggle("is-goal-reached", isGoalReached);
 
   if (isGoalReached && !state.wasGoalReached && session !== null) {
     triggerGoalPulseOnce();
@@ -2472,9 +2462,6 @@ function init() {
 
   const todayStats = getTodaySecondsWithLive();
   state.wasGoalReached = todayStats.totalSeconds >= state.goalMinutes * 60;
-
-  // Set initial ring stroke dasharray before first paint.
-  elements.timerRingProgress.style.strokeDasharray = String(RING_CIRCUMFERENCE);
 
   setupEventListeners();
   renderStorageWarning();

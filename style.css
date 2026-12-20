@@ -115,7 +115,14 @@
   display: none !important;
 }
 
-html,
+html {
+  height: 100%;
+  margin: 0;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  touch-action: manipulation;
+}
+
 body {
   height: 100%;
   margin: 0;
@@ -139,6 +146,13 @@ input {
   font-family: inherit;
   font-size: inherit;
   color: inherit;
+}
+
+button,
+.chip,
+.tab-item,
+.timer-ring-shell {
+  touch-action: manipulation;
 }
 
 button {
@@ -523,11 +537,11 @@ body[data-view="focus"] .main-area {
 
 /* Horizontally scrollable label chips directly under page title */
 .label-strip-wrapper {
-  width: auto;
+  width: 100%;
+  min-width: 0;
   min-height: 40px;
   height: 40px;
-  margin-left: calc(-1 * max(var(--space-3), env(safe-area-inset-left)));
-  margin-right: calc(-1 * max(var(--space-3), env(safe-area-inset-right)));
+  margin: 0;
   display: flex;
   align-items: center;
 }
@@ -738,14 +752,6 @@ body[data-view="focus"] .main-area {
   transition: stroke var(--duration-base) var(--ease-out);
 }
 
-.ring-progress {
-  stroke: var(--accent-strong);
-  stroke-opacity: 0.9;
-  transition: stroke-dashoffset 240ms var(--ease-out),
-    stroke var(--duration-base) var(--ease-out),
-    stroke-opacity var(--duration-base) var(--ease-out);
-}
-
 /* Traveling accent dot directly on the ring circumference (r = 162 in 340x340 viewBox) */
 .timer-tick-dot-orbit {
   position: absolute;
@@ -771,19 +777,9 @@ body[data-view="focus"] .main-area {
   transform: translate(-50%, -50%);
 }
 
-/* Distinct visual states */
-.timer-ring-shell[data-state="idle"] .ring-progress {
-  stroke: var(--accent-strong);
-  stroke-opacity: 0.85;
-}
-
+/* Distinct visual states: plain border circle in every state; dot only when running/paused */
 .timer-ring-shell[data-state="idle"] .timer-tick-dot-orbit {
   opacity: 0;
-}
-
-.timer-ring-shell[data-state="running"] .ring-progress {
-  stroke: var(--accent-strong);
-  stroke-opacity: 1;
 }
 
 .timer-ring-shell[data-state="running"] .timer-tick-dot-orbit,
@@ -791,33 +787,24 @@ body[data-view="focus"] .main-area {
   opacity: 1;
 }
 
-.timer-ring-shell[data-state="paused"] .ring-progress {
-  stroke: var(--accent-strong);
-  stroke-opacity: 0.6;
-}
-
 .timer-ring-shell[data-state="paused"] .timer-display {
   opacity: 0.62;
 }
 
-.timer-ring-shell.is-goal-reached .ring-progress {
-  stroke-opacity: 1;
+/* One-time 600ms ring stroke flash the moment the daily goal is reached while running */
+.timer-ring-shell.is-goal-pulse .ring-track {
+  animation: goal-complete-stroke 600ms var(--ease-out) 1;
 }
 
-/* Brief, tasteful single completion animation when hitting the daily goal */
-.timer-ring-shell.is-goal-pulse .timer-ring-svg {
-  animation: goal-complete 700ms var(--ease-out) 1;
-}
-
-@keyframes goal-complete {
+@keyframes goal-complete-stroke {
   0% {
-    transform: scale(1);
+    stroke: var(--border);
   }
-  40% {
-    transform: scale(1.028);
+  35% {
+    stroke: var(--accent-strong);
   }
   100% {
-    transform: scale(1);
+    stroke: var(--border);
   }
 }
 
@@ -843,10 +830,6 @@ body[data-view="focus"] .main-area {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.timer-ring-shell.is-goal-reached .timer-state-label {
-  color: var(--text);
 }
 
 .timer-display {
@@ -1723,29 +1706,296 @@ body[data-view="focus"] .main-area {
 }
 
 /* ==========================================================================
+   Mobile & Tablet Layout (< 1024px)
+   Locked viewport grid shell, svh-stable ring sizing, internal scrolling for
+   Insights/Settings, and zoom/overscroll stabilization.
+   ========================================================================== */
+@media (max-width: 1023px) {
+  :root {
+    --pad-x: max(var(--space-3), env(safe-area-inset-left));
+    --pad-r: max(var(--space-3), env(safe-area-inset-right));
+    --header-h: calc(max(var(--space-3), env(safe-area-inset-top)) + 37px + 12px + 40px);
+    --tabbar-h: calc(var(--tab-bar-height) + env(safe-area-inset-bottom));
+    --controls-h: 124px;
+    --stack-gaps: 48px;
+    --ring-size: max(
+      200px,
+      min(
+        calc(100vw - var(--pad-x) - var(--pad-r)),
+        calc(100svh - var(--header-h) - var(--controls-h) - var(--tabbar-h) - var(--stack-gaps)),
+        520px
+      )
+    );
+  }
+
+  html {
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+    overflow-x: clip;
+    overscroll-behavior: none;
+  }
+
+  /* body owns the [content: 1fr] [tab bar: auto] grid because .tab-bar is a sibling of .app-shell */
+  body {
+    height: 100dvh;
+    margin: 0;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    overflow: hidden;
+    overflow-x: clip;
+    overscroll-behavior: none;
+  }
+
+  /* Prevent focus auto-zoom on mobile inputs without disabling pinch-zoom */
+  input,
+  select,
+  textarea,
+  .text-input,
+  .stepper-input,
+  .inline-goal-input {
+    font-size: 16px;
+  }
+
+  .app-shell,
+  body[data-view="focus"] .app-shell {
+    grid-row: 1;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    max-width: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .main-area {
+    min-width: 0;
+    min-height: 0;
+    max-width: 100%;
+    padding-top: max(var(--space-3), env(safe-area-inset-top));
+    padding-right: var(--pad-r);
+    padding-bottom: var(--space-4);
+    padding-left: var(--pad-x);
+    overflow-y: auto;
+    overflow-x: clip;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+  }
+
+  body[data-view="focus"] .main-area {
+    overflow: hidden;
+    padding-right: 0;
+    padding-left: 0;
+    padding-bottom: 0;
+  }
+
+  body[data-view="focus"] .storage-warning {
+    margin-right: var(--pad-r);
+    margin-left: var(--pad-x);
+  }
+
+  .view {
+    min-width: 0;
+    min-height: 0;
+    max-width: 100%;
+  }
+
+  .view-inner {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .view-inner-focus {
+    height: 100%;
+    min-height: 0;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .focus-header-group {
+    min-width: 0;
+    min-height: 0;
+    max-width: 100%;
+  }
+
+  .view-focus .view-header,
+  .view-focus .active-session-label,
+  .view-focus .inline-add-label,
+  .view-focus #inline-label-feedback {
+    padding-left: var(--pad-x);
+    padding-right: var(--pad-r);
+  }
+
+  /* Chip row scrolls inside its own container using padding (no negative margins) */
+  .label-strip-wrapper {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    margin: 0;
+  }
+
+  .label-chips-scroll {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    padding-left: var(--pad-x);
+    padding-right: var(--pad-r);
+    scroll-padding-left: var(--pad-x);
+    scroll-padding-right: var(--pad-r);
+  }
+
+  .focus-stage {
+    min-width: 0;
+    min-height: 0;
+    max-width: 100%;
+    padding: 0 var(--pad-r) var(--space-3) var(--pad-x);
+    justify-content: center;
+  }
+
+  /* Stable svh-sized ring (no container-type: size feedback loop on mobile) */
+  .timer-ring-shell {
+    flex: 0 0 auto;
+    width: auto;
+    height: auto;
+    min-width: 0;
+    min-height: 0;
+    max-height: none;
+    container-type: normal;
+  }
+
+  .timer-ring-frame {
+    width: var(--ring-size);
+    height: var(--ring-size);
+    min-width: 0;
+    min-height: 0;
+    aspect-ratio: 1;
+    container-type: normal;
+  }
+
+  .timer-ring-center {
+    gap: calc(var(--ring-size) * 0.008);
+    padding: calc(var(--ring-size) * 0.06);
+  }
+
+  .timer-display {
+    font-size: calc(var(--ring-size) * 0.22);
+  }
+
+  .timer-display.is-long {
+    font-size: calc(var(--ring-size) * 0.155);
+  }
+
+  .timer-state-label,
+  .timer-ring-meta {
+    font-size: max(13px, calc(var(--ring-size) * 0.034));
+  }
+
+  /* Tab bar participates in the grid instead of position: fixed */
+  .tab-bar {
+    position: static;
+    grid-row: 2;
+    min-width: 0;
+    min-height: calc(var(--tab-bar-height) + env(safe-area-inset-bottom));
+  }
+}
+
+/* Short screens (< 600px tall): hide summary line and tighten gaps */
+@media (max-width: 1023px) and (max-height: 599px) {
+  :root {
+    --controls-h: 104px;
+    --stack-gaps: 40px;
+  }
+
+  .focus-status-summary {
+    display: none;
+  }
+
+  .timer-actions {
+    margin-top: var(--space-4);
+  }
+}
+
+/* Landscape phones (height < 500px): two columns, ring left, chips + controls right */
+@media (max-width: 1023px) and (orientation: landscape) and (max-height: 499px) {
+  :root {
+    --ring-size: max(
+      200px,
+      min(
+        42vw,
+        calc(100svh - var(--tabbar-h) - 32px),
+        320px
+      )
+    );
+  }
+
+  .view-inner-focus {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas:
+      "ring header"
+      "ring actions";
+    column-gap: var(--space-4);
+    align-items: center;
+    padding: 0 var(--pad-r) var(--space-3) var(--pad-x);
+  }
+
+  .focus-header-group {
+    grid-area: header;
+    align-self: end;
+    padding-bottom: var(--space-2);
+  }
+
+  .view-focus .view-header,
+  .view-focus .active-session-label,
+  .view-focus .inline-add-label,
+  .view-focus #inline-label-feedback,
+  .label-chips-scroll {
+    padding-left: 0;
+    padding-right: 0;
+    scroll-padding-left: 0;
+    scroll-padding-right: 0;
+  }
+
+  .focus-stage {
+    display: contents;
+  }
+
+  .timer-ring-shell {
+    grid-area: ring;
+    justify-self: center;
+    align-self: center;
+  }
+
+  .timer-actions {
+    grid-area: actions;
+    align-self: start;
+    align-items: flex-start;
+    margin-top: var(--space-2);
+  }
+
+  .timer-secondary-actions {
+    justify-content: flex-start;
+  }
+
+  .focus-status-summary {
+    display: none;
+  }
+}
+
+/* ==========================================================================
    Tablet breathing room (768px - 1023px)
    ========================================================================== */
 @media (min-width: 768px) and (max-width: 1023px) {
-  .main-area {
-    padding-right: var(--space-5);
-    padding-left: var(--space-5);
+  :root {
+    --pad-x: max(var(--space-5), env(safe-area-inset-left));
+    --pad-r: max(var(--space-5), env(safe-area-inset-right));
   }
 
   .view-inner {
     max-width: none;
     margin: 0;
-  }
-
-  .label-strip-wrapper {
-    margin-left: calc(-1 * max(var(--space-5), env(safe-area-inset-left)));
-    margin-right: calc(-1 * max(var(--space-5), env(safe-area-inset-right)));
-  }
-
-  .label-chips-scroll {
-    padding-left: max(var(--space-5), env(safe-area-inset-left));
-    padding-right: max(var(--space-5), env(safe-area-inset-right));
-    scroll-padding-left: max(var(--space-5), env(safe-area-inset-left));
-    scroll-padding-right: max(var(--space-5), env(safe-area-inset-right));
   }
 }
 
@@ -1906,8 +2156,9 @@ body[data-view="focus"] .main-area {
     height: min(100cqw, 100cqh, 640px);
   }
 
-  /* Hide duplicate bottom summary on desktop (shown in sidebar & right panel) */
-  .focus-status-summary {
+  /* Hide duplicate bottom summary and ring goal caption on desktop (shown in right panel) */
+  .focus-status-summary,
+  .timer-ring-meta {
     display: none;
   }
 
@@ -1997,6 +2248,10 @@ body.is-immersive .tab-bar {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .timer-ring-shell.is-goal-pulse .ring-track {
+    animation: none !important;
   }
 
   body.is-immersive .sidebar,
