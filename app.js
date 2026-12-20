@@ -1414,7 +1414,11 @@ function switchView(viewName, options) {
       window.requestAnimationFrame(function () {
         elements.studyLogPanel.scrollIntoView({ behavior: "smooth", block: "start" });
       });
+    } else {
+      window.scrollTo(0, 0);
     }
+  } else {
+    window.scrollTo(0, 0);
   }
 
   if (viewName === "focus") {
@@ -1453,12 +1457,20 @@ function renderInstallSection() {
 function renderExamCountdown() {
   const countdown = Core.getExamCountdown(state.exam);
   const pillText = Core.formatCountdownPillText(countdown);
-  const isHidden = !countdown;
 
-  elements.focusExamCountdown.textContent = pillText;
-  elements.focusExamCountdown.hidden = isHidden;
-  elements.insightsExamCountdown.textContent = pillText;
-  elements.insightsExamCountdown.hidden = isHidden;
+  if (countdown) {
+    elements.focusExamCountdown.textContent = pillText;
+    elements.focusExamCountdown.hidden = false;
+    elements.focusExamCountdown.classList.remove("is-unset");
+    elements.insightsExamCountdown.textContent = pillText;
+    elements.insightsExamCountdown.hidden = false;
+  } else {
+    elements.focusExamCountdown.textContent = "Set exam";
+    elements.focusExamCountdown.hidden = false;
+    elements.focusExamCountdown.classList.add("is-unset");
+    elements.insightsExamCountdown.textContent = "";
+    elements.insightsExamCountdown.hidden = true;
+  }
 }
 
 function renderExamSettings() {
@@ -1927,7 +1939,24 @@ function renderHeatmap() {
   }
   elements.heatmapReadout.textContent = state.heatmapPinnedReadout || state.heatmapDefaultReadout;
 
-  // Month labels row aligned exactly to 20px column step (16px cell + 4px gap)
+  // Sticky left day column so M / W / F stay visible during horizontal mobile scroll.
+  const layout = document.createElement("div");
+  layout.className = "heatmap-layout";
+
+  const dayCol = document.createElement("div");
+  dayCol.className = "heatmap-day-col";
+  const labelNames = ["M", "", "W", "", "F", "", ""];
+  for (let d = 0; d < 7; d += 1) {
+    const dl = document.createElement("span");
+    dl.className = "heatmap-day-label";
+    dl.textContent = labelNames[d];
+    dayCol.appendChild(dl);
+  }
+
+  const gridWrap = document.createElement("div");
+  gridWrap.className = "heatmap-grid-wrap";
+
+  // Month labels row aligned exactly to 20px column step (16px cell + 4px gap).
   const monthsRow = document.createElement("div");
   monthsRow.className = "heatmap-months-row";
   for (let i = 0; i < gridData.monthLabels.length; i += 1) {
@@ -1935,22 +1964,8 @@ function renderHeatmap() {
     const span = document.createElement("span");
     span.className = "heatmap-month-label";
     span.textContent = ml.text;
-    span.style.left = 24 + ml.col * HEATMAP_CELL_STEP_PX + "px";
+    span.style.left = ml.col * HEATMAP_CELL_STEP_PX + "px";
     monthsRow.appendChild(span);
-  }
-
-  const body = document.createElement("div");
-  body.className = "heatmap-body";
-
-  // Left day labels: M, W, F on Mon(0), Wed(2), Fri(4)
-  const dayLabels = document.createElement("div");
-  dayLabels.className = "heatmap-day-labels";
-  const labelNames = ["M", "", "W", "", "F", "", ""];
-  for (let d = 0; d < 7; d += 1) {
-    const dl = document.createElement("span");
-    dl.className = "heatmap-day-label";
-    dl.textContent = labelNames[d];
-    dayLabels.appendChild(dl);
   }
 
   const grid = document.createElement("div");
@@ -2006,10 +2021,11 @@ function renderHeatmap() {
     grid.appendChild(weekCol);
   }
 
-  body.appendChild(dayLabels);
-  body.appendChild(grid);
-  elements.heatmapContainer.appendChild(monthsRow);
-  elements.heatmapContainer.appendChild(body);
+  gridWrap.appendChild(monthsRow);
+  gridWrap.appendChild(grid);
+  layout.appendChild(dayCol);
+  layout.appendChild(gridWrap);
+  elements.heatmapContainer.appendChild(layout);
 
   // Scroll to newest weeks on narrow viewports so Today is visible immediately.
   window.requestAnimationFrame(function () {
@@ -2178,9 +2194,9 @@ function renderWeeklyChart() {
   elements.weeklyEmptyNote.hidden = maxSeconds > 0;
 
   const containerWidth = Math.max(280, Math.round(elements.weeklyChartContainer.clientWidth || 320));
-  const chartHeight = containerWidth >= 560 ? 220 : 184;
+  const chartHeight = containerWidth >= 560 ? 224 : 188;
   const padTop = 24;
-  const padBottom = 42;
+  const padBottom = 46;
   const padSide = 4;
   const plotWidth = containerWidth - padSide * 2;
   const plotHeight = chartHeight - padTop - padBottom;

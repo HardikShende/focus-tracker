@@ -112,8 +112,7 @@
                   type="button"
                   id="focus-exam-countdown"
                   class="exam-countdown-pill exam-countdown-line tabular-nums"
-                  hidden
-                ></button>
+                >Set exam</button>
               </div>
 
               <div id="timer-mode-toggle" class="segmented segmented-compact timer-mode-toggle" role="group" aria-label="Timer mode">
@@ -325,10 +324,15 @@
           <!-- Study Consistency Heatmap (GitHub-style, 20 weeks, fixed 16x16 cells) -->
           <section id="heatmap-panel" class="panel heatmap-panel" aria-labelledby="heatmap-heading">
             <div class="panel-header heatmap-panel-header">
-              <div class="heatmap-heading-group">
-                <h2 id="heatmap-heading" class="panel-title">Study Consistency</h2>
-                <span id="heatmap-readout" class="heatmap-readout tabular-nums" aria-live="polite"></span>
+              <h2 id="heatmap-heading" class="panel-title">Study Consistency</h2>
+              <span id="heatmap-readout" class="heatmap-readout tabular-nums" aria-live="polite"></span>
+            </div>
+            <div id="heatmap-scroll" class="heatmap-scroll">
+              <div id="heatmap-container" class="heatmap-container">
+                <!-- Populated by app.js -->
               </div>
+            </div>
+            <div class="heatmap-footer">
               <div class="heatmap-legend" aria-hidden="true">
                 <span class="heatmap-legend-text">Less</span>
                 <span class="heat-legend-swatch heat-level-0"></span>
@@ -337,11 +341,6 @@
                 <span class="heat-legend-swatch heat-level-3"></span>
                 <span class="heat-legend-swatch heat-level-4"></span>
                 <span class="heatmap-legend-text">More</span>
-              </div>
-            </div>
-            <div id="heatmap-scroll" class="heatmap-scroll">
-              <div id="heatmap-container" class="heatmap-container">
-                <!-- Populated by app.js -->
               </div>
             </div>
           </section>
@@ -481,8 +480,11 @@
           </div>
 
           <!-- Target Exam -->
-          <div class="settings-section-header">
+          <div class="settings-section-header settings-section-header-action">
             <span class="settings-section-heading">Target Exam</span>
+            <button type="button" id="open-presets-button-settings" class="btn btn-quiet btn-compact settings-header-action">
+              Exam Presets
+            </button>
           </div>
           <div class="settings-group">
             <div class="exam-fields">
@@ -502,12 +504,7 @@
                 class="text-input exam-date-input tabular-nums"
                 aria-label="Exam target date"
               >
-            </div>
-            <div class="exam-actions-row">
-              <button type="button" id="open-presets-button-settings" class="btn btn-secondary btn-compact">
-                Exam Presets
-              </button>
-              <button type="button" id="exam-clear-button" class="btn btn-quiet btn-compact" hidden>
+              <button type="button" id="exam-clear-button" class="btn btn-quiet btn-compact exam-clear-btn" hidden>
                 Clear
               </button>
             </div>
