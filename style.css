@@ -36,6 +36,7 @@
   --accent-strong: #F26B3A;
   --accent-overtime: #A33D18;
   --accent-ink: #0A0A0B;
+  --break-ring: #52525B;
 
   /* Study Consistency Heatmap — Warm Terracotta (light-to-deep, no dark brown) */
   --heat-0: #1c1c20;
@@ -91,6 +92,7 @@
     --accent-strong: #C2461A;
     --accent-overtime: #7A2508;
     --accent-ink: #FFFFFF;
+    --break-ring: #A1A1AA;
 
     --heat-0: #ebe8e0;
     --heat-1: #ffd8c7;
@@ -117,6 +119,7 @@
   --accent-strong: #C2461A;
   --accent-overtime: #7A2508;
   --accent-ink: #FFFFFF;
+  --break-ring: #A1A1AA;
 
   --heat-0: #ebe8e0;
   --heat-1: #ffd8c7;
@@ -940,6 +943,14 @@ button,
   background-color: var(--accent-overtime);
 }
 
+.timer-ring-shell.is-break .ring-progress {
+  stroke: var(--break-ring);
+}
+
+.timer-ring-shell.is-break .timer-tick-dot {
+  background-color: var(--break-ring);
+}
+
 .timer-ring-shell[data-state="running"] .timer-tick-dot-orbit {
   opacity: 1;
 }
@@ -1175,6 +1186,71 @@ button,
   border-radius: 8px;
   font-size: 14px;
   font-weight: 500;
+}
+
+/* Calm Block Complete Panel (Study Block natural completion) */
+.block-complete-panel {
+  width: 100%;
+  max-width: 340px;
+  padding: 16px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.block-complete-summary {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--text);
+  text-align: center;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.block-complete-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.block-complete-primary,
+.block-complete-secondary {
+  width: 100%;
+  min-height: 42px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+.block-complete-done {
+  align-self: center;
+  min-height: 36px;
+  padding: 0 16px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+/* Break Countdown Controls */
+.break-actions {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.break-complete-cue {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  text-align: center;
 }
 
 /* ==========================================================================

@@ -55,9 +55,20 @@ const elements = {
   timerRingMeta: document.getElementById("timer-ring-meta"),
   modeButtons: document.querySelectorAll("[data-mode]"),
   sessionNoteInput: document.getElementById("session-note-input"),
+  modeSelector: document.getElementById("mode-selector"),
+  sessionNoteWrap: document.querySelector(".session-note-wrap"),
+  timerActions: document.getElementById("timer-actions"),
   primaryTimerButton: document.getElementById("primary-timer-button"),
   finishTimerButton: document.getElementById("finish-timer-button"),
   discardTimerButton: document.getElementById("discard-timer-button"),
+  blockCompletePanel: document.getElementById("block-complete-panel"),
+  blockCompleteSummary: document.getElementById("block-complete-summary"),
+  takeBreakButton: document.getElementById("take-break-button"),
+  keepGoingButton: document.getElementById("keep-going-button"),
+  blockCompleteDoneButton: document.getElementById("block-complete-done-button"),
+  breakActions: document.getElementById("break-actions"),
+  skipBreakButton: document.getElementById("skip-break-button"),
+  breakCompleteCue: document.getElementById("break-complete-cue"),
 
   // Desktop right Today rail
   panelTodayDate: document.getElementById("panel-today-date"),
@@ -104,6 +115,7 @@ const elements = {
   goalFeedback: document.getElementById("goal-feedback"),
   themeButtons: document.querySelectorAll("[data-theme-choice]"),
   keepAwakeToggle: document.getElementById("keep-awake-toggle"),
+  soundEnabledToggle: document.getElementById("sound-enabled-toggle"),
   examNameInput: document.getElementById("exam-name-input"),
   examDateInput: document.getElementById("exam-date-input"),
   examClearButton: document.getElementById("exam-clear-button"),
@@ -225,6 +237,12 @@ const state = {
   labelTargets: {},
   themePreference: "system",
   keepAwake: true,
+  soundEnabled: true,
+  blockComplete: null,
+  breakSession: null,
+  breakCompleteCueTimeoutId: null,
+  lastCompletedBlockSessionId: null,
+  audioContext: null,
   onboardingCompleted: false,
   onboarding: {
     step: 1,
@@ -320,6 +338,107 @@ function saveCountdownMinutesSetting(minutes) {
 
 function saveKeepAwake(enabled) {
   return persistPromise(storageClient.saveSetting("keepAwake", Boolean(enabled)));
+}
+
+function saveSoundEnabled(enabled) {
+  const flag = Boolean(enabled);
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.SOUND_ENABLED, flag ? "true" : "false");
+  } catch (error) {
+    // Ignore storage error.
+  }
+  return persistPromise(storageClient.saveSetting("soundEnabled", flag));
+}
+
+// ==========================================================================
+// 3b. Signature "Cadence" Completion Chime (100% offline Web Audio API)
+// ==========================================================================
+function getAudioContextClass() {
+  return window.AudioContext || window.webkitAudioContext || null;
+}
+
+function unlockAudioContext() {
+  const AudioCtx = getAudioContextClass();
+  if (!AudioCtx) {
+    return null;
+  }
+  try {
+    if (!state.audioContext || state.audioContext.state === "closed") {
+      state.audioContext = new AudioCtx();
+    }
+    if (state.audioContext.state === "suspended" && typeof state.audioContext.resume === "function") {
+      state.audioContext.resume().catch(function () {});
+    }
+    return state.audioContext;
+  } catch (error) {
+    return null;
+  }
+}
+
+function playBellTone(ctx, frequencyHz, startOffsetSec, decaySec, peakGain) {
+  const startTime = ctx.currentTime + startOffsetSec;
+  const endTime = startTime + decaySec;
+
+  const masterGain = ctx.createGain();
+  masterGain.gain.setValueAtTime(0.0001, startTime);
+  masterGain.gain.exponentialRampToValueAtTime(peakGain, startTime + 0.012);
+  masterGain.gain.exponentialRampToValueAtTime(0.0001, endTime);
+  masterGain.connect(ctx.destination);
+
+  // Fundamental soft sine
+  const sineOsc = ctx.createOscillator();
+  sineOsc.type = "sine";
+  sineOsc.frequency.setValueAtTime(frequencyHz, startTime);
+  const sineGain = ctx.createGain();
+  sineGain.gain.setValueAtTime(0.82, startTime);
+  sineOsc.connect(sineGain);
+  sineGain.connect(masterGain);
+
+  // Gentle triangle harmonic for a warm wooden-bell / marimba body
+  const triOsc = ctx.createOscillator();
+  triOsc.type = "triangle";
+  triOsc.frequency.setValueAtTime(frequencyHz * 2, startTime);
+  const triGain = ctx.createGain();
+  triGain.gain.setValueAtTime(0.18, startTime);
+  triOsc.connect(triGain);
+  triGain.connect(masterGain);
+
+  sineOsc.start(startTime);
+  triOsc.start(startTime);
+  sineOsc.stop(endTime + 0.05);
+  triOsc.stop(endTime + 0.05);
+}
+
+function playBlockCompleteChime() {
+  const ctx = unlockAudioContext();
+  if (ctx) {
+    try {
+      // Warm 2-note fifth chord: D5 (587.33Hz) followed 140ms later by A5 (880Hz)
+      playBellTone(ctx, 587.33, 0, 0.95, 0.14);
+      playBellTone(ctx, 880.0, 0.14, 1.05, 0.12);
+    } catch (error) {
+      // Fail silently if audio scheduling is blocked.
+    }
+  }
+  try {
+    if (window.navigator && typeof window.navigator.vibrate === "function") {
+      window.navigator.vibrate([60, 80, 60]);
+    }
+  } catch (error) {
+    // Ignore vibration errors.
+  }
+}
+
+function playBreakCompleteChime() {
+  const ctx = unlockAudioContext();
+  if (ctx) {
+    try {
+      // Gentler single rising bell note: G5 (783.99Hz), ~0.7s decay
+      playBellTone(ctx, 783.99, 0, 0.7, 0.12);
+    } catch (error) {
+      // Fail silently if audio scheduling is blocked.
+    }
+  }
 }
 
 function saveThemeSetting(preference) {
@@ -650,11 +769,15 @@ function startAnimationLoop() {
 
   const tick = function () {
     state.rafId = null;
-    if (state.activeSession === null || state.activeSession.status !== "running") {
+    const isRunningStudy = state.activeSession !== null && state.activeSession.status === "running";
+    const isRunningBreak = state.breakSession !== null;
+    if (!isRunningStudy && !isRunningBreak) {
       return;
     }
     renderTimerLive(Date.now());
-    if (state.activeSession !== null && state.activeSession.status === "running") {
+    const stillStudy = state.activeSession !== null && state.activeSession.status === "running";
+    const stillBreak = state.breakSession !== null;
+    if (stillStudy || stillBreak) {
       state.rafId = window.requestAnimationFrame(tick);
     }
   };
@@ -662,14 +785,40 @@ function startAnimationLoop() {
   state.rafId = window.requestAnimationFrame(tick);
 }
 
+function hideBreakCompleteCue() {
+  if (state.breakCompleteCueTimeoutId !== null) {
+    window.clearTimeout(state.breakCompleteCueTimeoutId);
+    state.breakCompleteCueTimeoutId = null;
+  }
+  if (elements.breakCompleteCue) {
+    elements.breakCompleteCue.hidden = true;
+  }
+}
+
+function showBreakCompleteCue() {
+  hideBreakCompleteCue();
+  if (elements.breakCompleteCue) {
+    elements.breakCompleteCue.hidden = false;
+  }
+  state.breakCompleteCueTimeoutId = window.setTimeout(function () {
+    state.breakCompleteCueTimeoutId = null;
+    if (elements.breakCompleteCue) {
+      elements.breakCompleteCue.hidden = true;
+    }
+  }, 4500);
+}
+
 function setTimerMode(nextMode) {
-  if (state.activeSession !== null) {
+  if (state.activeSession !== null || state.breakSession !== null) {
     return;
   }
+  state.blockComplete = null;
+  hideBreakCompleteCue();
   const normalized = Core.normalizeTimerMode(nextMode);
   state.timerMode = normalized;
   saveTimerModeSetting(normalized);
   renderTimerModeControls();
+  renderTimerControls();
   renderTimerLive(Date.now());
 }
 
@@ -713,10 +862,13 @@ function handleSessionNoteInput() {
 }
 
 function startSession() {
-  if (state.activeSession !== null) {
+  if (state.activeSession !== null || state.breakSession !== null) {
     return;
   }
 
+  unlockAudioContext();
+  state.blockComplete = null;
+  hideBreakCompleteCue();
   closeDurationDialog();
   closeInlineAddLabel();
   const labelToUse = state.selectedLabel || state.labels[0];
@@ -738,6 +890,87 @@ function startSession() {
   startAnimationLoop();
   requestWakeLock();
   resetImmersiveTimer();
+  renderAll();
+}
+
+function startBreak(minutes) {
+  const breakMins = Math.max(1, Math.round(Number(minutes) || 5));
+  const nowMs = Date.now();
+  const targetDurationMs = breakMins * 60 * 1000;
+
+  unlockAudioContext();
+  state.blockComplete = null;
+  hideBreakCompleteCue();
+  closeDurationDialog();
+  closeInlineAddLabel();
+
+  state.breakSession = {
+    durationMinutes: breakMins,
+    targetDurationMs: targetDurationMs,
+    breakEndsAt: nowMs + targetDurationMs,
+  };
+
+  stopAnimationLoop();
+  releaseWakeLock();
+  exitImmersiveMode();
+  startAnimationLoop();
+  renderAll();
+}
+
+function finishBreak(completedNaturally) {
+  if (state.breakSession === null) {
+    return;
+  }
+  state.breakSession = null;
+  state.timerMode = "countdown";
+  stopAnimationLoop();
+  renderAll();
+
+  if (completedNaturally) {
+    if (state.soundEnabled) {
+      playBreakCompleteChime();
+    }
+    showBreakCompleteCue();
+  }
+}
+
+function keepGoingFromBlockComplete() {
+  if (!state.blockComplete) {
+    return;
+  }
+  const previous = state.blockComplete;
+  state.blockComplete = null;
+  hideBreakCompleteCue();
+  unlockAudioContext();
+
+  state.timerMode = "countdown";
+  state.selectedLabel = previous.label || state.labels[0];
+  state.selectedMode = previous.mode || null;
+  state.sessionNoteDraft = previous.note || "";
+  elements.sessionNoteInput.value = state.sessionNoteDraft;
+
+  state.activeSession = Core.createRunningSession(
+    state.selectedLabel,
+    Date.now(),
+    state.selectedMode,
+    {
+      timerMode: "countdown",
+      targetDurationMs: 15 * 60 * 1000,
+      note: state.sessionNoteDraft,
+    }
+  );
+  state.isFinishingCountdown = false;
+
+  saveActiveSession(state.activeSession);
+  startAnimationLoop();
+  requestWakeLock();
+  resetImmersiveTimer();
+  renderAll();
+}
+
+function dismissBlockComplete() {
+  state.blockComplete = null;
+  hideBreakCompleteCue();
   renderAll();
 }
 
@@ -814,6 +1047,11 @@ function finishSession(options) {
   const previousActiveSession = outcome.previousActiveSession;
   const durationSeconds = outcome.durationSeconds;
   const sessionLabel = previousActiveSession.label;
+  const blockMinutes =
+    previousActiveSession.timerMode === "countdown" &&
+    typeof previousActiveSession.targetDurationMs === "number"
+      ? Math.max(1, Math.round(previousActiveSession.targetDurationMs / 60000))
+      : state.countdownMinutes;
 
   state.activeSession = null;
   state.sessionNoteDraft = "";
@@ -832,12 +1070,42 @@ function finishSession(options) {
   }
 
   const savedSession = outcome.savedSession;
+  if (isCompletedBlock) {
+    // Guard against duplicate saves on re-render or dismiss.
+    const alreadySaved =
+      state.lastCompletedBlockSessionId === savedSession.id ||
+      state.sessions.some(function (s) { return s.id === savedSession.id; });
+    if (!alreadySaved) {
+      state.lastCompletedBlockSessionId = savedSession.id;
+      state.sessions.push(savedSession);
+      persistSessionPut(savedSession);
+    }
+
+    state.selectedLabel = sessionLabel;
+    state.selectedMode = previousActiveSession.mode || null;
+    state.blockComplete = {
+      sessionId: savedSession.id,
+      label: sessionLabel,
+      mode: previousActiveSession.mode || null,
+      note: savedSession.note || "",
+      durationSeconds: durationSeconds,
+      blockMinutes: blockMinutes,
+      breakMinutes: Core.getRecommendedBreakMinutes(blockMinutes),
+    };
+    state.timerMode = "countdown";
+    hideBreakCompleteCue();
+    renderAll();
+    if (state.soundEnabled) {
+      playBlockCompleteChime();
+    }
+    return;
+  }
+
   state.sessions.push(savedSession);
   persistSessionPut(savedSession);
   renderAll();
 
-  const verb = isCompletedBlock ? "Completed " : "Saved ";
-  showToast(verb + sessionLabel + " · " + Core.fmtSessionDur(durationSeconds), {
+  showToast("Saved " + sessionLabel + " · " + Core.fmtSessionDur(durationSeconds), {
     durationMs: TOAST_UNDO_DURATION_MS,
     onUndo: function () {
       state.sessions = state.sessions.filter(function (session) {
@@ -2050,6 +2318,10 @@ function renderKeepAwakeToggle() {
   elements.keepAwakeToggle.setAttribute("aria-checked", state.keepAwake ? "true" : "false");
 }
 
+function renderSoundEnabledToggle() {
+  elements.soundEnabledToggle.setAttribute("aria-checked", state.soundEnabled ? "true" : "false");
+}
+
 function renderInstallSection() {
   const ui = Core.getInstallUiState({
     isInstalled: isAppInstalled(),
@@ -2102,7 +2374,10 @@ function renderExamSettings() {
 
 function renderTimerModeControls() {
   const activeMode = getActiveTimerMode();
-  const isLocked = state.activeSession !== null;
+  const isLocked =
+    state.activeSession !== null ||
+    state.breakSession !== null ||
+    state.blockComplete !== null;
   const canEditDuration = activeMode === "countdown" && !isLocked;
 
   for (let i = 0; i < elements.timerModeButtons.length; i += 1) {
@@ -2134,13 +2409,22 @@ function renderModeSelector() {
 }
 
 function renderLabels() {
-  const isLocked = state.activeSession !== null;
+  const isLocked =
+    state.activeSession !== null ||
+    state.breakSession !== null ||
+    state.blockComplete !== null;
   elements.labelStripWrapper.hidden = isLocked;
   elements.activeSessionLabel.hidden = !isLocked;
 
   if (isLocked) {
     closeInlineAddLabel();
-    elements.activeSessionLabel.textContent = state.activeSession.label;
+    if (state.breakSession !== null) {
+      elements.activeSessionLabel.textContent = "Break";
+    } else if (state.blockComplete !== null) {
+      elements.activeSessionLabel.textContent = state.blockComplete.label;
+    } else {
+      elements.activeSessionLabel.textContent = state.activeSession.label;
+    }
   } else {
     elements.activeSessionLabel.textContent = "";
     elements.labelChips.textContent = "";
@@ -2249,7 +2533,9 @@ function createTrashIcon() {
 
 function updateDocumentTitle(formattedTime) {
   let nextTitle = DEFAULT_TITLE;
-  if (state.activeSession !== null) {
+  if (state.breakSession !== null) {
+    nextTitle = formattedTime + " · Break · Cadence";
+  } else if (state.activeSession !== null) {
     nextTitle =
       state.activeSession.status === "running"
         ? formattedTime + " · Cadence"
@@ -2279,6 +2565,80 @@ function renderTimerLive(nowMs) {
   const referenceNow = typeof nowMs === "number" ? nowMs : Date.now();
   const session = state.activeSession;
   const activeTimerMode = getActiveTimerMode();
+
+  // Dedicated Break Countdown mode (slate ring, never logs study time).
+  if (state.breakSession !== null) {
+    const br = Core.getBreakCountdownState(state.breakSession, referenceNow);
+    if (br.isComplete) {
+      finishBreak(true);
+      return;
+    }
+
+    elements.timerRingShell.setAttribute("data-state", "running");
+    elements.timerRingShell.classList.add("is-break");
+    elements.timerRingShell.classList.remove("is-overtime");
+    elements.ringProgressArc.style.strokeDashoffset = String(
+      RING_CIRCUMFERENCE * (1 - br.progressFraction)
+    );
+    elements.ringOvertimeArc.style.strokeDashoffset = String(RING_CIRCUMFERENCE);
+    elements.timerTickDotOrbit.style.transform =
+      "rotate(" + (br.progressFraction * 360).toFixed(3) + "deg)";
+
+    const breakClock = Core.formatClockDisplay(br.remainingMs);
+    if (state.lastRenderedStatusText !== "Break") {
+      elements.timerStatus.textContent = "Break";
+      state.lastRenderedStatusText = "Break";
+    }
+    if (state.lastRenderedClockText !== breakClock.text) {
+      elements.timerDisplay.textContent = breakClock.text;
+      elements.timerDisplay.classList.toggle("is-long", breakClock.isLong);
+      state.lastRenderedClockText = breakClock.text;
+    }
+    const todayStatsBreak = getTodaySecondsWithLive(referenceNow);
+    const ratioBreak = Core.fmtRatio(todayStatsBreak.totalSeconds, state.goalMinutes * 60);
+    if (state.lastRenderedMetaText !== ratioBreak) {
+      elements.timerRingMeta.textContent = ratioBreak;
+      elements.panelGoalRatioButton.textContent = ratioBreak;
+      state.lastRenderedMetaText = ratioBreak;
+    }
+    updateDocumentTitle(breakClock.text);
+    return;
+  }
+
+  elements.timerRingShell.classList.remove("is-break");
+
+  // Block Complete calm transition state (ring stays filled at 00:00).
+  if (state.blockComplete !== null) {
+    elements.timerRingShell.setAttribute("data-state", "idle");
+    elements.timerRingShell.classList.remove("is-overtime");
+    elements.ringProgressArc.style.strokeDashoffset = "0";
+    elements.ringOvertimeArc.style.strokeDashoffset = String(RING_CIRCUMFERENCE);
+    elements.timerTickDotOrbit.style.transform = "rotate(360deg)";
+
+    const doneModeLabel = Core.formatSessionModeLabel(state.blockComplete.mode);
+    const doneContext = doneModeLabel
+      ? state.blockComplete.label + " · " + doneModeLabel
+      : state.blockComplete.label;
+    if (state.lastRenderedStatusText !== doneContext) {
+      elements.timerStatus.textContent = doneContext;
+      state.lastRenderedStatusText = doneContext;
+    }
+    if (state.lastRenderedClockText !== "00:00") {
+      elements.timerDisplay.textContent = "00:00";
+      elements.timerDisplay.classList.remove("is-long");
+      state.lastRenderedClockText = "00:00";
+    }
+    const todayStatsDone = getTodaySecondsWithLive(referenceNow);
+    const ratioDone = Core.fmtRatio(todayStatsDone.totalSeconds, state.goalMinutes * 60);
+    if (state.lastRenderedMetaText !== ratioDone) {
+      elements.timerRingMeta.textContent = ratioDone;
+      elements.panelGoalRatioButton.textContent = ratioDone;
+      state.lastRenderedMetaText = ratioDone;
+    }
+    updateDocumentTitle("00:00");
+    return;
+  }
+
   const timerState = session === null ? "idle" : session.status;
   elements.timerRingShell.setAttribute("data-state", timerState);
 
@@ -2383,6 +2743,28 @@ function renderTimerLive(nowMs) {
 
 function renderTimerControls() {
   const session = state.activeSession;
+  const isBreak = state.breakSession !== null;
+  const isComplete = state.blockComplete !== null;
+
+  elements.modeSelector.hidden = isBreak || isComplete;
+  elements.sessionNoteWrap.hidden = isBreak || isComplete;
+  elements.timerActions.hidden = isBreak || isComplete;
+  elements.breakActions.hidden = !isBreak;
+  elements.blockCompletePanel.hidden = !isComplete;
+
+  if (isComplete) {
+    elements.blockCompleteSummary.textContent =
+      Core.fmtSessionDur(state.blockComplete.durationSeconds) +
+      " logged · " +
+      state.blockComplete.label;
+    elements.takeBreakButton.textContent =
+      "Take " + state.blockComplete.breakMinutes + "m break";
+    return;
+  }
+
+  if (isBreak) {
+    return;
+  }
 
   if (session === null) {
     elements.primaryTimerButton.textContent = "Start";
@@ -3021,6 +3403,7 @@ function renderAll() {
   syncGoalPickerInputs();
   renderThemeToggle();
   renderKeepAwakeToggle();
+  renderSoundEnabledToggle();
   renderInstallSection();
 }
 
@@ -3229,6 +3612,16 @@ function setupEventListeners() {
   elements.finishTimerButton.addEventListener("click", function () {
     finishSession({ completedBlock: false });
   });
+  elements.takeBreakButton.addEventListener("click", function () {
+    if (state.blockComplete) {
+      startBreak(state.blockComplete.breakMinutes);
+    }
+  });
+  elements.keepGoingButton.addEventListener("click", keepGoingFromBlockComplete);
+  elements.blockCompleteDoneButton.addEventListener("click", dismissBlockComplete);
+  elements.skipBreakButton.addEventListener("click", function () {
+    finishBreak(false);
+  });
   elements.discardTimerButton.addEventListener("click", function () {
     if (state.activeSession === null) {
       return;
@@ -3321,6 +3714,16 @@ function setupEventListeners() {
       requestWakeLock();
     } else {
       releaseWakeLock();
+    }
+  });
+
+  // Settings: Completion sound
+  elements.soundEnabledToggle.addEventListener("click", function () {
+    state.soundEnabled = !state.soundEnabled;
+    saveSoundEnabled(state.soundEnabled);
+    renderSoundEnabledToggle();
+    if (state.soundEnabled) {
+      playBlockCompleteChime();
     }
   });
 
@@ -3524,7 +3927,10 @@ function setupEventListeners() {
     if (!document.hidden) {
       renderAll();
       requestWakeLock();
-      if (state.activeSession !== null && state.activeSession.status === "running") {
+      if (
+        (state.activeSession !== null && state.activeSession.status === "running") ||
+        state.breakSession !== null
+      ) {
         startAnimationLoop();
       }
     } else {
@@ -3593,6 +3999,7 @@ async function init() {
   updateThemeColorMeta();
 
   state.keepAwake = hydrated.data.keepAwake;
+  state.soundEnabled = Core.normalizeSoundEnabled(hydrated.data.soundEnabled);
   state.labels = hydrated.data.labels;
   state.goalMinutes = hydrated.data.goalMinutes;
   state.timerMode = Core.normalizeTimerMode(hydrated.data.timerMode);

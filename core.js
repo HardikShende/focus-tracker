@@ -24,6 +24,7 @@
     GOAL_MINUTES: "dft_goal_minutes",
     THEME: "dft_theme",
     KEEP_AWAKE: "dft_keep_awake",
+    SOUND_ENABLED: "dft_sound_enabled",
     APP_INSTALLED: "dft_app_installed",
   };
 
@@ -730,6 +731,55 @@
       return rawValue;
     }
     return true;
+  }
+
+  function normalizeSoundEnabled(rawValue) {
+    if (typeof rawValue === "boolean") {
+      return rawValue;
+    }
+    return true;
+  }
+
+  function getRecommendedBreakMinutes(blockMinutes) {
+    const mins = Math.max(1, Number(blockMinutes) || DEFAULT_COUNTDOWN_MINUTES);
+    if (mins <= 30) {
+      return 5;
+    }
+    if (mins <= 60) {
+      return 10;
+    }
+    return 15;
+  }
+
+  function getBreakCountdownState(breakSession, nowMs) {
+    if (
+      !breakSession ||
+      typeof breakSession.breakEndsAt !== "number" ||
+      typeof breakSession.targetDurationMs !== "number" ||
+      breakSession.targetDurationMs <= 0
+    ) {
+      return {
+        targetMs: 0,
+        elapsedMs: 0,
+        remainingMs: 0,
+        progressFraction: 0,
+        isComplete: true,
+      };
+    }
+
+    const referenceNow = typeof nowMs === "number" ? nowMs : Date.now();
+    const targetMs = Math.round(breakSession.targetDurationMs);
+    const remainingMs = Math.max(0, breakSession.breakEndsAt - referenceNow);
+    const elapsedMs = Math.max(0, Math.min(targetMs, targetMs - remainingMs));
+    const progressFraction = Math.min(1, elapsedMs / targetMs);
+
+    return {
+      targetMs: targetMs,
+      elapsedMs: elapsedMs,
+      remainingMs: remainingMs,
+      progressFraction: progressFraction,
+      isComplete: remainingMs <= 0,
+    };
   }
 
   // Deterministic composite key used to deduplicate legacy sessions without an id.
@@ -1933,6 +1983,9 @@
     normalizeGoalMinutes: normalizeGoalMinutes,
     normalizeThemePreference: normalizeThemePreference,
     normalizeKeepAwake: normalizeKeepAwake,
+    normalizeSoundEnabled: normalizeSoundEnabled,
+    getRecommendedBreakMinutes: getRecommendedBreakMinutes,
+    getBreakCountdownState: getBreakCountdownState,
     getSessionFingerprint: getSessionFingerprint,
     normalizeSessionRecord: normalizeSessionRecord,
     isValidSession: isValidSession,

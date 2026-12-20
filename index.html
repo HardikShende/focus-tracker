@@ -271,7 +271,7 @@
               </div>
 
               <!-- Primary Action Row -->
-              <div class="timer-actions" role="group" aria-label="Timer controls">
+              <div id="timer-actions" class="timer-actions" role="group" aria-label="Timer controls">
                 <button type="button" id="primary-timer-button" class="btn btn-primary btn-timer-primary">
                   Start
                 </button>
@@ -282,6 +282,34 @@
                   Discard
                 </button>
               </div>
+
+              <!-- Calm Block Complete Action Panel (Study Block natural completion) -->
+              <div id="block-complete-panel" class="block-complete-panel" role="region" aria-label="Block complete" hidden>
+                <p id="block-complete-summary" class="block-complete-summary tabular-nums"></p>
+                <div class="block-complete-actions">
+                  <button type="button" id="take-break-button" class="btn btn-primary block-complete-primary tabular-nums">
+                    Take 10m break
+                  </button>
+                  <button type="button" id="keep-going-button" class="btn btn-secondary block-complete-secondary">
+                    Keep going (+15m)
+                  </button>
+                  <button type="button" id="block-complete-done-button" class="btn btn-text-quiet block-complete-done">
+                    Done
+                  </button>
+                </div>
+              </div>
+
+              <!-- Break Mode Controls -->
+              <div id="break-actions" class="break-actions" role="group" aria-label="Break controls" hidden>
+                <button type="button" id="skip-break-button" class="btn btn-secondary btn-timer-secondary">
+                  Skip break
+                </button>
+              </div>
+
+              <!-- Subtle non-blocking break completion cue -->
+              <p id="break-complete-cue" class="break-complete-cue" role="status" aria-live="polite" hidden>
+                Break complete
+              </p>
             </div>
           </div>
         </div>
@@ -483,6 +511,24 @@
                 role="switch"
                 aria-checked="true"
                 aria-labelledby="keep-awake-label"
+              >
+                <span class="toggle-thumb" aria-hidden="true"></span>
+              </button>
+            </div>
+
+            <div class="setting-divider"></div>
+
+            <div class="setting-row setting-row-inline">
+              <div class="setting-copy">
+                <span class="setting-label" id="sound-enabled-label">Completion sound</span>
+              </div>
+              <button
+                type="button"
+                id="sound-enabled-toggle"
+                class="toggle-switch"
+                role="switch"
+                aria-checked="true"
+                aria-labelledby="sound-enabled-label"
               >
                 <span class="toggle-thumb" aria-hidden="true"></span>
               </button>

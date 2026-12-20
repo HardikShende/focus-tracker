@@ -1091,3 +1091,64 @@ describe("Onboarding, General default labels & Study Block custom duration", () 
     expect(core.detectInstallPlatform("", 0)).toBe("desktop");
   });
 });
+
+describe("Block Complete, Break Countdown & Completion Sound", () => {
+  it("recommends break minutes based on Study Block duration", () => {
+    expect(core.getRecommendedBreakMinutes(25)).toBe(5);
+    expect(core.getRecommendedBreakMinutes(30)).toBe(5);
+    expect(core.getRecommendedBreakMinutes(50)).toBe(10);
+    expect(core.getRecommendedBreakMinutes(60)).toBe(10);
+    expect(core.getRecommendedBreakMinutes(90)).toBe(15);
+    expect(core.getRecommendedBreakMinutes(180)).toBe(15);
+  });
+
+  it("tracks timestamp-based break countdown without mutating study session totals", () => {
+    const startMs = 1_700_000_000_000;
+    const targetDurationMs = 10 * 60 * 1000;
+    const breakSession = {
+      durationMinutes: 10,
+      targetDurationMs,
+      breakEndsAt: startMs + targetDurationMs,
+    };
+    const sessions = [
+      { id: "s1", date: "2026-12-20", label: "Polity", durationSeconds: 3000, createdAt: startMs },
+    ];
+    const totalBefore = core.calculateTotalSeconds(sessions);
+
+    const mid = core.getBreakCountdownState(breakSession, startMs + 4 * 60 * 1000);
+    expect(mid.remainingMs).toBe(6 * 60 * 1000);
+    expect(mid.elapsedMs).toBe(4 * 60 * 1000);
+    expect(mid.progressFraction).toBeCloseTo(0.4, 6);
+    expect(mid.isComplete).toBe(false);
+
+    const done = core.getBreakCountdownState(breakSession, startMs + 12 * 60 * 1000);
+    expect(done.remainingMs).toBe(0);
+    expect(done.progressFraction).toBe(1);
+    expect(done.isComplete).toBe(true);
+
+    // Study session list and totals remain completely untouched.
+    expect(sessions).toHaveLength(1);
+    expect(core.calculateTotalSeconds(sessions)).toBe(totalBefore);
+  });
+
+  it("defaults soundEnabled to true and persists toggle state across IndexedDB reopen", async () => {
+    expect(core.normalizeSoundEnabled(undefined)).toBe(true);
+    expect(core.normalizeSoundEnabled(null)).toBe(true);
+    expect(core.normalizeSoundEnabled(true)).toBe(true);
+    expect(core.normalizeSoundEnabled(false)).toBe(false);
+
+    const idb = new IDBFactory();
+    const ls = createMemoryLocalStorage();
+    const client1 = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    const initial = await client1.init();
+    expect(initial.data.soundEnabled).toBe(true);
+
+    await client1.saveSetting("soundEnabled", false);
+    client1.close();
+
+    const client2 = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    const reloaded = await client2.init();
+    expect(reloaded.data.soundEnabled).toBe(false);
+    client2.close();
+  });
+});

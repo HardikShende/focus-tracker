@@ -327,6 +327,7 @@
       const goalMinutes = DFTCore.normalizeGoalMinutes(settingsMap.goalMinutes).goalMinutes;
       const theme = DFTCore.normalizeThemePreference(settingsMap.theme);
       const keepAwake = DFTCore.normalizeKeepAwake(settingsMap.keepAwake);
+      const soundEnabled = DFTCore.normalizeSoundEnabled(settingsMap.soundEnabled);
       const exam = DFTCore.normalizeExam(settingsMap.exam);
       const labelTargets = DFTCore.normalizeLabelTargets(settingsMap.labelTargets, labels);
       const timerMode = DFTCore.normalizeTimerMode(settingsMap.timerMode);
@@ -355,6 +356,7 @@
         activeSession: activeSession,
         theme: theme,
         keepAwake: keepAwake,
+        soundEnabled: soundEnabled,
         exam: exam,
         labelTargets: labelTargets,
         timerMode: timerMode,
@@ -442,6 +444,14 @@
         if (fallbackData.hasLegacyData || fallbackData.sessions.length > 0) {
           fallbackOnboarding = true;
         }
+        let fallbackSoundEnabled = true;
+        try {
+          if (localStorageObj && localStorageObj.getItem(DFTCore.STORAGE_KEYS.SOUND_ENABLED) === "false") {
+            fallbackSoundEnabled = false;
+          }
+        } catch (err) {
+          // Ignore storage error.
+        }
         return {
           backend: backend,
           migrated: false,
@@ -453,6 +463,7 @@
             activeSession: fallbackData.activeSession,
             theme: fallbackData.theme,
             keepAwake: fallbackData.keepAwake,
+            soundEnabled: fallbackSoundEnabled,
             exam: null,
             labelTargets: {},
             timerMode: "stopwatch",
@@ -500,6 +511,7 @@
             activeSession: migratedData.activeSession,
             theme: migratedData.theme,
             keepAwake: migratedData.keepAwake,
+            soundEnabled: true,
             exam: null,
             labelTargets: {},
             timerMode: "stopwatch",
@@ -624,6 +636,7 @@
           goalMinutes: DFTCore.normalizeGoalMinutes(map.goalMinutes).goalMinutes,
           theme: DFTCore.normalizeThemePreference(map.theme),
           keepAwake: DFTCore.normalizeKeepAwake(map.keepAwake),
+          soundEnabled: DFTCore.normalizeSoundEnabled(map.soundEnabled),
           exam: DFTCore.normalizeExam(map.exam),
           labelTargets: DFTCore.normalizeLabelTargets(map.labelTargets),
           timerMode: DFTCore.normalizeTimerMode(map.timerMode),
@@ -639,6 +652,7 @@
         goalMinutes: data.goalMinutes,
         theme: data.theme,
         keepAwake: data.keepAwake,
+        soundEnabled: true,
         exam: null,
         labelTargets: {},
         timerMode: "stopwatch",
@@ -665,6 +679,9 @@
       }
       if (key === "keepAwake") {
         return safeWriteLocalJson(DFTCore.STORAGE_KEYS.KEEP_AWAKE, Boolean(value));
+      }
+      if (key === "soundEnabled") {
+        return safeWriteLocalJson(DFTCore.STORAGE_KEYS.SOUND_ENABLED, Boolean(value));
       }
       if (key === "exam") {
         const normalizedExam = DFTCore.normalizeExam(value);
