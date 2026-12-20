@@ -26,7 +26,7 @@
     KEEP_AWAKE: "dft_keep_awake",
   };
 
-  const DEFAULT_LABELS = ["Coding", "Study", "Editing", "Other"];
+  const DEFAULT_LABELS = ["General"];
   const DEFAULT_GOAL_MINUTES = 60;
   const MIN_SESSION_DURATION_SECONDS = 10;
 
@@ -260,6 +260,43 @@
       }
     }
     return "stopwatch";
+  }
+
+  function normalizeStudyBlockMinutes(rawValue) {
+    const trimmed = String(rawValue === null || rawValue === undefined ? "" : rawValue).trim();
+    if (!/^\d+$/.test(trimmed)) {
+      return { valid: false, error: "Enter 1 to 240 minutes." };
+    }
+    const mins = Number(trimmed);
+    if (!Number.isInteger(mins) || mins < 1 || mins > 240) {
+      return { valid: false, error: "Enter 1 to 240 minutes." };
+    }
+    return { valid: true, minutes: mins };
+  }
+
+  function hasLegacyUserData(rawSnapshot) {
+    const snap = rawSnapshot || {};
+    const hasSessionsKey = snap.sessions !== null && snap.sessions !== undefined;
+    const hasLabelsKey = snap.labels !== null && snap.labels !== undefined;
+    return hasSessionsKey || hasLabelsKey;
+  }
+
+  function normalizeOnboardingCompleted(rawValue) {
+    return rawValue === true;
+  }
+
+  function shouldShowOnboarding(options) {
+    const opts = options || {};
+    if (opts.onboardingCompleted === true) {
+      return false;
+    }
+    if (opts.hasLegacyData === true) {
+      return false;
+    }
+    if (Array.isArray(opts.sessions) && opts.sessions.length > 0) {
+      return false;
+    }
+    return true;
   }
 
   function normalizeCountdownMinutes(rawMinutes) {
@@ -855,6 +892,7 @@
       keepAwake: keepAwake,
       exam: null,
       labelTargets: {},
+      hasLegacyData: hasLegacyUserData(snap),
       warnings: warnings,
       assignedIdCount: assignedIdCount,
     };
@@ -1817,6 +1855,10 @@
     normalizeSessionNote: normalizeSessionNote,
     normalizeTimerMode: normalizeTimerMode,
     normalizeCountdownMinutes: normalizeCountdownMinutes,
+    normalizeStudyBlockMinutes: normalizeStudyBlockMinutes,
+    hasLegacyUserData: hasLegacyUserData,
+    normalizeOnboardingCompleted: normalizeOnboardingCompleted,
+    shouldShowOnboarding: shouldShowOnboarding,
     minutesToHoursMinutes: minutesToHoursMinutes,
     hoursMinutesToMinutes: hoursMinutesToMinutes,
     fmtHourValue: fmtHourValue,

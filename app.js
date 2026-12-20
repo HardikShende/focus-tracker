@@ -41,8 +41,6 @@ const elements = {
   labelChipsScroll: document.getElementById("label-chips-scroll"),
   labelChips: document.getElementById("label-chips"),
   activeSessionLabel: document.getElementById("active-session-label"),
-  countdownPresetsRow: document.getElementById("countdown-presets-row"),
-  countdownPresetButtons: document.querySelectorAll("[data-countdown-preset]"),
   openAddLabelButton: document.getElementById("open-add-label-button"),
   inlineAddLabelForm: document.getElementById("inline-add-label-form"),
   inlineLabelInput: document.getElementById("inline-label-input"),
@@ -135,6 +133,43 @@ const elements = {
   toastMessage: document.getElementById("toast-message"),
   toastUndoButton: document.getElementById("toast-undo-button"),
 
+  // Study Block duration picker
+  durationBackdrop: document.getElementById("duration-backdrop"),
+  durationCloseButton: document.getElementById("duration-close-button"),
+  durationPresetButtons: document.querySelectorAll("#duration-backdrop [data-countdown-preset]"),
+  customDurationForm: document.getElementById("custom-duration-form"),
+  customBlockMinutes: document.getElementById("custom-block-minutes"),
+  customDurationFeedback: document.getElementById("custom-duration-feedback"),
+
+  // First-time onboarding
+  onboardingBackdrop: document.getElementById("onboarding-backdrop"),
+  onboardingSkipButton: document.getElementById("onboarding-skip-button"),
+  onboardingSegments: document.querySelectorAll("[data-ob-seg]"),
+  obSteps: {
+    1: document.getElementById("ob-step-1"),
+    2: document.getElementById("ob-step-2"),
+    3: document.getElementById("ob-step-3"),
+  },
+  obThemeButtons: document.querySelectorAll("[data-ob-theme]"),
+  obStep1Next: document.getElementById("ob-step-1-next"),
+  obExamGrid: document.getElementById("ob-exam-grid"),
+  obCustomExamWrap: document.getElementById("ob-custom-exam-wrap"),
+  obCustomExamInput: document.getElementById("ob-custom-exam-input"),
+  obExamDateInput: document.getElementById("ob-exam-date-input"),
+  obStep2Feedback: document.getElementById("ob-step-2-feedback"),
+  obStep2Back: document.getElementById("ob-step-2-back"),
+  obStep2Next: document.getElementById("ob-step-2-next"),
+  obSubjectsList: document.getElementById("ob-subjects-list"),
+  obAddSubjectForm: document.getElementById("ob-add-subject-form"),
+  obSubjectInput: document.getElementById("ob-subject-input"),
+  obGoalButtons: document.querySelectorAll("[data-ob-goal]"),
+  obCustomGoalWrap: document.getElementById("ob-custom-goal-wrap"),
+  obGoalHours: document.getElementById("ob-goal-hours"),
+  obGoalMinutes: document.getElementById("ob-goal-minutes"),
+  obStep3Feedback: document.getElementById("ob-step-3-feedback"),
+  obStep3Back: document.getElementById("ob-step-3-back"),
+  obFinishButton: document.getElementById("ob-finish-button"),
+
   // Exam Presets dialog
   presetsBackdrop: document.getElementById("presets-backdrop"),
   presetsGrid: document.getElementById("presets-grid"),
@@ -184,6 +219,20 @@ const state = {
   labelTargets: {},
   themePreference: "system",
   keepAwake: true,
+  onboardingCompleted: false,
+  onboarding: {
+    step: 1,
+    theme: "dark",
+    examPresetId: "upsc", // preset id | "custom" | null
+    customExamName: "",
+    examDate: "",
+    subjects: [],
+    selectedSubjects: [],
+    subjectsCustomized: false,
+    goalChoice: "480", // "120" | "240" | "360" | "480" | "custom"
+    customGoalHours: 7,
+    customGoalMinutes: 0,
+  },
   logFilterSubject: "all",
   heatmapDefaultReadout: "",
   heatmapPinnedReadout: "",
@@ -279,6 +328,10 @@ function saveLabelTargets(labelTargets) {
   return persistPromise(storageClient.saveSetting("labelTargets", labelTargets));
 }
 
+function saveOnboardingCompleted(completed) {
+  return persistPromise(storageClient.saveSetting("onboardingCompleted", Boolean(completed)));
+}
+
 // ==========================================================================
 // 4. Theme, PWA & Wake Lock
 // ==========================================================================
@@ -314,12 +367,12 @@ function updateThemeColorMeta() {
 
   for (let i = 0; i < metaTags.length; i += 1) {
     if (state.themePreference === "light") {
-      metaTags[i].setAttribute("content", "#F6F4EF");
+      metaTags[i].setAttribute("content", "#FAFAF8");
     } else if (state.themePreference === "dark") {
-      metaTags[i].setAttribute("content", "#0B0B0C");
+      metaTags[i].setAttribute("content", "#0A0A0B");
     } else {
       const media = metaTags[i].getAttribute("media") || "";
-      metaTags[i].setAttribute("content", media.indexOf("light") !== -1 ? "#F6F4EF" : "#0B0B0C");
+      metaTags[i].setAttribute("content", media.indexOf("light") !== -1 ? "#FAFAF8" : "#0A0A0B");
     }
   }
 }
@@ -557,6 +610,7 @@ function setCountdownPreset(minutes) {
   saveCountdownMinutesSetting(normalized);
   renderTimerModeControls();
   renderTimerLive(Date.now());
+  closeDurationDialog();
 }
 
 function persistActiveNoteNow() {
@@ -594,6 +648,7 @@ function startSession() {
     return;
   }
 
+  closeDurationDialog();
   closeInlineAddLabel();
   const labelToUse = state.selectedLabel || state.labels[0];
   state.selectedLabel = labelToUse;
@@ -1109,6 +1164,7 @@ function handleImportFileChange(event) {
         state.sessions = merged.sessions;
         state.exam = merged.exam;
         state.labelTargets = merged.labelTargets;
+        state.onboardingCompleted = true;
 
         if (state.activeSession === null && state.labels.indexOf(state.selectedLabel) === -1) {
           state.selectedLabel = state.labels[0];
@@ -1224,8 +1280,303 @@ function isAnyDialogOpen() {
   return (
     !elements.confirmBackdrop.hidden ||
     !elements.shortcutsBackdrop.hidden ||
-    !elements.presetsBackdrop.hidden
+    !elements.presetsBackdrop.hidden ||
+    !elements.durationBackdrop.hidden ||
+    !elements.onboardingBackdrop.hidden
   );
+}
+
+function openDurationDialog() {
+  if (state.activeSession !== null || getActiveTimerMode() !== "countdown") {
+    return;
+  }
+  state.dialogLastFocus = document.activeElement;
+  elements.customBlockMinutes.value = String(state.countdownMinutes);
+  setFeedback(elements.customDurationFeedback, "", "");
+  renderTimerModeControls();
+  elements.durationBackdrop.hidden = false;
+  elements.timerDisplay.setAttribute("aria-expanded", "true");
+  elements.customBlockMinutes.focus();
+  elements.customBlockMinutes.select();
+}
+
+function closeDurationDialog() {
+  if (elements.durationBackdrop.hidden) {
+    return;
+  }
+  elements.durationBackdrop.hidden = true;
+  elements.timerDisplay.setAttribute("aria-expanded", "false");
+  if (state.dialogLastFocus && typeof state.dialogLastFocus.focus === "function") {
+    state.dialogLastFocus.focus();
+  }
+  state.dialogLastFocus = null;
+}
+
+// ==========================================================================
+// 7b. First-Time 3-Card Onboarding Flow
+// ==========================================================================
+function getSelectedOnboardingPreset() {
+  const id = state.onboarding.examPresetId;
+  if (!id || id === "custom") {
+    return null;
+  }
+  for (let i = 0; i < Core.EXAM_PRESETS.length; i += 1) {
+    if (Core.EXAM_PRESETS[i].id === id) {
+      return Core.EXAM_PRESETS[i];
+    }
+  }
+  return null;
+}
+
+function syncOnboardingSubjectsFromPreset() {
+  const preset = getSelectedOnboardingPreset();
+  if (preset) {
+    state.onboarding.subjects = preset.subjects.slice();
+    state.onboarding.selectedSubjects = preset.subjects.slice();
+    if ([120, 240, 360, 480].indexOf(preset.goalMinutes) !== -1) {
+      state.onboarding.goalChoice = String(preset.goalMinutes);
+    } else {
+      const hm = Core.minutesToHoursMinutes(preset.goalMinutes);
+      state.onboarding.goalChoice = "custom";
+      state.onboarding.customGoalHours = hm.hours;
+      state.onboarding.customGoalMinutes = hm.minutes;
+    }
+  } else {
+    state.onboarding.subjects = ["General"];
+    state.onboarding.selectedSubjects = ["General"];
+    state.onboarding.goalChoice = "240";
+    state.onboarding.customGoalHours = 4;
+    state.onboarding.customGoalMinutes = 0;
+  }
+  state.onboarding.subjectsCustomized = false;
+}
+
+function renderOnboardingThemeTiles() {
+  for (let i = 0; i < elements.obThemeButtons.length; i += 1) {
+    const btn = elements.obThemeButtons[i];
+    const choice = btn.getAttribute("data-ob-theme");
+    btn.setAttribute("aria-pressed", choice === state.onboarding.theme ? "true" : "false");
+  }
+}
+
+function renderOnboardingExamGrid() {
+  elements.obExamGrid.textContent = "";
+
+  for (let i = 0; i < Core.EXAM_PRESETS.length; i += 1) {
+    const preset = Core.EXAM_PRESETS[i];
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "ob-exam-card";
+    card.setAttribute("data-ob-exam", preset.id);
+    card.setAttribute("aria-pressed", state.onboarding.examPresetId === preset.id ? "true" : "false");
+
+    const title = document.createElement("span");
+    title.className = "ob-exam-short";
+    title.textContent = preset.shortName;
+
+    const sub = document.createElement("span");
+    sub.className = "ob-exam-sub";
+    sub.textContent = preset.name;
+
+    card.appendChild(title);
+    card.appendChild(sub);
+    card.addEventListener("click", function () {
+      state.onboarding.examPresetId = preset.id;
+      syncOnboardingSubjectsFromPreset();
+      setFeedback(elements.obStep2Feedback, "", "");
+      renderOnboardingExamGrid();
+    });
+    elements.obExamGrid.appendChild(card);
+  }
+
+  const customCard = document.createElement("button");
+  customCard.type = "button";
+  customCard.className = "ob-exam-card";
+  customCard.setAttribute("data-ob-exam", "custom");
+  customCard.setAttribute("aria-pressed", state.onboarding.examPresetId === "custom" ? "true" : "false");
+
+  const cTitle = document.createElement("span");
+  cTitle.className = "ob-exam-short";
+  cTitle.textContent = "Custom";
+
+  const cSub = document.createElement("span");
+  cSub.className = "ob-exam-sub";
+  cSub.textContent = "Own exam";
+
+  customCard.appendChild(cTitle);
+  customCard.appendChild(cSub);
+  customCard.addEventListener("click", function () {
+    state.onboarding.examPresetId = "custom";
+    syncOnboardingSubjectsFromPreset();
+    setFeedback(elements.obStep2Feedback, "", "");
+    renderOnboardingExamGrid();
+    elements.obCustomExamInput.focus();
+  });
+  elements.obExamGrid.appendChild(customCard);
+
+  elements.obCustomExamWrap.hidden = state.onboarding.examPresetId !== "custom";
+}
+
+function renderOnboardingSubjects() {
+  elements.obSubjectsList.textContent = "";
+  for (let i = 0; i < state.onboarding.subjects.length; i += 1) {
+    const subjectName = state.onboarding.subjects[i];
+    const isSelected = state.onboarding.selectedSubjects.indexOf(subjectName) !== -1;
+
+    const pill = document.createElement("button");
+    pill.type = "button";
+    pill.className = "ob-subject-pill";
+    pill.textContent = subjectName;
+    pill.setAttribute("aria-pressed", isSelected ? "true" : "false");
+    pill.addEventListener("click", function () {
+      const idx = state.onboarding.selectedSubjects.indexOf(subjectName);
+      if (idx !== -1) {
+        if (state.onboarding.selectedSubjects.length <= 1) {
+          setFeedback(elements.obStep3Feedback, "Keep at least one subject selected.", "error");
+          return;
+        }
+        state.onboarding.selectedSubjects.splice(idx, 1);
+      } else {
+        state.onboarding.selectedSubjects.push(subjectName);
+      }
+      state.onboarding.subjectsCustomized = true;
+      setFeedback(elements.obStep3Feedback, "", "");
+      renderOnboardingSubjects();
+    });
+    elements.obSubjectsList.appendChild(pill);
+  }
+}
+
+function renderOnboardingGoalControls() {
+  for (let i = 0; i < elements.obGoalButtons.length; i += 1) {
+    const btn = elements.obGoalButtons[i];
+    const val = btn.getAttribute("data-ob-goal");
+    btn.setAttribute("aria-pressed", val === state.onboarding.goalChoice ? "true" : "false");
+  }
+  const isCustom = state.onboarding.goalChoice === "custom";
+  elements.obCustomGoalWrap.hidden = !isCustom;
+  if (isCustom) {
+    elements.obGoalHours.value = Core.padTwoDigits(state.onboarding.customGoalHours);
+    elements.obGoalMinutes.value = Core.padTwoDigits(state.onboarding.customGoalMinutes);
+  }
+}
+
+function setOnboardingStep(stepNumber) {
+  state.onboarding.step = stepNumber;
+  for (let i = 1; i <= 3; i += 1) {
+    elements.obSteps[i].hidden = i !== stepNumber;
+  }
+  for (let i = 0; i < elements.onboardingSegments.length; i += 1) {
+    const segNum = Number(elements.onboardingSegments[i].getAttribute("data-ob-seg"));
+    elements.onboardingSegments[i].classList.toggle("is-active", segNum <= stepNumber);
+  }
+  if (stepNumber === 1) {
+    renderOnboardingThemeTiles();
+  } else if (stepNumber === 2) {
+    renderOnboardingExamGrid();
+    elements.obCustomExamInput.value = state.onboarding.customExamName;
+    elements.obExamDateInput.value = state.onboarding.examDate;
+  } else if (stepNumber === 3) {
+    renderOnboardingSubjects();
+    renderOnboardingGoalControls();
+  }
+  elements.onboardingBackdrop.scrollTop = 0;
+}
+
+function openOnboarding() {
+  state.onboarding.step = 1;
+  state.onboarding.theme = state.themePreference === "light" || state.themePreference === "system"
+    ? state.themePreference
+    : "dark";
+  state.onboarding.examPresetId = null;
+  state.onboarding.customExamName = "";
+  state.onboarding.examDate = "";
+  state.onboarding.subjects = ["General"];
+  state.onboarding.selectedSubjects = ["General"];
+  state.onboarding.subjectsCustomized = false;
+  state.onboarding.goalChoice = "240";
+  state.onboarding.customGoalHours = 4;
+  state.onboarding.customGoalMinutes = 0;
+
+  document.body.classList.add("is-onboarding");
+  elements.onboardingBackdrop.hidden = false;
+  setOnboardingStep(1);
+}
+
+function closeOnboarding() {
+  elements.onboardingBackdrop.hidden = true;
+  document.body.classList.remove("is-onboarding");
+}
+
+function skipOnboarding() {
+  state.onboardingCompleted = true;
+  saveOnboardingCompleted(true);
+  applyThemePreference(state.onboarding.theme || "dark");
+  if (state.labels.length === 0) {
+    state.labels = ["General"];
+    saveLabels(state.labels);
+  }
+  state.selectedLabel = state.labels[0];
+  closeOnboarding();
+  renderAll();
+}
+
+function finishOnboarding() {
+  const chosenSubjects = state.onboarding.selectedSubjects.slice();
+  if (chosenSubjects.length === 0) {
+    setFeedback(elements.obStep3Feedback, "Select at least one subject.", "error");
+    return;
+  }
+
+  let nextGoalMinutes = 240;
+  if (state.onboarding.goalChoice === "custom") {
+    const parsedGoal = Core.hoursMinutesToMinutes(
+      elements.obGoalHours.value,
+      elements.obGoalMinutes.value
+    );
+    if (!parsedGoal.valid) {
+      setFeedback(elements.obStep3Feedback, parsedGoal.error, "error");
+      return;
+    }
+    nextGoalMinutes = parsedGoal.totalMinutes;
+  } else {
+    nextGoalMinutes = Number(state.onboarding.goalChoice) || 240;
+  }
+
+  const preset = getSelectedOnboardingPreset();
+  const examName = preset
+    ? preset.name
+    : state.onboarding.examPresetId === "custom"
+      ? state.onboarding.customExamName.trim()
+      : "";
+  const examDate = state.onboarding.examDate.trim();
+  const nextExam =
+    examName.length > 0 && Core.isValidDateString(examDate)
+      ? { name: examName, date: examDate }
+      : null;
+
+  applyThemePreference(state.onboarding.theme || "dark");
+  state.labels = chosenSubjects;
+  state.selectedLabel = chosenSubjects[0];
+  state.goalMinutes = nextGoalMinutes;
+  state.exam = nextExam;
+  state.labelTargets = preset
+    ? Core.normalizeLabelTargets(preset.labelTargets, chosenSubjects)
+    : {};
+  state.onboardingCompleted = true;
+
+  saveLabels(state.labels);
+  saveGoalMinutes(state.goalMinutes);
+  saveExam(state.exam);
+  saveLabelTargets(state.labelTargets);
+  saveOnboardingCompleted(true);
+
+  elements.examNameInput.value = state.exam ? state.exam.name : "";
+  elements.examDateInput.value = state.exam ? state.exam.date : "";
+  syncGoalPickerInputs();
+  closeOnboarding();
+  switchView("focus");
+  renderAll();
 }
 
 function renderPresetsGrid() {
@@ -1493,6 +1844,7 @@ function renderExamSettings() {
 function renderTimerModeControls() {
   const activeMode = getActiveTimerMode();
   const isLocked = state.activeSession !== null;
+  const canEditDuration = activeMode === "countdown" && !isLocked;
 
   for (let i = 0; i < elements.timerModeButtons.length; i += 1) {
     const btn = elements.timerModeButtons[i];
@@ -1501,11 +1853,12 @@ function renderTimerModeControls() {
     btn.disabled = isLocked;
   }
 
-  // Show compact preset chips only in Study Block mode when idle.
-  elements.countdownPresetsRow.hidden = !(activeMode === "countdown" && !isLocked);
+  // Timer digits inside the ring act as the Study Block duration trigger only when idle.
+  elements.timerDisplay.disabled = !canEditDuration;
+  elements.timerDisplay.classList.toggle("is-editable", canEditDuration);
 
-  for (let i = 0; i < elements.countdownPresetButtons.length; i += 1) {
-    const btn = elements.countdownPresetButtons[i];
+  for (let i = 0; i < elements.durationPresetButtons.length; i += 1) {
+    const btn = elements.durationPresetButtons[i];
     const mins = Number(btn.getAttribute("data-countdown-preset"));
     btn.setAttribute("aria-pressed", mins === state.countdownMinutes ? "true" : "false");
   }
@@ -2487,12 +2840,104 @@ function setupEventListeners() {
     });
   }
 
-  // Study Block presets (25m / 50m / 90m / 3h)
-  for (let i = 0; i < elements.countdownPresetButtons.length; i += 1) {
-    elements.countdownPresetButtons[i].addEventListener("click", function () {
+  // Interactive Study Block duration trigger inside the timer ring
+  elements.timerDisplay.addEventListener("click", function () {
+    if (state.activeSession !== null || getActiveTimerMode() !== "countdown") {
+      return;
+    }
+    openDurationDialog();
+  });
+
+  // Study Block duration picker modal
+  elements.durationCloseButton.addEventListener("click", closeDurationDialog);
+  elements.durationBackdrop.addEventListener("click", function (event) {
+    if (event.target === elements.durationBackdrop) {
+      closeDurationDialog();
+    }
+  });
+  for (let i = 0; i < elements.durationPresetButtons.length; i += 1) {
+    elements.durationPresetButtons[i].addEventListener("click", function () {
       setCountdownPreset(this.getAttribute("data-countdown-preset"));
     });
   }
+  elements.customDurationForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    const parsed = Core.normalizeStudyBlockMinutes(elements.customBlockMinutes.value);
+    if (!parsed.valid) {
+      setFeedback(elements.customDurationFeedback, parsed.error, "error");
+      return;
+    }
+    setCountdownPreset(parsed.minutes);
+  });
+
+  // First-time 3-card onboarding events
+  elements.onboardingSkipButton.addEventListener("click", skipOnboarding);
+  for (let i = 0; i < elements.obThemeButtons.length; i += 1) {
+    elements.obThemeButtons[i].addEventListener("click", function () {
+      const choice = this.getAttribute("data-ob-theme");
+      state.onboarding.theme = choice;
+      applyThemePreference(choice);
+      renderOnboardingThemeTiles();
+    });
+  }
+  elements.obStep1Next.addEventListener("click", function () {
+    setOnboardingStep(2);
+  });
+  elements.obCustomExamInput.addEventListener("input", function () {
+    state.onboarding.customExamName = elements.obCustomExamInput.value;
+    setFeedback(elements.obStep2Feedback, "", "");
+  });
+  elements.obExamDateInput.addEventListener("change", function () {
+    state.onboarding.examDate = elements.obExamDateInput.value;
+    setFeedback(elements.obStep2Feedback, "", "");
+  });
+  elements.obStep2Back.addEventListener("click", function () {
+    setOnboardingStep(1);
+  });
+  elements.obStep2Next.addEventListener("click", function () {
+    if (
+      state.onboarding.examPresetId === "custom" &&
+      state.onboarding.customExamName.trim().length === 0
+    ) {
+      setFeedback(elements.obStep2Feedback, "Enter an exam name or pick a preset.", "error");
+      return;
+    }
+    setFeedback(elements.obStep2Feedback, "", "");
+    setOnboardingStep(3);
+  });
+  elements.obAddSubjectForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    const trimmed = elements.obSubjectInput.value.trim();
+    if (trimmed.length === 0) {
+      setFeedback(elements.obStep3Feedback, "Enter a subject name.", "error");
+      return;
+    }
+    if (Core.hasLabelCaseInsensitive(state.onboarding.subjects, trimmed)) {
+      setFeedback(elements.obStep3Feedback, "That subject is already listed.", "error");
+      return;
+    }
+    state.onboarding.subjects.push(trimmed);
+    state.onboarding.selectedSubjects.push(trimmed);
+    state.onboarding.subjectsCustomized = true;
+    elements.obSubjectInput.value = "";
+    setFeedback(elements.obStep3Feedback, "", "");
+    renderOnboardingSubjects();
+  });
+  for (let i = 0; i < elements.obGoalButtons.length; i += 1) {
+    elements.obGoalButtons[i].addEventListener("click", function () {
+      const choice = this.getAttribute("data-ob-goal");
+      state.onboarding.goalChoice = choice;
+      setFeedback(elements.obStep3Feedback, "", "");
+      renderOnboardingGoalControls();
+      if (choice === "custom") {
+        elements.obGoalHours.focus();
+      }
+    });
+  }
+  elements.obStep3Back.addEventListener("click", function () {
+    setOnboardingStep(2);
+  });
+  elements.obFinishButton.addEventListener("click", finishOnboarding);
 
   // Primary, Finish, and Discard timer controls
   elements.primaryTimerButton.addEventListener("click", toggleStartPauseResume);
@@ -2728,6 +3173,14 @@ function setupEventListeners() {
     resetImmersiveTimer();
 
     if (event.key === "Escape") {
+      if (!elements.onboardingBackdrop.hidden) {
+        return;
+      }
+      if (!elements.durationBackdrop.hidden) {
+        event.preventDefault();
+        closeDurationDialog();
+        return;
+      }
       if (!elements.presetsBackdrop.hidden) {
         event.preventDefault();
         closePresetsDialog();
@@ -2868,6 +3321,29 @@ async function init() {
   state.labelTargets = Core.normalizeLabelTargets(hydrated.data.labelTargets, state.labels);
   state.sessions = hydrated.data.sessions;
   state.activeSession = hydrated.data.activeSession;
+  state.onboardingCompleted = Boolean(hydrated.data.onboardingCompleted);
+
+  const showOnboarding = Core.shouldShowOnboarding({
+    onboardingCompleted: state.onboardingCompleted,
+    sessions: state.sessions,
+    hasLegacyData: Boolean(hydrated.data.hasLegacyData),
+  });
+
+  // Default fresh installs to Dark theme before displaying Step 1.
+  if (showOnboarding) {
+    let hasSavedTheme = false;
+    try {
+      const savedTheme = window.localStorage.getItem(STORAGE_KEYS.THEME);
+      hasSavedTheme = savedTheme === "light" || savedTheme === "dark";
+    } catch (err) {
+      hasSavedTheme = false;
+    }
+    if (!hasSavedTheme) {
+      state.themePreference = "dark";
+      document.documentElement.setAttribute("data-theme", "dark");
+      updateThemeColorMeta();
+    }
+  }
 
   if (state.activeSession !== null) {
     state.selectedLabel = state.activeSession.label;
@@ -2895,6 +3371,10 @@ async function init() {
   renderStorageWarning();
   renderAll();
   registerServiceWorker();
+
+  if (showOnboarding) {
+    openOnboarding();
+  }
 
   if (state.activeSession !== null && state.activeSession.status === "running") {
     startAnimationLoop();

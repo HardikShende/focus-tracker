@@ -331,6 +331,19 @@
       const labelTargets = DFTCore.normalizeLabelTargets(settingsMap.labelTargets, labels);
       const timerMode = DFTCore.normalizeTimerMode(settingsMap.timerMode);
       const countdownMinutes = DFTCore.normalizeCountdownMinutes(settingsMap.countdownMinutes);
+      // Infer completed onboarding for existing DBs that predate the flag and already have user data.
+      let onboardingCompleted = false;
+      if (settingsMap.onboardingCompleted === true) {
+        onboardingCompleted = true;
+      } else if (settingsMap.onboardingCompleted === false) {
+        onboardingCompleted = false;
+      } else {
+        const isOnlyDefaultGeneral =
+          labels.length === 1 && labels[0].toLowerCase() === "general";
+        if (cleanSessions.length > 0 || exam !== null || !isOnlyDefaultGeneral) {
+          onboardingCompleted = true;
+        }
+      }
       const activeSession = activeRecord
         ? DFTCore.normalizeActiveSession(activeRecord.value)
         : null;
@@ -346,6 +359,8 @@
         labelTargets: labelTargets,
         timerMode: timerMode,
         countdownMinutes: countdownMinutes,
+        onboardingCompleted: onboardingCompleted,
+        hasLegacyData: false,
         meta: metaMap,
       };
     }
@@ -368,6 +383,8 @@
       });
 
       const settingsStore = tx.objectStore(STORES.SETTINGS);
+      const hasLegacyData =
+        Boolean(migratedData.hasLegacyData) || migratedData.sessions.length > 0;
       settingsStore.put({ key: "goalMinutes", value: migratedData.goalMinutes });
       settingsStore.put({ key: "theme", value: migratedData.theme });
       settingsStore.put({ key: "keepAwake", value: migratedData.keepAwake });
@@ -375,6 +392,10 @@
       settingsStore.put({
         key: "labelTargets",
         value: DFTCore.normalizeLabelTargets(migratedData.labelTargets, migratedData.labels),
+      });
+      settingsStore.put({
+        key: "onboardingCompleted",
+        value: hasLegacyData,
       });
 
       tx.objectStore(STORES.ACTIVE_SESSION).put({
@@ -410,6 +431,17 @@
             warnings.push(mergedWarnings[i]);
           }
         }
+        let fallbackOnboarding = false;
+        try {
+          if (localStorageObj && localStorageObj.getItem("dft_onboarding_completed") === "true") {
+            fallbackOnboarding = true;
+          }
+        } catch (err) {
+          // Ignore storage error.
+        }
+        if (fallbackData.hasLegacyData || fallbackData.sessions.length > 0) {
+          fallbackOnboarding = true;
+        }
         return {
           backend: backend,
           migrated: false,
@@ -423,6 +455,10 @@
             keepAwake: fallbackData.keepAwake,
             exam: null,
             labelTargets: {},
+            timerMode: "stopwatch",
+            countdownMinutes: DFTCore.DEFAULT_COUNTDOWN_MINUTES,
+            onboardingCompleted: fallbackOnboarding,
+            hasLegacyData: Boolean(fallbackData.hasLegacyData),
             meta: {
               schemaVersion: DFTCore.SCHEMA_VERSION,
               migratedFromLocalStorageAt: null,
@@ -451,6 +487,8 @@
           }
         }
 
+        const hasLegacyData =
+          Boolean(migratedData.hasLegacyData) || migratedData.sessions.length > 0;
         return {
           backend: backend,
           migrated: migrated,
@@ -464,6 +502,10 @@
             keepAwake: migratedData.keepAwake,
             exam: null,
             labelTargets: {},
+            timerMode: "stopwatch",
+            countdownMinutes: DFTCore.DEFAULT_COUNTDOWN_MINUTES,
+            onboardingCompleted: hasLegacyData,
+            hasLegacyData: hasLegacyData,
             meta: {
               schemaVersion: DFTCore.SCHEMA_VERSION,
               migratedFromLocalStorageAt: migratedAtIso,
@@ -586,6 +628,7 @@
           labelTargets: DFTCore.normalizeLabelTargets(map.labelTargets),
           timerMode: DFTCore.normalizeTimerMode(map.timerMode),
           countdownMinutes: DFTCore.normalizeCountdownMinutes(map.countdownMinutes),
+          onboardingCompleted: DFTCore.normalizeOnboardingCompleted(map.onboardingCompleted),
         };
       }
       const legacyRead = readLegacyLocalStorageSnapshot(localStorageObj);
@@ -600,6 +643,7 @@
         labelTargets: {},
         timerMode: "stopwatch",
         countdownMinutes: DFTCore.DEFAULT_COUNTDOWN_MINUTES,
+        onboardingCompleted: Boolean(data.hasLegacyData) || data.sessions.length > 0,
       };
     }
 
@@ -637,6 +681,9 @@
       }
       if (key === "countdownMinutes") {
         return safeWriteLocalJson("dft_countdown_minutes", DFTCore.normalizeCountdownMinutes(value));
+      }
+      if (key === "onboardingCompleted") {
+        return safeWriteLocalJson("dft_onboarding_completed", Boolean(value));
       }
       if (key === "theme") {
         return true;
@@ -706,6 +753,10 @@
           key: "goalMinutes",
           value: payload.goalMinutes,
         });
+        settingsStore.put({
+          key: "onboardingCompleted",
+          value: true,
+        });
         if (payload.exam !== undefined) {
           settingsStore.put({
             key: "exam",
@@ -726,6 +777,7 @@
       const okLabels = safeWriteLocalJson(DFTCore.STORAGE_KEYS.LABELS, payload.labels);
       const okGoal = safeWriteLocalJson(DFTCore.STORAGE_KEYS.GOAL_MINUTES, payload.goalMinutes);
       const okSessions = safeWriteLocalJson(DFTCore.STORAGE_KEYS.SESSIONS, payload.sessions);
+      safeWriteLocalJson("dft_onboarding_completed", true);
       if (payload.exam !== undefined) {
         const normalizedExam = DFTCore.normalizeExam(payload.exam);
         if (normalizedExam === null) {

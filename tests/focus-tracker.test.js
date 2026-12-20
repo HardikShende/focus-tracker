@@ -900,3 +900,73 @@ describe("Exam OS upgrade: ring overtime, decimal formatting, heatmap, countdown
     expect(breakdown[1].isBehind).toBe(false);
   });
 });
+
+describe("Onboarding, General default labels & Study Block custom duration", () => {
+  it("uses ['General'] as the fresh-install default and never seeds generic Coding/Study/Editing/Other", async () => {
+    expect(core.DEFAULT_LABELS).toEqual(["General"]);
+    expect(core.normalizeLabels(null).labels).toEqual(["General"]);
+    expect(core.normalizeLabels([]).labels).toEqual(["General"]);
+
+    const idb = new IDBFactory();
+    const ls = createMemoryLocalStorage();
+    const client = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    const res = await client.init();
+    expect(res.data.labels).toEqual(["General"]);
+    expect(res.data.onboardingCompleted).toBe(false);
+    expect(res.data.hasLegacyData).toBe(false);
+    expect(
+      core.shouldShowOnboarding({
+        onboardingCompleted: res.data.onboardingCompleted,
+        sessions: res.data.sessions,
+        hasLegacyData: res.data.hasLegacyData,
+      })
+    ).toBe(true);
+    client.close();
+  });
+
+  it("gates onboarding off for returning users, legacy migrations, and backup imports", async () => {
+    expect(core.shouldShowOnboarding({ onboardingCompleted: true, sessions: [], hasLegacyData: false })).toBe(false);
+    expect(core.shouldShowOnboarding({ onboardingCompleted: false, sessions: [{ id: "1" }], hasLegacyData: false })).toBe(false);
+    expect(core.shouldShowOnboarding({ onboardingCompleted: false, sessions: [], hasLegacyData: true })).toBe(false);
+    expect(core.shouldShowOnboarding({ onboardingCompleted: false, sessions: [], hasLegacyData: false })).toBe(true);
+
+    // Legacy localStorage migration marks onboardingCompleted = true and preserves legacy labels
+    const idbLegacy = new IDBFactory();
+    const lsLegacy = createMemoryLocalStorage({
+      dft_labels: JSON.stringify(["Polity", "Economy"]),
+    });
+    const clientLegacy = storage.createStorageClient({ indexedDB: idbLegacy, localStorage: lsLegacy });
+    const migrated = await clientLegacy.init();
+    expect(migrated.data.labels).toEqual(["Polity", "Economy"]);
+    expect(migrated.data.onboardingCompleted).toBe(true);
+    expect(migrated.data.hasLegacyData).toBe(true);
+    clientLegacy.close();
+
+    // Backup import on a fresh DB automatically marks onboardingCompleted = true
+    const idbFresh = new IDBFactory();
+    const lsFresh = createMemoryLocalStorage();
+    const clientFresh = storage.createStorageClient({ indexedDB: idbFresh, localStorage: lsFresh });
+    await clientFresh.init();
+    await clientFresh.importData({
+      labels: ["Physics", "Math"],
+      goalMinutes: 240,
+      sessions: [],
+      exam: null,
+      labelTargets: {},
+    });
+    const afterImport = await clientFresh.getSettings();
+    expect(afterImport.onboardingCompleted).toBe(true);
+    clientFresh.close();
+  });
+
+  it("validates custom Study Block duration updates (1..240 minutes)", () => {
+    expect(core.normalizeStudyBlockMinutes("1")).toEqual({ valid: true, minutes: 1 });
+    expect(core.normalizeStudyBlockMinutes("45")).toEqual({ valid: true, minutes: 45 });
+    expect(core.normalizeStudyBlockMinutes("240")).toEqual({ valid: true, minutes: 240 });
+    expect(core.normalizeStudyBlockMinutes("0").valid).toBe(false);
+    expect(core.normalizeStudyBlockMinutes("241").valid).toBe(false);
+    expect(core.normalizeStudyBlockMinutes("45.5").valid).toBe(false);
+    expect(core.normalizeStudyBlockMinutes("").valid).toBe(false);
+    expect(core.normalizeStudyBlockMinutes("abc").valid).toBe(false);
+  });
+});
