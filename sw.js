@@ -1,6 +1,6 @@
 // Service Worker for Daily Focus Tracker
 // Bump CACHE_NAME whenever any app-shell asset changes so old caches are removed.
-const CACHE_NAME = "dft-shell-v12";
+const CACHE_NAME = "dft-shell-v13";
 
 const APP_SHELL_CORE = [
   "/",
