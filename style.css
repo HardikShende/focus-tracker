@@ -269,10 +269,29 @@ button {
   line-height: 1.2;
 }
 
+.header-meta-group {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  min-width: 0;
+}
+
 .header-meta {
   font-size: 13px;
   color: var(--muted);
   white-space: nowrap;
+}
+
+.exam-countdown-line {
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 55vw;
+  transition: opacity var(--duration-base) var(--ease-out);
 }
 
 /* ==========================================================================
@@ -704,6 +723,53 @@ body[data-view="focus"] .main-area {
   text-overflow: ellipsis;
 }
 
+/* Quiet optional 3-way session mode segmented control (Learn / Revise / Practice) */
+.mode-selector-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  min-height: 32px;
+}
+
+.mode-selector {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background-color: transparent;
+  overflow: hidden;
+  transition: opacity var(--duration-base) var(--ease-out);
+}
+
+.mode-btn {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-right: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+
+.mode-btn:last-child {
+  border-right: 0;
+}
+
+.mode-btn:hover {
+  color: var(--text);
+}
+
+.mode-btn[aria-pressed="true"] {
+  background-color: var(--surface-2);
+  color: var(--text);
+}
+
 /* Timer Stage fills remaining space between header and tab bar / viewport bottom */
 .focus-stage {
   flex: 1 1 0;
@@ -1064,6 +1130,112 @@ body[data-view="focus"] .main-area {
   text-align: center;
 }
 
+/* 7-Day Subject Breakdown */
+.subject-breakdown-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.subject-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.subject-row-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.subject-name {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.subject-value {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.subject-value strong {
+  font-weight: 500;
+  color: var(--text);
+}
+
+.subject-track {
+  width: 100%;
+  height: 4px;
+  background-color: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.subject-fill {
+  height: 100%;
+  border-radius: 999px;
+  background-color: var(--muted);
+  transition: width var(--duration-base) var(--ease-out);
+}
+
+.subject-fill.is-targeted {
+  background-color: var(--accent-strong);
+}
+
+.subject-fill.is-untargeted {
+  opacity: 0.45;
+}
+
+/* Session Modes Split */
+.session-modes-bar {
+  display: flex;
+  width: 100%;
+  height: 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background-color: var(--surface-2);
+  overflow: hidden;
+}
+
+.mode-segment {
+  height: 100%;
+  min-width: 2px;
+}
+
+.mode-segment.is-learn {
+  background-color: var(--accent-strong);
+}
+
+.mode-segment.is-revise {
+  background-color: var(--text);
+  opacity: 0.72;
+}
+
+.mode-segment.is-practice {
+  background-color: var(--muted);
+  opacity: 0.6;
+}
+
+.session-modes-summary {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
 /* Session List */
 .empty-state {
   margin: 0;
@@ -1113,6 +1285,11 @@ body[data-view="focus"] .main-area {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.session-mode-inline {
+  font-weight: 400;
+  color: var(--muted);
 }
 
 .session-time {
@@ -1325,6 +1502,24 @@ body[data-view="focus"] .main-area {
   }
 }
 
+/* Optional Exam Settings */
+.exam-fields {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.exam-name-input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.exam-date-input {
+  flex: 0 1 168px;
+  min-width: 144px;
+}
+
 /* Manage Labels List */
 .manage-labels-list {
   list-style: none;
@@ -1337,7 +1532,8 @@ body[data-view="focus"] .main-area {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  min-height: 44px;
+  min-height: 48px;
+  padding: 4px 0;
   border-bottom: 1px solid var(--border);
 }
 
@@ -1346,9 +1542,47 @@ body[data-view="focus"] .main-area {
 }
 
 .manage-label-name {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 14px;
   color: var(--text);
   overflow-wrap: anywhere;
+}
+
+.label-target-input {
+  flex: 0 0 76px;
+  width: 76px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  text-align: right;
+  -moz-appearance: textfield;
+}
+
+.label-target-input::placeholder {
+  color: var(--muted);
+}
+
+.label-target-input::-webkit-outer-spin-button,
+.label-target-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.label-target-input:hover {
+  border-color: var(--muted);
+}
+
+.label-target-input:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 0;
+  border-color: var(--text);
 }
 
 .settings-add-label {
@@ -1714,12 +1948,12 @@ body[data-view="focus"] .main-area {
   :root {
     --pad-x: max(var(--space-3), env(safe-area-inset-left));
     --pad-r: max(var(--space-3), env(safe-area-inset-right));
-    --header-h: calc(max(var(--space-3), env(safe-area-inset-top)) + 37px + 12px + 40px);
+    --header-h: calc(max(var(--space-3), env(safe-area-inset-top)) + 37px + 12px + 40px + 12px + 32px);
     --tabbar-h: calc(var(--tab-bar-height) + env(safe-area-inset-bottom));
-    --controls-h: 124px;
+    --controls-h: 148px;
     --stack-gaps: 48px;
     --ring-size: max(
-      200px,
+      180px,
       min(
         calc(100vw - var(--pad-x) - var(--pad-r)),
         calc(100svh - var(--header-h) - var(--controls-h) - var(--tabbar-h) - var(--stack-gaps)),
@@ -1822,6 +2056,7 @@ body[data-view="focus"] .main-area {
 
   .view-focus .view-header,
   .view-focus .active-session-label,
+  .view-focus .mode-selector-row,
   .view-focus .inline-add-label,
   .view-focus #inline-label-feedback {
     padding-left: var(--pad-x);
@@ -1850,8 +2085,12 @@ body[data-view="focus"] .main-area {
     min-width: 0;
     min-height: 0;
     max-width: 100%;
-    padding: 0 var(--pad-r) var(--space-3) var(--pad-x);
+    padding: var(--space-2) var(--pad-r) var(--space-3) var(--pad-x);
     justify-content: center;
+  }
+
+  .timer-actions {
+    margin-top: var(--space-4);
   }
 
   /* Stable svh-sized ring (no container-type: size feedback loop on mobile) */
@@ -1949,6 +2188,7 @@ body[data-view="focus"] .main-area {
 
   .view-focus .view-header,
   .view-focus .active-session-label,
+  .view-focus .mode-selector-row,
   .view-focus .inline-add-label,
   .view-focus #inline-label-feedback,
   .label-chips-scroll {
@@ -2230,11 +2470,19 @@ body[data-view="focus"] .main-area {
 /* ==========================================================================
    Immersive Mode While Running
    Fades chrome to 0.12 over 500ms after 3s idle; restores instantly on input.
+   Exam countdown and session mode selector fade out completely.
    ========================================================================== */
 body.is-immersive .sidebar,
 body.is-immersive .right-panel,
 body.is-immersive .tab-bar {
   opacity: 0.12;
+  transition: opacity 500ms var(--ease-out);
+}
+
+body.is-immersive .exam-countdown-line,
+body.is-immersive .mode-selector {
+  opacity: 0;
+  pointer-events: none;
   transition: opacity 500ms var(--ease-out);
 }
 
@@ -2256,7 +2504,9 @@ body.is-immersive .tab-bar {
 
   body.is-immersive .sidebar,
   body.is-immersive .right-panel,
-  body.is-immersive .tab-bar {
+  body.is-immersive .tab-bar,
+  body.is-immersive .exam-countdown-line,
+  body.is-immersive .mode-selector {
     transition: none !important;
   }
 }

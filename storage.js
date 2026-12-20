@@ -327,6 +327,8 @@
       const goalMinutes = DFTCore.normalizeGoalMinutes(settingsMap.goalMinutes).goalMinutes;
       const theme = DFTCore.normalizeThemePreference(settingsMap.theme);
       const keepAwake = DFTCore.normalizeKeepAwake(settingsMap.keepAwake);
+      const exam = DFTCore.normalizeExam(settingsMap.exam);
+      const labelTargets = DFTCore.normalizeLabelTargets(settingsMap.labelTargets, labels);
       const activeSession = activeRecord
         ? DFTCore.normalizeActiveSession(activeRecord.value)
         : null;
@@ -338,6 +340,8 @@
         activeSession: activeSession,
         theme: theme,
         keepAwake: keepAwake,
+        exam: exam,
+        labelTargets: labelTargets,
         meta: metaMap,
       };
     }
@@ -363,6 +367,11 @@
       settingsStore.put({ key: "goalMinutes", value: migratedData.goalMinutes });
       settingsStore.put({ key: "theme", value: migratedData.theme });
       settingsStore.put({ key: "keepAwake", value: migratedData.keepAwake });
+      settingsStore.put({ key: "exam", value: DFTCore.normalizeExam(migratedData.exam) });
+      settingsStore.put({
+        key: "labelTargets",
+        value: DFTCore.normalizeLabelTargets(migratedData.labelTargets, migratedData.labels),
+      });
 
       tx.objectStore(STORES.ACTIVE_SESSION).put({
         id: ACTIVE_SESSION_RECORD_ID,
@@ -408,6 +417,8 @@
             activeSession: fallbackData.activeSession,
             theme: fallbackData.theme,
             keepAwake: fallbackData.keepAwake,
+            exam: null,
+            labelTargets: {},
             meta: {
               schemaVersion: DFTCore.SCHEMA_VERSION,
               migratedFromLocalStorageAt: null,
@@ -447,6 +458,8 @@
             activeSession: migratedData.activeSession,
             theme: migratedData.theme,
             keepAwake: migratedData.keepAwake,
+            exam: null,
+            labelTargets: {},
             meta: {
               schemaVersion: DFTCore.SCHEMA_VERSION,
               migratedFromLocalStorageAt: migratedAtIso,
@@ -565,6 +578,8 @@
           goalMinutes: DFTCore.normalizeGoalMinutes(map.goalMinutes).goalMinutes,
           theme: DFTCore.normalizeThemePreference(map.theme),
           keepAwake: DFTCore.normalizeKeepAwake(map.keepAwake),
+          exam: DFTCore.normalizeExam(map.exam),
+          labelTargets: DFTCore.normalizeLabelTargets(map.labelTargets),
         };
       }
       const legacyRead = readLegacyLocalStorageSnapshot(localStorageObj);
@@ -575,6 +590,8 @@
         goalMinutes: data.goalMinutes,
         theme: data.theme,
         keepAwake: data.keepAwake,
+        exam: null,
+        labelTargets: {},
       };
     }
 
@@ -596,6 +613,16 @@
       }
       if (key === "keepAwake") {
         return safeWriteLocalJson(DFTCore.STORAGE_KEYS.KEEP_AWAKE, Boolean(value));
+      }
+      if (key === "exam") {
+        const normalizedExam = DFTCore.normalizeExam(value);
+        if (normalizedExam === null) {
+          return safeRemoveLocal("dft_exam");
+        }
+        return safeWriteLocalJson("dft_exam", normalizedExam);
+      }
+      if (key === "labelTargets") {
+        return safeWriteLocalJson("dft_label_targets", DFTCore.normalizeLabelTargets(value));
       }
       if (key === "theme") {
         return true;
@@ -660,10 +687,23 @@
           items: payload.labels.slice(),
         });
 
-        tx.objectStore(STORES.SETTINGS).put({
+        const settingsStore = tx.objectStore(STORES.SETTINGS);
+        settingsStore.put({
           key: "goalMinutes",
           value: payload.goalMinutes,
         });
+        if (payload.exam !== undefined) {
+          settingsStore.put({
+            key: "exam",
+            value: DFTCore.normalizeExam(payload.exam),
+          });
+        }
+        if (payload.labelTargets !== undefined) {
+          settingsStore.put({
+            key: "labelTargets",
+            value: DFTCore.normalizeLabelTargets(payload.labelTargets, payload.labels),
+          });
+        }
 
         await done;
         return true;
@@ -672,6 +712,17 @@
       const okLabels = safeWriteLocalJson(DFTCore.STORAGE_KEYS.LABELS, payload.labels);
       const okGoal = safeWriteLocalJson(DFTCore.STORAGE_KEYS.GOAL_MINUTES, payload.goalMinutes);
       const okSessions = safeWriteLocalJson(DFTCore.STORAGE_KEYS.SESSIONS, payload.sessions);
+      if (payload.exam !== undefined) {
+        const normalizedExam = DFTCore.normalizeExam(payload.exam);
+        if (normalizedExam === null) {
+          safeRemoveLocal("dft_exam");
+        } else {
+          safeWriteLocalJson("dft_exam", normalizedExam);
+        }
+      }
+      if (payload.labelTargets !== undefined) {
+        safeWriteLocalJson("dft_label_targets", DFTCore.normalizeLabelTargets(payload.labelTargets, payload.labels));
+      }
       return okLabels && okGoal && okSessions;
     }
 

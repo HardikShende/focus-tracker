@@ -37,10 +37,12 @@ const elements = {
   sidebarStreakText: document.getElementById("sidebar-streak-text"),
 
   // Focus view
+  focusExamCountdown: document.getElementById("focus-exam-countdown"),
   labelStripWrapper: document.getElementById("label-strip-wrapper"),
   labelChipsScroll: document.getElementById("label-chips-scroll"),
   labelChips: document.getElementById("label-chips"),
   activeSessionLabel: document.getElementById("active-session-label"),
+  modeButtons: document.querySelectorAll("[data-mode]"),
   openAddLabelButton: document.getElementById("open-add-label-button"),
   inlineAddLabelForm: document.getElementById("inline-add-label-form"),
   inlineLabelInput: document.getElementById("inline-label-input"),
@@ -72,6 +74,7 @@ const elements = {
   panelSessionsList: document.getElementById("panel-sessions-list"),
 
   // Insights view
+  insightsExamCountdown: document.getElementById("insights-exam-countdown"),
   insightsStreak: document.getElementById("insights-streak"),
   statWeekTotal: document.getElementById("stat-week-total"),
   statWeekAverage: document.getElementById("stat-week-average"),
@@ -79,6 +82,11 @@ const elements = {
   chartGoalNote: document.getElementById("chart-goal-note"),
   weeklyChartContainer: document.getElementById("weekly-chart-container"),
   weeklyEmptyNote: document.getElementById("weekly-empty-note"),
+  subjectBreakdownPanel: document.getElementById("subject-breakdown-panel"),
+  subjectBreakdownList: document.getElementById("subject-breakdown-list"),
+  sessionModesPanel: document.getElementById("session-modes-panel"),
+  sessionModesBar: document.getElementById("session-modes-bar"),
+  sessionModesSummary: document.getElementById("session-modes-summary"),
   insightsTodayTotal: document.getElementById("insights-today-total"),
   insightsTodayEmpty: document.getElementById("insights-today-empty"),
   insightsSessionsList: document.getElementById("insights-sessions-list"),
@@ -90,6 +98,10 @@ const elements = {
   goalFeedback: document.getElementById("goal-feedback"),
   themeButtons: document.querySelectorAll("[data-theme-choice]"),
   keepAwakeToggle: document.getElementById("keep-awake-toggle"),
+  examNameInput: document.getElementById("exam-name-input"),
+  examDateInput: document.getElementById("exam-date-input"),
+  examClearButton: document.getElementById("exam-clear-button"),
+  examFeedback: document.getElementById("exam-feedback"),
   settingsLabelsList: document.getElementById("settings-labels-list"),
   settingsAddLabelForm: document.getElementById("settings-add-label-form"),
   settingsLabelInput: document.getElementById("settings-label-input"),
@@ -137,8 +149,11 @@ const state = {
   labels: [],
   sessions: [], // array of { id, date, label, durationSeconds, createdAt }
   goalMinutes: DEFAULT_GOAL_MINUTES,
-  activeSession: null, // null or { label, status, startedAt, elapsedBeforePauseMs }
+  activeSession: null, // null or { label, status, startedAt, elapsedBeforePauseMs, mode }
   selectedLabel: "",
+  selectedMode: null, // null | "learn" | "revise" | "practice"
+  exam: null, // null or { name, date }
+  labelTargets: {}, // Record<string, number> weekly target in minutes
   themePreference: "system", // "system" | "light" | "dark"
   keepAwake: true,
   wakeLockSentinel: null,
@@ -221,6 +236,14 @@ function saveKeepAwake(enabled) {
 
 function saveThemeSetting(preference) {
   return persistPromise(storageClient.saveSetting("theme", preference));
+}
+
+function saveExam(exam) {
+  return persistPromise(storageClient.saveSetting("exam", exam));
+}
+
+function saveLabelTargets(labelTargets) {
+  return persistPromise(storageClient.saveSetting("labelTargets", labelTargets));
 }
 
 // ==========================================================================
@@ -553,13 +576,27 @@ function startSession() {
 
   const labelToUse = state.selectedLabel || state.labels[0];
   state.selectedLabel = labelToUse;
-  state.activeSession = Core.createRunningSession(labelToUse, Date.now());
+  state.activeSession = Core.createRunningSession(labelToUse, Date.now(), state.selectedMode);
 
   saveActiveSession(state.activeSession);
   startDisplayRefresh();
   requestWakeLock();
   resetImmersiveTimer();
   renderAll();
+}
+
+function toggleSessionMode(modeChoice) {
+  const normalized = Core.normalizeSessionMode(modeChoice);
+  const currentMode = state.activeSession !== null ? state.activeSession.mode : state.selectedMode;
+  const nextMode = currentMode === normalized ? null : normalized;
+
+  state.selectedMode = nextMode;
+  if (state.activeSession !== null) {
+    state.activeSession = Object.assign({}, state.activeSession, { mode: nextMode });
+    saveActiveSession(state.activeSession);
+  }
+
+  renderModeSelector();
 }
 
 function pauseSession() {
@@ -641,6 +678,7 @@ function finishSession() {
       // Restore the interrupted session exactly as it was before Finish.
       state.activeSession = previousActiveSession;
       state.selectedLabel = previousActiveSession.label;
+      state.selectedMode = previousActiveSession.mode || null;
       saveActiveSession(state.activeSession);
 
       if (state.activeSession.status === "running") {
@@ -771,7 +809,9 @@ function deleteLabel(labelToDelete) {
   state.labels = state.labels.filter(function (label) {
     return label !== labelToDelete;
   });
+  state.labelTargets = Core.syncLabelTargetsOnDelete(state.labelTargets, labelToDelete);
   saveLabels(state.labels);
+  saveLabelTargets(state.labelTargets);
 
   if (state.activeSession === null && state.selectedLabel === labelToDelete) {
     state.selectedLabel = state.labels[0];
@@ -779,6 +819,76 @@ function deleteLabel(labelToDelete) {
 
   setFeedback(elements.settingsLabelFeedback, "", "");
   renderLabels();
+  renderSubjectBreakdown();
+}
+
+function updateLabelTarget(labelName, rawHours, inputElement) {
+  const result = Core.parseTargetHoursToMinutes(rawHours);
+  if (!result.valid) {
+    setFeedback(elements.settingsLabelFeedback, result.error, "error");
+    const existingMinutes = state.labelTargets[labelName];
+    inputElement.value = existingMinutes ? Core.formatTargetHours(existingMinutes) : "";
+    return false;
+  }
+
+  const nextTargets = Object.assign({}, state.labelTargets);
+  if (result.minutes === null) {
+    delete nextTargets[labelName];
+    inputElement.value = "";
+  } else {
+    nextTargets[labelName] = result.minutes;
+    inputElement.value = Core.formatTargetHours(result.minutes);
+  }
+
+  state.labelTargets = nextTargets;
+  saveLabelTargets(state.labelTargets);
+  setFeedback(elements.settingsLabelFeedback, "", "");
+  renderSubjectBreakdown();
+  return true;
+}
+
+function updateExamFromInputs() {
+  const rawName = elements.examNameInput.value.trim();
+  const rawDate = elements.examDateInput.value.trim();
+  const hasAnyValue = rawName.length > 0 || rawDate.length > 0;
+  elements.examClearButton.hidden = !hasAnyValue;
+
+  if (!hasAnyValue) {
+    state.exam = null;
+    saveExam(null);
+    setFeedback(elements.examFeedback, "", "");
+    renderExamCountdown();
+    return;
+  }
+
+  if (rawName.length === 0 || rawDate.length === 0) {
+    state.exam = null;
+    saveExam(null);
+    setFeedback(elements.examFeedback, "", "");
+    renderExamCountdown();
+    return;
+  }
+
+  const normalized = Core.normalizeExam({ name: rawName, date: rawDate });
+  if (!normalized) {
+    setFeedback(elements.examFeedback, "Enter a valid target date.", "error");
+    return;
+  }
+
+  state.exam = normalized;
+  saveExam(state.exam);
+  setFeedback(elements.examFeedback, "", "");
+  renderExamCountdown();
+}
+
+function clearExam() {
+  elements.examNameInput.value = "";
+  elements.examDateInput.value = "";
+  elements.examClearButton.hidden = true;
+  state.exam = null;
+  saveExam(null);
+  setFeedback(elements.examFeedback, "", "");
+  renderExamCountdown();
 }
 
 // ==========================================================================
@@ -790,6 +900,8 @@ function exportBackupJson() {
       goalMinutes: state.goalMinutes,
       labels: state.labels,
       sessions: state.sessions,
+      exam: state.exam,
+      labelTargets: state.labelTargets,
       exportedAt: new Date().toISOString(),
       crypto: window.crypto,
     });
@@ -844,7 +956,13 @@ function handleImportFileChange(event) {
     }
 
     const preview = Core.mergeImportedBackup(
-      { labels: state.labels, goalMinutes: state.goalMinutes, sessions: state.sessions },
+      {
+        labels: state.labels,
+        goalMinutes: state.goalMinutes,
+        sessions: state.sessions,
+        exam: state.exam,
+        labelTargets: state.labelTargets,
+      },
       validation
     );
     const summary =
@@ -861,12 +979,20 @@ function handleImportFileChange(event) {
       destructive: false,
       onConfirm: function () {
         const merged = Core.mergeImportedBackup(
-          { labels: state.labels, goalMinutes: state.goalMinutes, sessions: state.sessions },
+          {
+            labels: state.labels,
+            goalMinutes: state.goalMinutes,
+            sessions: state.sessions,
+            exam: state.exam,
+            labelTargets: state.labelTargets,
+          },
           validation
         );
         state.labels = merged.labels;
         state.goalMinutes = merged.goalMinutes;
         state.sessions = merged.sessions;
+        state.exam = merged.exam;
+        state.labelTargets = merged.labelTargets;
 
         if (state.activeSession === null && state.labels.indexOf(state.selectedLabel) === -1) {
           state.selectedLabel = state.labels[0];
@@ -880,6 +1006,8 @@ function handleImportFileChange(event) {
             labels: state.labels,
             goalMinutes: state.goalMinutes,
             sessions: state.sessions,
+            exam: state.exam,
+            labelTargets: state.labelTargets,
           })
           .then(function (ok) {
             if (ok) {
@@ -1095,6 +1223,9 @@ function switchView(viewName) {
   // Re-measure chart when switching to Insights so SVG text stays crisp.
   if (viewName === "insights") {
     renderWeeklyChart();
+    renderSubjectBreakdown();
+    renderSessionModes();
+    renderExamCountdown();
   }
 
   if (viewName === "focus") {
@@ -1169,6 +1300,149 @@ function scrollSelectedChipIntoView(behavior) {
 
 // Render label chips on Focus view (replaced by static label while running/paused)
 // AND manage-labels list on Settings view.
+function renderExamCountdown() {
+  const countdown = Core.getExamCountdown(state.exam);
+  const text = countdown ? countdown.text : "";
+  const isHidden = !countdown;
+
+  elements.focusExamCountdown.textContent = text;
+  elements.focusExamCountdown.hidden = isHidden;
+  elements.insightsExamCountdown.textContent = text;
+  elements.insightsExamCountdown.hidden = isHidden;
+}
+
+function renderExamSettings() {
+  if (state.exam) {
+    if (document.activeElement !== elements.examNameInput) {
+      elements.examNameInput.value = state.exam.name;
+    }
+    if (document.activeElement !== elements.examDateInput) {
+      elements.examDateInput.value = state.exam.date;
+    }
+    elements.examClearButton.hidden = false;
+  } else {
+    const hasPartial =
+      elements.examNameInput.value.trim().length > 0 ||
+      elements.examDateInput.value.trim().length > 0;
+    elements.examClearButton.hidden = !hasPartial;
+  }
+}
+
+function renderModeSelector() {
+  const activeMode =
+    state.activeSession !== null ? state.activeSession.mode : state.selectedMode;
+  for (let i = 0; i < elements.modeButtons.length; i += 1) {
+    const btn = elements.modeButtons[i];
+    const mode = btn.getAttribute("data-mode");
+    btn.setAttribute("aria-pressed", mode === activeMode ? "true" : "false");
+  }
+}
+
+function renderSubjectBreakdown() {
+  const dateStrings = getLastSevenDateStrings();
+  const rows = Core.calculateSubjectBreakdown(
+    state.sessions,
+    state.labels,
+    state.labelTargets,
+    dateStrings
+  );
+
+  if (rows.length === 0) {
+    elements.subjectBreakdownList.textContent = "";
+    elements.subjectBreakdownPanel.hidden = true;
+    return;
+  }
+
+  let maxUntargetedSeconds = 1;
+  for (let i = 0; i < rows.length; i += 1) {
+    if (!rows[i].hasTarget && rows[i].loggedSeconds > maxUntargetedSeconds) {
+      maxUntargetedSeconds = rows[i].loggedSeconds;
+    }
+  }
+
+  elements.subjectBreakdownList.textContent = "";
+  for (let i = 0; i < rows.length; i += 1) {
+    const entry = rows[i];
+    const li = document.createElement("li");
+    li.className = "subject-row";
+
+    const meta = document.createElement("div");
+    meta.className = "subject-row-meta";
+
+    const nameEl = document.createElement("span");
+    nameEl.className = "subject-name";
+    nameEl.textContent = entry.label;
+
+    const valueEl = document.createElement("span");
+    valueEl.className = "subject-value tabular-nums";
+    const loggedText = formatShortMinutes(entry.loggedSeconds);
+    if (entry.hasTarget) {
+      const strong = document.createElement("strong");
+      strong.textContent = loggedText;
+      valueEl.appendChild(strong);
+      valueEl.appendChild(
+        document.createTextNode(" / " + Core.formatTargetHours(entry.targetMinutes) + "h")
+      );
+    } else {
+      valueEl.textContent = loggedText;
+    }
+
+    meta.appendChild(nameEl);
+    meta.appendChild(valueEl);
+
+    const track = document.createElement("div");
+    track.className = "subject-track";
+    const fill = document.createElement("div");
+    const widthPercent = entry.hasTarget
+      ? entry.progressPercent
+      : Math.max(2, Math.round((entry.loggedSeconds / maxUntargetedSeconds) * 100));
+    fill.className = entry.hasTarget
+      ? "subject-fill is-targeted"
+      : "subject-fill is-untargeted";
+    fill.style.width = (entry.loggedSeconds > 0 ? Math.max(2, widthPercent) : 0) + "%";
+    track.appendChild(fill);
+
+    li.appendChild(meta);
+    li.appendChild(track);
+    elements.subjectBreakdownList.appendChild(li);
+  }
+
+  elements.subjectBreakdownPanel.hidden = false;
+}
+
+function renderSessionModes() {
+  const dateStrings = getLastSevenDateStrings();
+  const split = Core.calculateModeSplit(state.sessions, dateStrings);
+
+  if (!split) {
+    elements.sessionModesBar.textContent = "";
+    elements.sessionModesSummary.textContent = "";
+    elements.sessionModesPanel.hidden = true;
+    return;
+  }
+
+  elements.sessionModesBar.textContent = "";
+  const summaryParts = [];
+  const ariaParts = [];
+
+  for (let i = 0; i < split.entries.length; i += 1) {
+    const entry = split.entries[i];
+    if (entry.seconds <= 0) {
+      continue;
+    }
+    const seg = document.createElement("span");
+    seg.className = "mode-segment is-" + entry.mode;
+    seg.style.width = entry.percent + "%";
+    elements.sessionModesBar.appendChild(seg);
+    summaryParts.push(entry.label + " " + entry.percent + "%");
+    ariaParts.push(entry.label + " " + entry.percent + " percent");
+  }
+
+  elements.sessionModesBar.setAttribute("aria-label", "Session mode distribution: " + ariaParts.join(", "));
+  elements.sessionModesSummary.textContent = summaryParts.join(" · ");
+  elements.sessionModesPanel.hidden = false;
+}
+
 function renderLabels(options) {
   const opts = options || {};
   const session = state.activeSession;
@@ -1224,6 +1498,26 @@ function renderLabels(options) {
     nameSpan.className = "manage-label-name";
     nameSpan.textContent = labelText;
 
+    const targetInput = document.createElement("input");
+    targetInput.type = "number";
+    targetInput.className = "label-target-input tabular-nums";
+    targetInput.placeholder = "h/wk";
+    targetInput.min = "0.25";
+    targetInput.step = "0.25";
+    targetInput.inputMode = "decimal";
+    targetInput.setAttribute("aria-label", "Weekly target hours for " + labelText);
+    const existingTargetMinutes = state.labelTargets[labelText];
+    targetInput.value = existingTargetMinutes ? Core.formatTargetHours(existingTargetMinutes) : "";
+    targetInput.addEventListener("change", function () {
+      updateLabelTarget(labelText, targetInput.value, targetInput);
+    });
+    targetInput.addEventListener("keydown", function (event) {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        targetInput.blur();
+      }
+    });
+
     const deleteBtn = document.createElement("button");
     deleteBtn.type = "button";
     deleteBtn.className = "icon-btn icon-btn-delete";
@@ -1243,6 +1537,7 @@ function renderLabels(options) {
     });
 
     row.appendChild(nameSpan);
+    row.appendChild(targetInput);
     row.appendChild(deleteBtn);
     elements.settingsLabelsList.appendChild(row);
   }
@@ -1441,6 +1736,13 @@ function renderSessionListInto(listElement, emptyElement, sessions) {
     const labelEl = document.createElement("span");
     labelEl.className = "session-label";
     labelEl.textContent = session.label;
+    const modeLabel = Core.formatSessionModeLabel(session.mode);
+    if (modeLabel) {
+      const modeSpan = document.createElement("span");
+      modeSpan.className = "session-mode-inline";
+      modeSpan.textContent = " · " + modeLabel;
+      labelEl.appendChild(modeSpan);
+    }
 
     const timeEl = document.createElement("span");
     timeEl.className = "session-time tabular-nums";
@@ -1650,11 +1952,16 @@ function renderWeeklyChart() {
 }
 
 function renderAll() {
+  renderExamCountdown();
+  renderExamSettings();
   renderLabels();
+  renderModeSelector();
   renderTimerControls();
   renderTimerLive();
   renderTodayAndStreak();
   renderWeeklyChart();
+  renderSubjectBreakdown();
+  renderSessionModes();
   renderThemeToggle();
   renderKeepAwakeToggle();
   renderInstallSection();
@@ -1836,6 +2143,18 @@ function setupEventListeners() {
       setFeedback(elements.inlineLabelFeedback, "", "");
     }
   });
+
+  // Focus: Session mode selector (Learn / Revise / Practice)
+  for (let i = 0; i < elements.modeButtons.length; i += 1) {
+    elements.modeButtons[i].addEventListener("click", function () {
+      toggleSessionMode(this.getAttribute("data-mode"));
+    });
+  }
+
+  // Settings: Exam countdown
+  elements.examNameInput.addEventListener("input", updateExamFromInputs);
+  elements.examDateInput.addEventListener("change", updateExamFromInputs);
+  elements.examClearButton.addEventListener("click", clearExam);
 
   // Settings: Manage labels form
   elements.settingsAddLabelForm.addEventListener("submit", function (event) {
@@ -2106,11 +2425,16 @@ async function init() {
   state.keepAwake = hydrated.data.keepAwake;
   state.labels = hydrated.data.labels;
   state.goalMinutes = hydrated.data.goalMinutes;
+  state.exam = Core.normalizeExam(hydrated.data.exam);
+  state.labelTargets = Core.normalizeLabelTargets(hydrated.data.labelTargets, state.labels);
   elements.goalInput.value = String(state.goalMinutes);
+  elements.examNameInput.value = state.exam ? state.exam.name : "";
+  elements.examDateInput.value = state.exam ? state.exam.date : "";
 
   state.sessions = hydrated.data.sessions;
   state.activeSession = hydrated.data.activeSession;
   state.selectedLabel = state.activeSession !== null ? state.activeSession.label : state.labels[0];
+  state.selectedMode = state.activeSession !== null ? state.activeSession.mode || null : null;
 
   const todayStats = getTodaySecondsWithLive();
   state.wasGoalReached = todayStats.totalSeconds >= state.goalMinutes * 60;

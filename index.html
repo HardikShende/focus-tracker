@@ -107,6 +107,7 @@
           <div class="focus-header-group">
             <header class="view-header">
               <h1 id="focus-heading" class="view-title">Focus</h1>
+              <span id="focus-exam-countdown" class="header-meta exam-countdown-line tabular-nums" hidden></span>
             </header>
 
             <!-- Horizontally scrollable label chips (replaced by static label while running or paused) -->
@@ -138,6 +139,15 @@
 
             <!-- Static active session label (same slot and 40px height while running or paused) -->
             <p id="active-session-label" class="active-session-label" hidden></p>
+
+            <!-- Quiet optional session mode segmented control (Learn / Revise / Practice) -->
+            <div id="mode-selector-row" class="mode-selector-row">
+              <div id="mode-selector" class="mode-selector" role="group" aria-label="Session mode">
+                <button type="button" class="mode-btn" data-mode="learn" aria-pressed="false">Learn</button>
+                <button type="button" class="mode-btn" data-mode="revise" aria-pressed="false">Revise</button>
+                <button type="button" class="mode-btn" data-mode="practice" aria-pressed="false">Practice</button>
+              </div>
+            </div>
 
             <form id="inline-add-label-form" class="inline-add-label" hidden novalidate>
               <label for="inline-label-input" class="visually-hidden">New label name</label>
@@ -233,7 +243,10 @@
         <div class="view-inner view-inner-wide">
           <header class="view-header">
             <h1 id="insights-heading" class="view-title">Insights</h1>
-            <span id="insights-streak" class="header-meta tabular-nums" hidden></span>
+            <div class="header-meta-group">
+              <span id="insights-exam-countdown" class="header-meta exam-countdown-line tabular-nums" hidden></span>
+              <span id="insights-streak" class="header-meta tabular-nums" hidden></span>
+            </div>
           </header>
 
           <!-- Summary metrics row -->
@@ -264,6 +277,27 @@
             <p id="weekly-empty-note" class="empty-inline" hidden>
               No sessions yet
             </p>
+          </section>
+
+          <!-- 7-Day Subject Breakdown (hidden when no sessions and no targets set) -->
+          <section id="subject-breakdown-panel" class="panel subject-breakdown-panel" aria-labelledby="subjects-heading" hidden>
+            <div class="panel-header">
+              <h2 id="subjects-heading" class="panel-title">Subjects</h2>
+              <span class="panel-meta">Last 7 days</span>
+            </div>
+            <ul id="subject-breakdown-list" class="subject-breakdown-list" aria-label="7-day subject breakdown">
+              <!-- Populated by app.js -->
+            </ul>
+          </section>
+
+          <!-- Session Modes (hidden when no sessions in the 7-day window have a mode) -->
+          <section id="session-modes-panel" class="panel session-modes-panel" aria-labelledby="modes-heading" hidden>
+            <div class="panel-header">
+              <h2 id="modes-heading" class="panel-title">Session modes</h2>
+              <span class="panel-meta">Last 7 days</span>
+            </div>
+            <div id="session-modes-bar" class="session-modes-bar" role="img" aria-label="Session mode distribution"></div>
+            <p id="session-modes-summary" class="session-modes-summary tabular-nums"></p>
           </section>
 
           <!-- Today's Sessions (Insights tab on mobile, also shown here on desktop) -->
@@ -350,6 +384,33 @@
                 <span class="toggle-thumb" aria-hidden="true"></span>
               </button>
             </div>
+          </div>
+
+          <!-- Optional Exam Countdown Group -->
+          <div class="settings-section-heading">Exam</div>
+          <div class="settings-group">
+            <div class="exam-fields">
+              <label for="exam-name-input" class="visually-hidden">Exam name</label>
+              <input
+                type="text"
+                id="exam-name-input"
+                class="text-input exam-name-input"
+                placeholder="Exam name"
+                maxlength="60"
+                autocomplete="off"
+              >
+              <label for="exam-date-input" class="visually-hidden">Target date</label>
+              <input
+                type="date"
+                id="exam-date-input"
+                class="text-input exam-date-input tabular-nums"
+                aria-label="Exam target date"
+              >
+              <button type="button" id="exam-clear-button" class="btn btn-quiet btn-compact" hidden>
+                Clear
+              </button>
+            </div>
+            <p id="exam-feedback" class="feedback-line setting-feedback" aria-live="polite"></p>
           </div>
 
           <!-- Labels Group -->

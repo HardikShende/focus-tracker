@@ -32,9 +32,15 @@
 
   // Schema & backup versions
   const SCHEMA_VERSION = 1;
-  const BACKUP_VERSION = 2;
+  const BACKUP_VERSION = 3;
 
   const VALID_SESSION_MODES = ["learn", "revise", "practice"];
+  const SESSION_MODE_LABELS = {
+    learn: "Learn",
+    revise: "Revise",
+    practice: "Practice",
+  };
+  const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
   // ========================================================================
   // 2. Date & UUID Helpers
@@ -154,11 +160,164 @@
     return null;
   }
 
+  function formatSessionModeLabel(mode) {
+    const normalized = normalizeSessionMode(mode);
+    if (!normalized) {
+      return "";
+    }
+    return SESSION_MODE_LABELS[normalized] || "";
+  }
+
   function normalizeSessionNote(rawNote) {
     if (typeof rawNote === "string") {
       return rawNote;
     }
     return "";
+  }
+
+  // Optional exam countdown: { name, date } where date is local YYYY-MM-DD.
+  function normalizeExam(rawExam) {
+    if (rawExam === null || rawExam === undefined || typeof rawExam !== "object" || Array.isArray(rawExam)) {
+      return null;
+    }
+
+    const name = typeof rawExam.name === "string" ? rawExam.name.trim() : "";
+    const date = typeof rawExam.date === "string" ? rawExam.date.trim() : "";
+
+    if (name.length === 0 || !isValidDateString(date)) {
+      return null;
+    }
+
+    return { name: name, date: date };
+  }
+
+  // Timezone-safe calendar day difference anchored at local noon so DST shifts never skew day counts.
+  function getExamCountdown(rawExam, referenceDate) {
+    const exam = normalizeExam(rawExam);
+    if (!exam) {
+      return null;
+    }
+
+    const today = referenceDate ? new Date(referenceDate.getTime()) : new Date();
+    const todayNoonMs = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 12, 0, 0, 0).getTime();
+    const targetNoonMs = getLocalNoonTimestamp(exam.date);
+    const daysRemaining = Math.round((targetNoonMs - todayNoonMs) / MS_PER_DAY);
+
+    if (daysRemaining > 0) {
+      return {
+        name: exam.name,
+        date: exam.date,
+        daysRemaining: daysRemaining,
+        status: "upcoming",
+        text: exam.name + " · " + daysRemaining + "d",
+      };
+    }
+
+    if (daysRemaining === 0) {
+      return {
+        name: exam.name,
+        date: exam.date,
+        daysRemaining: 0,
+        status: "today",
+        text: exam.name + " · Today",
+      };
+    }
+
+    return {
+      name: exam.name,
+      date: exam.date,
+      daysRemaining: daysRemaining,
+      status: "passed",
+      text: exam.name + " · Passed",
+    };
+  }
+
+  // Weekly targets per label stored in minutes: Record<string, number>.
+  function normalizeLabelTargets(rawTargets, validLabels) {
+    const clean = Object.create(null);
+    if (rawTargets === null || rawTargets === undefined || typeof rawTargets !== "object" || Array.isArray(rawTargets)) {
+      return {};
+    }
+
+    const keys = Object.keys(rawTargets);
+    for (let i = 0; i < keys.length; i += 1) {
+      const rawKey = keys[i];
+      const trimmedKey = rawKey.trim();
+      if (trimmedKey.length === 0) {
+        continue;
+      }
+
+      let canonicalKey = trimmedKey;
+      if (Array.isArray(validLabels)) {
+        let found = null;
+        for (let j = 0; j < validLabels.length; j += 1) {
+          if (validLabels[j] === trimmedKey || validLabels[j].toLowerCase() === trimmedKey.toLowerCase()) {
+            found = validLabels[j];
+            break;
+          }
+        }
+        if (found === null) {
+          continue;
+        }
+        canonicalKey = found;
+      }
+
+      const rawValue = rawTargets[rawKey];
+      if (typeof rawValue !== "number" || !Number.isFinite(rawValue) || rawValue <= 0) {
+        continue;
+      }
+
+      const roundedMinutes = Math.round(rawValue);
+      if (roundedMinutes >= 1) {
+        clean[canonicalKey] = roundedMinutes;
+      }
+    }
+
+    return Object.assign({}, clean);
+  }
+
+  function syncLabelTargetsOnDelete(labelTargets, deletedLabel) {
+    const next = Object.assign({}, normalizeLabelTargets(labelTargets));
+    delete next[deletedLabel];
+    return next;
+  }
+
+  function syncLabelTargetsOnRename(labelTargets, oldLabel, newLabel) {
+    const next = Object.assign({}, normalizeLabelTargets(labelTargets));
+    const trimmedNew = typeof newLabel === "string" ? newLabel.trim() : "";
+    if (
+      oldLabel !== trimmedNew &&
+      trimmedNew.length > 0 &&
+      Object.prototype.hasOwnProperty.call(next, oldLabel)
+    ) {
+      next[trimmedNew] = next[oldLabel];
+      delete next[oldLabel];
+    }
+    return next;
+  }
+
+  function parseTargetHoursToMinutes(rawValue) {
+    const trimmed = String(rawValue === null || rawValue === undefined ? "" : rawValue).trim();
+    if (trimmed.length === 0) {
+      return { valid: true, minutes: null };
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      return { valid: false, error: "Enter hours greater than 0 or leave blank." };
+    }
+    const minutes = Math.round(parsed * 60);
+    if (minutes < 1) {
+      return { valid: false, error: "Enter at least 0.02 hours." };
+    }
+    return { valid: true, minutes: minutes };
+  }
+
+  function formatTargetHours(minutes) {
+    if (typeof minutes !== "number" || !Number.isFinite(minutes) || minutes <= 0) {
+      return "";
+    }
+    const hours = Math.round((minutes / 60) * 100) / 100;
+    return String(hours);
   }
 
   function isValidActiveSession(session) {
@@ -201,6 +360,7 @@
       status: rawSession.status,
       startedAt: rawSession.status === "running" ? rawSession.startedAt : null,
       elapsedBeforePauseMs: rawSession.elapsedBeforePauseMs,
+      mode: normalizeSessionMode(rawSession.mode),
     };
   }
 
@@ -481,6 +641,8 @@
       activeSession: activeSession,
       theme: theme,
       keepAwake: keepAwake,
+      exam: null,
+      labelTargets: {},
       warnings: warnings,
       assignedIdCount: assignedIdCount,
     };
@@ -504,13 +666,14 @@
     return session.elapsedBeforePauseMs;
   }
 
-  function createRunningSession(label, nowMs) {
+  function createRunningSession(label, nowMs, mode) {
     const startTime = typeof nowMs === "number" ? nowMs : Date.now();
     return {
       label: label,
       status: "running",
       startedAt: startTime,
       elapsedBeforePauseMs: 0,
+      mode: normalizeSessionMode(mode),
     };
   }
 
@@ -524,6 +687,7 @@
       status: "paused",
       startedAt: null,
       elapsedBeforePauseMs: getElapsedMilliseconds(session, nowMs),
+      mode: normalizeSessionMode(session.mode),
     };
   }
 
@@ -538,6 +702,7 @@
       status: "running",
       startedAt: startTime,
       elapsedBeforePauseMs: session.elapsedBeforePauseMs,
+      mode: normalizeSessionMode(session.mode),
     };
   }
 
@@ -553,6 +718,7 @@
       status: activeSession.status,
       startedAt: activeSession.startedAt,
       elapsedBeforePauseMs: activeSession.elapsedBeforePauseMs,
+      mode: normalizeSessionMode(activeSession.mode),
     };
 
     const elapsedMs = getElapsedMilliseconds(previousActiveSession, referenceNow);
@@ -573,7 +739,7 @@
       label: previousActiveSession.label,
       durationSeconds: durationSeconds,
       createdAt: referenceNow,
-      mode: null,
+      mode: previousActiveSession.mode,
       note: "",
     };
 
@@ -631,6 +797,192 @@
     return streak;
   }
 
+  // 7-day subject breakdown: shows every label with logged time in the window
+  // OR a weekly target set (even when 0m logged).
+  // Sort: targeted labels first (lowest completion % first), then untargeted by logged time desc.
+  function calculateSubjectBreakdown(sessions, labels, labelTargets, dateStrings) {
+    const allowedDates = Object.create(null);
+    if (Array.isArray(dateStrings)) {
+      for (let i = 0; i < dateStrings.length; i += 1) {
+        allowedDates[dateStrings[i]] = true;
+      }
+    }
+
+    const cleanTargets = normalizeLabelTargets(labelTargets, labels);
+    const loggedByLabel = Object.create(null);
+    const sessionList = Array.isArray(sessions) ? sessions : [];
+
+    for (let i = 0; i < sessionList.length; i += 1) {
+      const session = sessionList[i];
+      if (!session || typeof session.label !== "string" || typeof session.durationSeconds !== "number") {
+        continue;
+      }
+      if (Array.isArray(dateStrings) && !allowedDates[session.date]) {
+        continue;
+      }
+      if (loggedByLabel[session.label] === undefined) {
+        loggedByLabel[session.label] = 0;
+      }
+      loggedByLabel[session.label] += session.durationSeconds;
+    }
+
+    const seenLabels = Object.create(null);
+    const orderedKeys = [];
+
+    const targetKeys = Object.keys(cleanTargets);
+    for (let i = 0; i < targetKeys.length; i += 1) {
+      const key = targetKeys[i];
+      if (!seenLabels[key]) {
+        seenLabels[key] = true;
+        orderedKeys.push(key);
+      }
+    }
+
+    const loggedKeys = Object.keys(loggedByLabel);
+    for (let i = 0; i < loggedKeys.length; i += 1) {
+      const key = loggedKeys[i];
+      if (!seenLabels[key] && loggedByLabel[key] > 0) {
+        seenLabels[key] = true;
+        orderedKeys.push(key);
+      }
+    }
+
+    const rows = [];
+    for (let i = 0; i < orderedKeys.length; i += 1) {
+      const label = orderedKeys[i];
+      const loggedSeconds = loggedByLabel[label] || 0;
+      const targetMinutes = Object.prototype.hasOwnProperty.call(cleanTargets, label)
+        ? cleanTargets[label]
+        : null;
+      const hasTarget = targetMinutes !== null;
+      const targetSeconds = hasTarget ? targetMinutes * 60 : null;
+      const completionRatio = hasTarget ? loggedSeconds / targetSeconds : null;
+      const progressPercent = hasTarget
+        ? Math.min(100, Math.round(completionRatio * 100))
+        : null;
+
+      rows.push({
+        label: label,
+        loggedSeconds: loggedSeconds,
+        targetMinutes: targetMinutes,
+        targetSeconds: targetSeconds,
+        hasTarget: hasTarget,
+        completionRatio: completionRatio,
+        progressPercent: progressPercent,
+        isComplete: hasTarget ? loggedSeconds >= targetSeconds : false,
+      });
+    }
+
+    rows.sort(function (a, b) {
+      if (a.hasTarget && !b.hasTarget) {
+        return -1;
+      }
+      if (!a.hasTarget && b.hasTarget) {
+        return 1;
+      }
+      if (a.hasTarget && b.hasTarget) {
+        if (a.completionRatio !== b.completionRatio) {
+          return a.completionRatio - b.completionRatio;
+        }
+        if (a.loggedSeconds !== b.loggedSeconds) {
+          return a.loggedSeconds - b.loggedSeconds;
+        }
+        return a.label.localeCompare(b.label);
+      }
+      if (a.loggedSeconds !== b.loggedSeconds) {
+        return b.loggedSeconds - a.loggedSeconds;
+      }
+      return a.label.localeCompare(b.label);
+    });
+
+    return rows;
+  }
+
+  // 7-day session mode split (learn / revise / practice) using largest-remainder
+  // rounding so non-zero percentages sum to 100%. Returns null if no mode sessions exist.
+  function calculateModeSplit(sessions, dateStrings) {
+    const allowedDates = Object.create(null);
+    if (Array.isArray(dateStrings)) {
+      for (let i = 0; i < dateStrings.length; i += 1) {
+        allowedDates[dateStrings[i]] = true;
+      }
+    }
+
+    const secondsByMode = {
+      learn: 0,
+      revise: 0,
+      practice: 0,
+    };
+    let totalSeconds = 0;
+
+    const sessionList = Array.isArray(sessions) ? sessions : [];
+    for (let i = 0; i < sessionList.length; i += 1) {
+      const session = sessionList[i];
+      if (!session || typeof session.durationSeconds !== "number" || session.durationSeconds <= 0) {
+        continue;
+      }
+      if (Array.isArray(dateStrings) && !allowedDates[session.date]) {
+        continue;
+      }
+      const mode = normalizeSessionMode(session.mode);
+      if (!mode) {
+        continue;
+      }
+      secondsByMode[mode] += session.durationSeconds;
+      totalSeconds += session.durationSeconds;
+    }
+
+    if (totalSeconds <= 0) {
+      return null;
+    }
+
+    const rawEntries = [];
+    let flooredSum = 0;
+
+    for (let i = 0; i < VALID_SESSION_MODES.length; i += 1) {
+      const mode = VALID_SESSION_MODES[i];
+      const seconds = secondsByMode[mode];
+      const exactPercent = (seconds / totalSeconds) * 100;
+      const floored = Math.floor(exactPercent);
+      flooredSum += floored;
+      rawEntries.push({
+        mode: mode,
+        label: SESSION_MODE_LABELS[mode],
+        seconds: seconds,
+        percent: floored,
+        remainder: exactPercent - floored,
+      });
+    }
+
+    let remaining = 100 - flooredSum;
+    const byRemainder = rawEntries
+      .slice()
+      .filter(function (entry) {
+        return entry.seconds > 0;
+      })
+      .sort(function (a, b) {
+        return b.remainder - a.remainder;
+      });
+
+    for (let i = 0; i < remaining && byRemainder.length > 0; i += 1) {
+      byRemainder[i % byRemainder.length].percent += 1;
+    }
+
+    const entries = rawEntries.map(function (entry) {
+      return {
+        mode: entry.mode,
+        label: entry.label,
+        seconds: entry.seconds,
+        percent: entry.percent,
+      };
+    });
+
+    return {
+      totalSeconds: totalSeconds,
+      entries: entries,
+    };
+  }
+
   // ========================================================================
   // 6. Backup Export, Validation, Migration & Duplicate-Free Merge
   // ========================================================================
@@ -651,6 +1003,8 @@
 
     const goalMinutes = normalizeGoalMinutes(opts.goalMinutes).goalMinutes;
     const labels = normalizeLabels(opts.labels).labels;
+    const exam = normalizeExam(opts.exam);
+    const labelTargets = normalizeLabelTargets(opts.labelTargets, labels);
     const exportedAt =
       typeof opts.exportedAt === "string" && opts.exportedAt.length > 0
         ? opts.exportedAt
@@ -662,6 +1016,8 @@
       goalMinutes: goalMinutes,
       labels: labels.slice(),
       sessions: normalizedSessions,
+      exam: exam,
+      labelTargets: labelTargets,
     };
   }
 
@@ -740,6 +1096,24 @@
       });
     }
 
+    const hasExamField = parsed.exam !== undefined && parsed.exam !== null;
+    let cleanExam = null;
+    if (hasExamField) {
+      if (typeof parsed.exam !== "object" || Array.isArray(parsed.exam)) {
+        return { valid: false, error: "exam must be an object or null." };
+      }
+      cleanExam = normalizeExam(parsed.exam);
+    }
+
+    const hasLabelTargetsField = parsed.labelTargets !== undefined && parsed.labelTargets !== null;
+    let cleanLabelTargets = {};
+    if (hasLabelTargetsField) {
+      if (typeof parsed.labelTargets !== "object" || Array.isArray(parsed.labelTargets)) {
+        return { valid: false, error: "labelTargets must be an object." };
+      }
+      cleanLabelTargets = normalizeLabelTargets(parsed.labelTargets, cleanLabels);
+    }
+
     return {
       valid: true,
       data: {
@@ -747,7 +1121,11 @@
         goalMinutes: parsed.goalMinutes,
         labels: cleanLabels,
         sessions: cleanSessions,
+        exam: cleanExam,
+        labelTargets: cleanLabelTargets,
       },
+      hasExam: hasExamField && cleanExam !== null,
+      hasLabelTargets: hasLabelTargetsField,
       sessionMeta: sessionMeta,
       assignedIdCount: assignedIdCount,
     };
@@ -844,11 +1222,21 @@
       validationResult.sessionMeta
     );
     const mergedLabels = mergeLabels(current.labels, importedData.labels);
+    const mergedExam = validationResult.hasExam
+      ? importedData.exam
+      : normalizeExam(current.exam);
+    const existingTargets = normalizeLabelTargets(current.labelTargets, mergedLabels);
+    const incomingTargets = validationResult.hasLabelTargets
+      ? normalizeLabelTargets(importedData.labelTargets, mergedLabels)
+      : {};
+    const mergedLabelTargets = Object.assign({}, existingTargets, incomingTargets);
 
     return {
       goalMinutes: importedData.goalMinutes,
       labels: mergedLabels,
       sessions: sessionMerge.sessions,
+      exam: mergedExam,
+      labelTargets: mergedLabelTargets,
       addedCount: sessionMerge.addedCount,
       skippedDuplicateCount: sessionMerge.skippedDuplicateCount,
       importedTotalCount: importedData.sessions.length,
@@ -863,13 +1251,22 @@
     SCHEMA_VERSION: SCHEMA_VERSION,
     BACKUP_VERSION: BACKUP_VERSION,
     VALID_SESSION_MODES: VALID_SESSION_MODES,
+    SESSION_MODE_LABELS: SESSION_MODE_LABELS,
     padTwoDigits: padTwoDigits,
     getLocalDateString: getLocalDateString,
     isValidDateString: isValidDateString,
     createUuid: createUuid,
     hasLabelCaseInsensitive: hasLabelCaseInsensitive,
     normalizeSessionMode: normalizeSessionMode,
+    formatSessionModeLabel: formatSessionModeLabel,
     normalizeSessionNote: normalizeSessionNote,
+    normalizeExam: normalizeExam,
+    getExamCountdown: getExamCountdown,
+    normalizeLabelTargets: normalizeLabelTargets,
+    syncLabelTargetsOnDelete: syncLabelTargetsOnDelete,
+    syncLabelTargetsOnRename: syncLabelTargetsOnRename,
+    parseTargetHoursToMinutes: parseTargetHoursToMinutes,
+    formatTargetHours: formatTargetHours,
     isValidActiveSession: isValidActiveSession,
     normalizeActiveSession: normalizeActiveSession,
     normalizeLabels: normalizeLabels,
@@ -888,6 +1285,8 @@
     calculateTotalSeconds: calculateTotalSeconds,
     groupSecondsByDate: groupSecondsByDate,
     calculateStreak: calculateStreak,
+    calculateSubjectBreakdown: calculateSubjectBreakdown,
+    calculateModeSplit: calculateModeSplit,
     buildBackupPayload: buildBackupPayload,
     validateAndMigrateBackup: validateAndMigrateBackup,
     mergeLabels: mergeLabels,

@@ -36,6 +36,7 @@ describe("Core timer logic & date formatting", () => {
       status: "running",
       startedAt: startMs,
       elapsedBeforePauseMs: 0,
+      mode: null,
     });
 
     expect(core.getElapsedMilliseconds(running, startMs + 12_500)).toBe(12_500);
@@ -48,6 +49,7 @@ describe("Core timer logic & date formatting", () => {
       status: "paused",
       startedAt: null,
       elapsedBeforePauseMs: 15_200,
+      mode: null,
     });
     expect(core.getElapsedMilliseconds(paused, startMs + 999_000)).toBe(15_200);
 
@@ -143,6 +145,7 @@ describe("IndexedDB storage, migration, idempotency & fallback", () => {
       startedAt: null,
       elapsedBeforePauseMs: 95_000,
     };
+    const expectedMigratedActive = Object.assign({}, legacyActive, { mode: null });
     const legacySessions = [
       { date: "2026-12-19", label: "Coding", durationSeconds: 1800, createdAt: 1700000100000 },
       { id: "existing-id-1", date: "2026-12-20", label: "Study", durationSeconds: 1200 },
@@ -172,7 +175,7 @@ describe("IndexedDB storage, migration, idempotency & fallback", () => {
     expect(firstInit.data.goalMinutes).toBe(90);
     expect(firstInit.data.theme).toBe("light");
     expect(firstInit.data.keepAwake).toBe(false);
-    expect(firstInit.data.activeSession).toEqual(legacyActive);
+    expect(firstInit.data.activeSession).toEqual(expectedMigratedActive);
     expect(firstInit.data.sessions).toHaveLength(2);
     expect(firstInit.data.meta.schemaVersion).toBe(core.SCHEMA_VERSION);
     expect(firstInit.data.meta.migratedFromLocalStorageAt).toBe("2026-12-20T12:00:00.000Z");
@@ -252,6 +255,7 @@ describe("IndexedDB storage, migration, idempotency & fallback", () => {
       status: "running",
       startedAt: 1700002000000,
       elapsedBeforePauseMs: 5000,
+      mode: null,
     });
 
     await client2.deleteSession(newSession.id);
@@ -317,13 +321,15 @@ describe("IndexedDB storage, migration, idempotency & fallback", () => {
 });
 
 describe("Backup export, validation, migration & duplicate-free import", () => {
-  it("exports version 2 JSON preserving existing schema shape and UUIDs", () => {
+  it("exports version 3 JSON preserving existing schema shape, UUIDs, exam, and labelTargets", () => {
     const payload = core.buildBackupPayload({
       goalMinutes: 75,
       labels: ["Coding", "Study"],
       sessions: [
         { date: "2026-12-20", label: "Coding", durationSeconds: 1800, createdAt: 1700000000000 },
       ],
+      exam: { name: "Finals", date: "2027-01-15" },
+      labelTargets: { Coding: 300, Study: 180 },
       exportedAt: "2026-12-20T14:00:00.000Z",
     });
 
@@ -333,11 +339,15 @@ describe("Backup export, validation, migration & duplicate-free import", () => {
       "goalMinutes",
       "labels",
       "sessions",
+      "exam",
+      "labelTargets",
     ]);
-    expect(payload.version).toBe(2);
+    expect(payload.version).toBe(3);
     expect(payload.exportedAt).toBe("2026-12-20T14:00:00.000Z");
     expect(payload.goalMinutes).toBe(75);
     expect(payload.labels).toEqual(["Coding", "Study"]);
+    expect(payload.exam).toEqual({ name: "Finals", date: "2027-01-15" });
+    expect(payload.labelTargets).toEqual({ Coding: 300, Study: 180 });
     expect(payload.sessions[0].id).toMatch(UUID_V4_PATTERN);
     expect(payload.sessions[0].mode).toBeNull();
     expect(payload.sessions[0].note).toBe("");
@@ -465,5 +475,216 @@ describe("Backup export, validation, migration & duplicate-free import", () => {
     expect(merged.sessions).toHaveLength(2);
     expect(merged.sessions[1].mode).toBe("practice");
     expect(merged.sessions[1].note).toBe("drills");
+  });
+});
+
+describe("Phase 2: Exam countdown, weekly subject targets, and session modes", () => {
+  it("calculates exam countdown accurately across future, today, past, and invalid states", () => {
+    const refLocal = new Date(2026, 11, 20, 23, 30, 0, 0);
+
+    const future = core.getExamCountdown({ name: "UPSC Prelims", date: "2026-12-25" }, refLocal);
+    expect(future).toEqual({
+      name: "UPSC Prelims",
+      date: "2026-12-25",
+      daysRemaining: 5,
+      status: "upcoming",
+      text: "UPSC Prelims · 5d",
+    });
+
+    const today = core.getExamCountdown({ name: "Mock Test", date: "2026-12-20" }, refLocal);
+    expect(today.status).toBe("today");
+    expect(today.daysRemaining).toBe(0);
+    expect(today.text).toBe("Mock Test · Today");
+
+    const passed = core.getExamCountdown({ name: "Midterm", date: "2026-12-18" }, refLocal);
+    expect(passed.status).toBe("passed");
+    expect(passed.daysRemaining).toBe(-2);
+    expect(passed.text).toBe("Midterm · Passed");
+
+    expect(core.getExamCountdown(null, refLocal)).toBeNull();
+    expect(core.getExamCountdown({ name: "   ", date: "2026-12-25" }, refLocal)).toBeNull();
+    expect(core.getExamCountdown({ name: "Exam", date: "2026-02-30" }, refLocal)).toBeNull();
+  });
+
+  it("parses/formats weekly target hours and keeps labelTargets synced on delete/rename", () => {
+    expect(core.parseTargetHoursToMinutes("")).toEqual({ valid: true, minutes: null });
+    expect(core.parseTargetHoursToMinutes("1.5")).toEqual({ valid: true, minutes: 90 });
+    expect(core.parseTargetHoursToMinutes("4")).toEqual({ valid: true, minutes: 240 });
+    expect(core.parseTargetHoursToMinutes("0").valid).toBe(false);
+    expect(core.parseTargetHoursToMinutes("-2").valid).toBe(false);
+    expect(core.parseTargetHoursToMinutes("abc").valid).toBe(false);
+
+    expect(core.formatTargetHours(90)).toBe("1.5");
+    expect(core.formatTargetHours(240)).toBe("4");
+
+    const targets = { Polity: 300, Economy: 180 };
+    expect(core.syncLabelTargetsOnDelete(targets, "Polity")).toEqual({ Economy: 180 });
+    expect(core.syncLabelTargetsOnRename(targets, "Polity", "Constitution")).toEqual({
+      Constitution: 300,
+      Economy: 180,
+    });
+  });
+
+  it("builds 7-day subject breakdown with 0m targeted subjects first and sorted by completion %", () => {
+    const windowDates = [
+      "2026-12-14",
+      "2026-12-15",
+      "2026-12-16",
+      "2026-12-17",
+      "2026-12-18",
+      "2026-12-19",
+      "2026-12-20",
+    ];
+    const labels = ["Polity", "Economy", "History", "Essay", "Art"];
+    const labelTargets = {
+      Polity: 120, // 2h target -> 1h logged (50%)
+      Economy: 120, // 2h target -> 0m logged (0%) -> should appear FIRST
+      History: 60, // 1h target -> 2h logged (200%, capped 100%)
+    };
+    const sessions = [
+      // Outside 7-day window (ignored)
+      { id: "old", date: "2026-12-10", label: "Economy", durationSeconds: 7200, createdAt: 1 },
+      { id: "s1", date: "2026-12-18", label: "Polity", durationSeconds: 3600, createdAt: 2 },
+      { id: "s2", date: "2026-12-19", label: "History", durationSeconds: 7200, createdAt: 3 },
+      { id: "s3", date: "2026-12-20", label: "Essay", durationSeconds: 1800, createdAt: 4 },
+      { id: "s4", date: "2026-12-20", label: "Art", durationSeconds: 3000, createdAt: 5 },
+    ];
+
+    const breakdown = core.calculateSubjectBreakdown(sessions, labels, labelTargets, windowDates);
+    expect(breakdown.map((r) => r.label)).toEqual([
+      "Economy", // targeted, 0%
+      "Polity", // targeted, 50%
+      "History", // targeted, 200%
+      "Art", // untargeted, 50m
+      "Essay", // untargeted, 30m
+    ]);
+    expect(breakdown[0].loggedSeconds).toBe(0);
+    expect(breakdown[0].progressPercent).toBe(0);
+    expect(breakdown[1].progressPercent).toBe(50);
+    expect(breakdown[2].progressPercent).toBe(100);
+    expect(breakdown[2].isComplete).toBe(true);
+    expect(breakdown[3].hasTarget).toBe(false);
+  });
+
+  it("persists session mode through start/pause/resume/finish and IndexedDB", async () => {
+    const startMs = new Date(2026, 11, 20, 9, 0, 0, 0).getTime();
+    const running = core.createRunningSession("Polity", startMs, "revise");
+    expect(running.mode).toBe("revise");
+
+    const paused = core.pauseRunningSession(running, startMs + 30_000);
+    expect(paused.mode).toBe("revise");
+
+    const resumed = core.resumePausedSession(paused, startMs + 40_000);
+    expect(resumed.mode).toBe("revise");
+
+    const outcome = core.computeFinishOutcome(resumed, startMs + 60_000);
+    expect(outcome.shouldSave).toBe(true);
+    expect(outcome.savedSession.mode).toBe("revise");
+    expect(outcome.previousActiveSession.mode).toBe("revise");
+
+    const idb = new IDBFactory();
+    const ls = createMemoryLocalStorage();
+    const client = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    await client.init();
+    await client.saveLabels(["Coding", "Polity"]);
+    await client.saveSetting("exam", { name: "Final Exam", date: "2027-02-01" });
+    await client.saveSetting("labelTargets", { Polity: 240 });
+    await client.saveActiveSession(paused);
+    await client.putSession(outcome.savedSession);
+    client.close();
+
+    const client2 = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    const loaded = await client2.init();
+    expect(loaded.data.exam).toEqual({ name: "Final Exam", date: "2027-02-01" });
+    expect(loaded.data.labelTargets).toEqual({ Polity: 240 });
+    expect(loaded.data.activeSession.mode).toBe("revise");
+    expect(loaded.data.sessions[0].mode).toBe("revise");
+    client2.close();
+  });
+
+  it("computes 7-day mode split percentages summing to 100 and returns null when empty", () => {
+    const windowDates = ["2026-12-19", "2026-12-20"];
+    expect(core.calculateModeSplit([], windowDates)).toBeNull();
+    expect(
+      core.calculateModeSplit(
+        [{ id: "1", date: "2026-12-20", label: "A", durationSeconds: 600, createdAt: 1, mode: null }],
+        windowDates
+      )
+    ).toBeNull();
+
+    const sessions = [
+      { id: "1", date: "2026-12-20", label: "A", durationSeconds: 100, createdAt: 1, mode: "learn" },
+      { id: "2", date: "2026-12-20", label: "A", durationSeconds: 100, createdAt: 2, mode: "revise" },
+      { id: "3", date: "2026-12-19", label: "A", durationSeconds: 100, createdAt: 3, mode: "practice" },
+      // Ignored: outside window
+      { id: "4", date: "2026-12-01", label: "A", durationSeconds: 9999, createdAt: 4, mode: "learn" },
+      // Ignored: mode is null
+      { id: "5", date: "2026-12-20", label: "A", durationSeconds: 500, createdAt: 5, mode: null },
+    ];
+    const split = core.calculateModeSplit(sessions, windowDates);
+    expect(split).not.toBeNull();
+    expect(split.totalSeconds).toBe(300);
+    const totalPct = split.entries.reduce((sum, e) => sum + e.percent, 0);
+    expect(totalPct).toBe(100);
+    expect(split.entries.map((e) => e.mode)).toEqual(["learn", "revise", "practice"]);
+  });
+
+  it("round-trips exam, labelTargets, and mode in backups and preserves them when importing legacy backups", () => {
+    const exported = core.buildBackupPayload({
+      goalMinutes: 120,
+      labels: ["Polity", "Economy"],
+      sessions: [
+        {
+          id: "m1",
+          date: "2026-12-20",
+          label: "Polity",
+          durationSeconds: 1800,
+          createdAt: 1700000000000,
+          mode: "learn",
+          note: "",
+        },
+      ],
+      exam: { name: "Bar Exam", date: "2027-03-10" },
+      labelTargets: { Polity: 300, Economy: 180 },
+      exportedAt: "2026-12-20T15:00:00.000Z",
+    });
+
+    const v3Validation = core.validateAndMigrateBackup(exported);
+    expect(v3Validation.valid).toBe(true);
+    expect(v3Validation.hasExam).toBe(true);
+    expect(v3Validation.hasLabelTargets).toBe(true);
+    const importedV3 = core.mergeImportedBackup(
+      { labels: [], goalMinutes: 60, sessions: [], exam: null, labelTargets: {} },
+      v3Validation
+    );
+    expect(importedV3.exam).toEqual({ name: "Bar Exam", date: "2027-03-10" });
+    expect(importedV3.labelTargets).toEqual({ Polity: 300, Economy: 180 });
+    expect(importedV3.sessions[0].mode).toBe("learn");
+
+    // Importing an old backup without exam, labelTargets, mode, or session id must preserve existing exam/targets.
+    const legacyBackup = {
+      goalMinutes: 90,
+      labels: ["Polity", "History"],
+      sessions: [
+        { date: "2026-12-19", label: "History", durationSeconds: 900, createdAt: 1700000100000 },
+      ],
+    };
+    const legacyValidation = core.validateAndMigrateBackup(legacyBackup);
+    expect(legacyValidation.valid).toBe(true);
+    expect(legacyValidation.hasExam).toBe(false);
+    expect(legacyValidation.hasLabelTargets).toBe(false);
+    const afterLegacy = core.mergeImportedBackup(importedV3, legacyValidation);
+    expect(afterLegacy.exam).toEqual({ name: "Bar Exam", date: "2027-03-10" });
+    expect(afterLegacy.labelTargets).toEqual({ Polity: 300, Economy: 180 });
+    expect(afterLegacy.sessions).toHaveLength(2);
+
+    // Re-import legacy backup -> 0 duplicates
+    const afterLegacyAgain = core.mergeImportedBackup(
+      afterLegacy,
+      core.validateAndMigrateBackup(legacyBackup)
+    );
+    expect(afterLegacyAgain.addedCount).toBe(0);
+    expect(afterLegacyAgain.skippedDuplicateCount).toBe(1);
+    expect(afterLegacyAgain.sessions).toHaveLength(2);
   });
 });
