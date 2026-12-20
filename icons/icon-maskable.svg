@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" fill="#0B0B0C"/>
+  <!-- Maskable safe zone: keep mark comfortably inside central 64% -->
+  <circle
+    cx="256"
+    cy="256"
+    r="128"
+    fill="none"
+    stroke="#26262A"
+    stroke-width="30"
+  />
+  <circle
+    cx="256"
+    cy="256"
+    r="128"
+    fill="none"
+    stroke="#F26B3A"
+    stroke-width="30"
+    stroke-linecap="round"
+    stroke-dasharray="579 805"
+    transform="rotate(-90 256 256)"
+  />
+  <circle cx="256" cy="256" r="15" fill="#EDEDEA"/>
+</svg>

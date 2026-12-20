@@ -2,183 +2,522 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Daily Focus Tracker</title>
+  <meta name="description" content="Calm, minimal timer and log for daily focus sessions.">
+
+  <!-- PWA & Mobile App Meta -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#0B0B0C" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#F6F4EF" media="(prefers-color-scheme: light)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Focus">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+
+  <!-- Preload self-hosted variable fonts so the app renders offline with no fallback flash -->
+  <link rel="preload" href="fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/geist-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+
+  <!-- Apply saved theme override before CSS paints to avoid theme flash -->
+  <script>
+    (function () {
+      try {
+        var saved = window.localStorage.getItem("dft_theme");
+        if (saved === "light" || saved === "dark") {
+          document.documentElement.setAttribute("data-theme", saved);
+        }
+      } catch (e) {
+        // Ignore storage errors; CSS prefers-color-scheme still applies.
+      }
+    })();
+  </script>
+
   <link rel="stylesheet" href="style.css">
-  <!-- defer ensures the HTML finishes parsing before app.js looks for elements -->
   <script src="app.js" defer></script>
 </head>
-<body>
-  <div class="page-wrapper">
-    <header class="app-header">
-      <h1 class="app-title">Daily Focus Tracker</h1>
-      <p class="app-subtitle">Time your focus sessions simply and reliably.</p>
-    </header>
+<body data-view="focus">
+  <div class="app-shell">
+    <!-- Desktop Left Sidebar (240px, >= 1024px) -->
+    <aside class="sidebar" aria-label="Primary navigation">
+      <div class="sidebar-brand">
+        <svg class="brand-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-opacity="0.22" stroke-width="2"></circle>
+          <circle
+            cx="12"
+            cy="12"
+            r="8.5"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-dasharray="38 54"
+            transform="rotate(-90 12 12)"
+          ></circle>
+        </svg>
+        <span class="brand-name">Focus</span>
+      </div>
 
-    <main class="main-content">
-      <p id="storage-warning" class="storage-warning" role="alert" hidden></p>
+      <nav class="sidebar-nav" aria-label="Views">
+        <button type="button" class="nav-item is-active" data-nav="focus" aria-current="page">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"></circle>
+            <polyline points="12 7 12 12 15.5 14"></polyline>
+          </svg>
+          <span>Focus</span>
+        </button>
+        <button type="button" class="nav-item" data-nav="insights">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="6" y1="20" x2="6" y2="14"></line>
+            <line x1="12" y1="20" x2="12" y2="8"></line>
+            <line x1="18" y1="20" x2="18" y2="4"></line>
+          </svg>
+          <span>Insights</span>
+        </button>
+        <button type="button" class="nav-item" data-nav="settings">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="4" y1="6" x2="20" y2="6"></line>
+            <circle cx="9" cy="6" r="2"></circle>
+            <line x1="4" y1="12" x2="20" y2="12"></line>
+            <circle cx="15" cy="12" r="2"></circle>
+            <line x1="4" y1="18" x2="20" y2="18"></line>
+            <circle cx="11" cy="18" r="2"></circle>
+          </svg>
+          <span>Settings</span>
+        </button>
+      </nav>
 
-      <section class="card timer-card" aria-labelledby="timer-heading">
-        <div class="card-header">
-          <h2 id="timer-heading" class="card-title">Focus Timer</h2>
-          <span id="timer-status" class="status-badge status-idle">Ready</span>
+      <div class="sidebar-footer">
+        <div class="sidebar-streak">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3c.5 4 4 5.5 4 10a4 4 0 1 1-8 0c0-2.5 1.5-4.5 2.5-6.5.5 1.5 1.5 2 1.5 2s1-2 0-5.5z"></path>
+          </svg>
+          <span id="sidebar-streak-text" class="tabular-nums">0 day streak</span>
         </div>
 
-        <div class="label-section">
-          <div class="field-group">
-            <label for="label-select" class="field-label">Session Label</label>
-            <select id="label-select" class="select-input">
-              <!-- Options are populated by app.js from localStorage -->
-            </select>
+        <div class="shortcut-legend" aria-hidden="true">
+          <div class="shortcut-row">
+            <kbd>Space</kbd>
+            <span>Start / Pause</span>
+          </div>
+          <div class="shortcut-row">
+            <kbd>Esc</kbd>
+            <span>Stop</span>
+          </div>
+          <div class="shortcut-row">
+            <kbd>L</kbd>
+            <span>Labels</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="main-area">
+      <p id="storage-warning" class="storage-warning" role="alert" hidden></p>
+
+      <!-- ================================================================
+           VIEW: FOCUS
+           ================================================================ -->
+      <section id="view-focus" class="view view-focus" aria-label="Focus timer">
+        <div class="focus-stage">
+          <!-- Horizontally scrollable label chips -->
+          <div class="label-strip-wrapper">
+            <div
+              id="label-chips"
+              class="label-chips"
+              role="radiogroup"
+              aria-label="Session label"
+            >
+              <!-- Populated by app.js -->
+            </div>
+            <button
+              type="button"
+              id="open-add-label-button"
+              class="chip chip-add"
+              aria-label="Add custom label"
+              aria-expanded="false"
+              aria-controls="inline-add-label-form"
+            >
+              <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+            </button>
           </div>
 
-          <form id="add-label-form" class="add-label-form" novalidate>
-            <label for="new-label-input" class="visually-hidden">New custom label</label>
+          <form id="inline-add-label-form" class="inline-add-label" hidden novalidate>
+            <label for="inline-label-input" class="visually-hidden">New label name</label>
             <input
               type="text"
-              id="new-label-input"
+              id="inline-label-input"
               class="text-input"
-              placeholder="Add custom label..."
+              placeholder="New label"
               maxlength="40"
               autocomplete="off"
             >
-            <button type="submit" id="add-label-button" class="btn btn-secondary">
-              Add Label
+            <button type="submit" class="btn btn-secondary btn-compact">Add</button>
+            <button type="button" id="cancel-add-label-button" class="btn btn-ghost btn-compact" aria-label="Cancel adding label">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
             </button>
           </form>
+          <p id="inline-label-feedback" class="feedback-line" aria-live="polite"></p>
 
-          <p id="label-feedback" class="feedback-message" aria-live="polite"></p>
-        </div>
-
-        <div class="timer-display-wrapper">
-          <p id="timer-display" class="timer-display" aria-live="off" aria-label="Elapsed time">
-            00:00:00
-          </p>
-          <p id="active-label-hint" class="active-label-hint">
-            Select a label and press Start when you are ready.
-          </p>
-        </div>
-
-        <div class="timer-controls" role="group" aria-label="Timer controls">
-          <button type="button" id="start-button" class="btn btn-primary">Start</button>
-          <button type="button" id="pause-button" class="btn btn-warning" disabled>Pause</button>
-          <button type="button" id="resume-button" class="btn btn-primary" disabled>Resume</button>
-          <button type="button" id="stop-button" class="btn btn-danger" disabled>Stop</button>
-        </div>
-
-        <p id="timer-feedback" class="feedback-message timer-feedback" aria-live="polite"></p>
-      </section>
-
-      <section class="card goal-card" aria-labelledby="goal-heading">
-        <div class="card-header">
-          <h2 id="goal-heading" class="card-title">Daily Goal &amp; Streak</h2>
-          <span id="streak-display" class="streak-badge">Streak: 0 days</span>
-        </div>
-
-        <form id="goal-form" class="goal-form" novalidate>
-          <label for="goal-input" class="field-label">Daily goal (minutes)</label>
-          <div class="goal-input-row">
-            <input
-              type="number"
-              id="goal-input"
-              class="text-input"
-              min="1"
-              step="1"
-              inputmode="numeric"
-              placeholder="60"
+          <!-- Hero Circular Progress Ring -->
+          <div id="timer-ring-shell" class="timer-ring-shell" data-state="idle">
+            <svg
+              class="timer-ring-svg"
+              viewBox="0 0 320 320"
+              aria-hidden="true"
             >
-            <button type="submit" id="save-goal-button" class="btn btn-secondary">
-              Save Goal
+              <circle
+                class="ring-track"
+                cx="160"
+                cy="160"
+                r="146"
+                fill="none"
+                stroke-width="6"
+              ></circle>
+              <circle
+                id="timer-ring-progress"
+                class="ring-progress"
+                cx="160"
+                cy="160"
+                r="146"
+                fill="none"
+                stroke-width="6"
+                stroke-linecap="round"
+                transform="rotate(-90 160 160)"
+              ></circle>
+            </svg>
+
+            <div class="timer-ring-center">
+              <span id="timer-status" class="timer-state-label" aria-live="polite">Ready</span>
+              <p id="timer-display" class="timer-display tabular-nums" aria-live="off" aria-label="Elapsed time">
+                00:00
+              </p>
+              <span id="timer-ring-meta" class="timer-ring-meta tabular-nums">0 / 60 min</span>
+            </div>
+          </div>
+
+          <!-- Primary Action + Quiet Stop -->
+          <div class="timer-actions" role="group" aria-label="Timer controls">
+            <button type="button" id="primary-timer-button" class="btn btn-primary btn-timer-primary">
+              Start
+            </button>
+            <button type="button" id="stop-timer-button" class="btn btn-quiet btn-timer-stop" disabled>
+              Stop
             </button>
           </div>
-        </form>
 
-        <p id="goal-feedback" class="feedback-message" aria-live="polite"></p>
+          <p id="timer-feedback" class="feedback-line timer-feedback" aria-live="polite"></p>
 
-        <div class="progress-section">
-          <div class="progress-header">
-            <span class="progress-label">Today's progress</span>
-            <span id="goal-progress-text" class="progress-text">0 / 60 min (0%)</span>
+          <!-- One-line summary below controls -->
+          <p id="focus-status-summary" class="focus-status-summary tabular-nums">
+            0m today · 0 day streak
+          </p>
+
+          <p class="desktop-hint" aria-hidden="true">
+            <kbd>Space</kbd> <span id="hint-space-action">to start</span> · <kbd>Esc</kbd> to stop · <kbd>L</kbd> for label
+          </p>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           VIEW: INSIGHTS
+           ================================================================ -->
+      <section id="view-insights" class="view view-insights" aria-labelledby="insights-heading" hidden>
+        <div class="view-inner view-inner-wide">
+          <header class="view-header">
+            <h1 id="insights-heading" class="view-title">Insights</h1>
+            <span id="insights-streak" class="header-meta tabular-nums">0 day streak</span>
+          </header>
+
+          <!-- Summary metrics row -->
+          <div class="stats-row" aria-label="7-day summary">
+            <div class="stat-cell">
+              <span class="stat-label">7-day total</span>
+              <span id="stat-week-total" class="stat-value tabular-nums">0m</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-label">Daily average</span>
+              <span id="stat-week-average" class="stat-value tabular-nums">0m</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-label">Best day</span>
+              <span id="stat-week-best" class="stat-value tabular-nums">—</span>
+            </div>
           </div>
-          <div
-            id="goal-progress-bar"
-            class="progress-track"
-            role="progressbar"
-            aria-label="Daily goal progress"
-            aria-valuemin="0"
-            aria-valuemax="100"
-            aria-valuenow="0"
-          >
-            <div id="goal-progress-fill" class="progress-fill"></div>
+
+          <!-- 7-Day Plain SVG Bar Chart -->
+          <section class="panel chart-panel" aria-labelledby="chart-heading">
+            <div class="panel-header">
+              <h2 id="chart-heading" class="panel-title">Last 7 days</h2>
+              <span id="chart-goal-note" class="panel-meta tabular-nums">Goal 60m</span>
+            </div>
+            <div id="weekly-chart-container" class="weekly-chart-container">
+              <!-- Plain SVG bar chart built safely in app.js -->
+            </div>
+            <p id="weekly-empty-note" class="empty-inline" hidden>
+              No sessions yet. Pick a label and begin.
+            </p>
+          </section>
+
+          <!-- Today's Sessions (Insights tab on mobile, also shown here on desktop) -->
+          <section class="panel sessions-panel" aria-labelledby="insights-today-heading">
+            <div class="panel-header">
+              <h2 id="insights-today-heading" class="panel-title">Today</h2>
+              <span id="insights-today-total" class="panel-meta tabular-nums">0m</span>
+            </div>
+            <p id="insights-today-empty" class="empty-state">
+              No sessions yet. Pick a label and begin.
+            </p>
+            <ul id="insights-sessions-list" class="session-list" aria-label="Today's completed sessions">
+              <!-- Populated by app.js -->
+            </ul>
+          </section>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           VIEW: SETTINGS
+           ================================================================ -->
+      <section id="view-settings" class="view view-settings" aria-labelledby="settings-heading" hidden>
+        <div class="view-inner view-inner-narrow">
+          <header class="view-header">
+            <h1 id="settings-heading" class="view-title">Settings</h1>
+          </header>
+
+          <!-- Preferences Group -->
+          <div class="settings-group">
+            <div class="setting-row setting-row-inline">
+              <div class="setting-copy">
+                <label for="goal-input" class="setting-label">Daily goal</label>
+                <span class="setting-description">Minutes per day</span>
+              </div>
+              <div class="stepper" role="group" aria-label="Daily goal in minutes">
+                <button type="button" id="goal-decrease" class="stepper-btn" aria-label="Decrease daily goal by 5 minutes">
+                  <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                  </svg>
+                </button>
+                <input
+                  type="number"
+                  id="goal-input"
+                  class="stepper-input tabular-nums"
+                  min="1"
+                  step="1"
+                  inputmode="numeric"
+                  aria-label="Daily goal minutes"
+                >
+                <button type="button" id="goal-increase" class="stepper-btn" aria-label="Increase daily goal by 5 minutes">
+                  <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="12" y1="5" x2="12" y2="19"></line>
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <p id="goal-feedback" class="feedback-line setting-feedback" aria-live="polite"></p>
+
+            <div class="setting-divider"></div>
+
+            <div class="setting-row">
+              <div class="setting-copy">
+                <span class="setting-label" id="theme-label">Appearance</span>
+                <span class="setting-description">Follows your device by default</span>
+              </div>
+              <div class="segmented" role="group" aria-labelledby="theme-label">
+                <button type="button" class="segmented-btn" data-theme-choice="system" aria-pressed="true">System</button>
+                <button type="button" class="segmented-btn" data-theme-choice="light" aria-pressed="false">Light</button>
+                <button type="button" class="segmented-btn" data-theme-choice="dark" aria-pressed="false">Dark</button>
+              </div>
+            </div>
           </div>
-          <p id="goal-status-note" class="goal-status-note" hidden></p>
+
+          <!-- Labels Group -->
+          <div class="settings-section-heading">Labels</div>
+          <div class="settings-group">
+            <ul id="settings-labels-list" class="manage-labels-list" aria-label="Manage labels">
+              <!-- Populated by app.js -->
+            </ul>
+            <form id="settings-add-label-form" class="settings-add-label" novalidate>
+              <label for="settings-label-input" class="visually-hidden">Add label</label>
+              <input
+                type="text"
+                id="settings-label-input"
+                class="text-input"
+                placeholder="Add a label"
+                maxlength="40"
+                autocomplete="off"
+              >
+              <button type="submit" class="btn btn-secondary btn-compact">Add</button>
+            </form>
+            <p id="settings-label-feedback" class="feedback-line setting-feedback" aria-live="polite"></p>
+          </div>
+
+          <!-- Install App Row (shown only when available or on iOS Safari) -->
+          <div id="install-section" class="settings-group install-group" hidden>
+            <div class="setting-row" id="install-prompt-row" hidden>
+              <div class="setting-copy">
+                <span class="setting-label">Install app</span>
+                <span class="setting-description">Add Focus to your home screen for offline use</span>
+              </div>
+              <div class="install-actions">
+                <button type="button" id="install-app-button" class="btn btn-secondary btn-compact">Install</button>
+                <button type="button" id="dismiss-install-button" class="icon-btn" aria-label="Dismiss install prompt">
+                  <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div class="setting-row" id="ios-install-hint" hidden>
+              <div class="setting-copy">
+                <span class="setting-label">Install on iPhone or iPad</span>
+                <span class="setting-description">Tap Share, then Add to Home Screen</span>
+              </div>
+              <button type="button" id="dismiss-ios-hint-button" class="icon-btn" aria-label="Dismiss install hint">
+                <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="18" y1="6" x2="6" y2="18"></line>
+                  <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Quiet Backup Row at the bottom -->
+          <div class="settings-section-heading">Backup</div>
+          <div class="settings-group backup-group">
+            <div class="setting-row backup-row">
+              <div class="setting-copy">
+                <span class="setting-label">Local data</span>
+                <span class="setting-description">Export or restore a JSON backup</span>
+              </div>
+              <div class="backup-actions">
+                <button type="button" id="export-button" class="btn btn-quiet btn-compact">
+                  <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="7 10 12 15 17 10"></polyline>
+                    <line x1="12" y1="15" x2="12" y2="3"></line>
+                  </svg>
+                  <span>Export JSON</span>
+                </button>
+                <button type="button" id="import-button" class="btn btn-quiet btn-compact">
+                  <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="17 8 12 3 7 8"></polyline>
+                    <line x1="12" y1="3" x2="12" y2="15"></line>
+                  </svg>
+                  <span>Import JSON</span>
+                </button>
+                <input
+                  type="file"
+                  id="import-file-input"
+                  class="visually-hidden"
+                  accept=".json,application/json"
+                  tabindex="-1"
+                  aria-label="Choose a JSON backup file to import"
+                >
+              </div>
+            </div>
+            <p id="backup-feedback" class="feedback-line setting-feedback" aria-live="polite"></p>
+          </div>
         </div>
       </section>
+    </div>
 
-      <section class="card today-card" aria-labelledby="today-heading">
-        <div class="card-header">
-          <h2 id="today-heading" class="card-title">Today</h2>
-          <span id="today-date" class="today-date"></span>
+    <!-- Desktop Right Today Panel (320px, >= 1024px, Focus view only) -->
+    <aside id="right-panel" class="right-panel" aria-labelledby="panel-today-heading">
+      <div class="right-panel-header">
+        <div>
+          <h2 id="panel-today-heading" class="right-panel-title">Today</h2>
+          <p id="panel-today-date" class="right-panel-date"></p>
         </div>
+        <span id="panel-today-total" class="right-panel-total tabular-nums">0m</span>
+      </div>
 
-        <div class="today-summary">
-          <span class="today-total-label">Total focus time</span>
-          <p id="today-total" class="today-total">00:00:00</p>
+      <div class="panel-progress">
+        <div class="panel-progress-meta">
+          <span>Daily goal</span>
+          <span id="panel-goal-text" class="tabular-nums">0 / 60 min</span>
         </div>
-
-        <p id="today-empty" class="empty-state">
-          No sessions logged today yet. Start the timer to log your first one.
-        </p>
-
-        <ul id="today-sessions-list" class="sessions-list" aria-label="Today's completed sessions">
-          <!-- Session items are populated safely by app.js -->
-        </ul>
-      </section>
-
-      <section class="card weekly-card" aria-labelledby="weekly-heading">
-        <div class="card-header">
-          <h2 id="weekly-heading" class="card-title">Last 7 Days</h2>
-          <span id="weekly-total" class="weekly-total">0m total</span>
+        <div
+          id="panel-goal-bar"
+          class="progress-track"
+          role="progressbar"
+          aria-label="Daily goal progress"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="0"
+        >
+          <div id="panel-goal-fill" class="progress-fill"></div>
         </div>
+      </div>
 
-        <div id="weekly-chart" class="weekly-chart" role="img" aria-label="Bar chart of focus time over the last 7 days">
-          <!-- 7 day columns are populated safely by app.js -->
-        </div>
+      <div class="right-panel-divider"></div>
 
-        <p id="weekly-empty-note" class="chart-empty-note" hidden>
-          Complete a session to see your 7-day trend.
-        </p>
-      </section>
+      <p id="panel-today-empty" class="empty-state">
+        No sessions yet. Pick a label and begin.
+      </p>
+      <ul id="panel-sessions-list" class="session-list" aria-label="Today's sessions">
+        <!-- Populated by app.js -->
+      </ul>
+    </aside>
+  </div>
 
-      <section class="card backup-card" aria-labelledby="backup-heading">
-        <div class="card-header">
-          <h2 id="backup-heading" class="card-title">Backup &amp; Data</h2>
-        </div>
+  <!-- Mobile Bottom Tab Bar (< 1024px) -->
+  <nav class="tab-bar" aria-label="Navigation">
+    <button type="button" class="tab-item is-active" data-nav="focus" aria-current="page">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9"></circle>
+        <polyline points="12 7 12 12 15.5 14"></polyline>
+      </svg>
+      <span>Focus</span>
+    </button>
+    <button type="button" class="tab-item" data-nav="insights">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="6" y1="20" x2="6" y2="14"></line>
+        <line x1="12" y1="20" x2="12" y2="8"></line>
+        <line x1="18" y1="20" x2="18" y2="4"></line>
+      </svg>
+      <span>Insights</span>
+    </button>
+    <button type="button" class="tab-item" data-nav="settings">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="4" y1="6" x2="20" y2="6"></line>
+        <circle cx="9" cy="6" r="2"></circle>
+        <line x1="4" y1="12" x2="20" y2="12"></line>
+        <circle cx="15" cy="12" r="2"></circle>
+        <line x1="4" y1="18" x2="20" y2="18"></line>
+        <circle cx="11" cy="18" r="2"></circle>
+      </svg>
+      <span>Settings</span>
+    </button>
+  </nav>
 
-        <p class="backup-description">
-          Export a JSON backup of your labels, daily goal, and sessions, or restore from a saved backup file.
-        </p>
-
-        <div class="backup-actions">
-          <button type="button" id="export-button" class="btn btn-secondary">
-            Export JSON
-          </button>
-          <button type="button" id="import-button" class="btn btn-secondary">
-            Import JSON
-          </button>
-          <input
-            type="file"
-            id="import-file-input"
-            class="visually-hidden"
-            accept=".json,application/json"
-            tabindex="-1"
-            aria-label="Choose a JSON backup file to import"
-          >
-        </div>
-
-        <p id="backup-feedback" class="feedback-message backup-feedback" aria-live="polite"></p>
-      </section>
-    </main>
+  <!-- In-app confirmation dialog (never window.confirm) -->
+  <div id="confirm-backdrop" class="dialog-backdrop" hidden>
+    <div
+      id="confirm-dialog"
+      class="dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="confirm-title"
+      aria-describedby="confirm-message"
+    >
+      <h2 id="confirm-title" class="dialog-title">Confirm</h2>
+      <p id="confirm-message" class="dialog-message"></p>
+      <div class="dialog-actions">
+        <button type="button" id="confirm-cancel-button" class="btn btn-quiet">Cancel</button>
+        <button type="button" id="confirm-ok-button" class="btn btn-primary">Confirm</button>
+      </div>
+    </div>
   </div>
 </body>
 </html>
