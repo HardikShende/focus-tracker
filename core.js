@@ -40,7 +40,84 @@
     revise: "Revise",
     practice: "Practice",
   };
+  const VALID_TIMER_MODES = ["stopwatch", "countdown"];
+  const COUNTDOWN_PRESETS_MINUTES = [25, 50, 90, 180];
+  const DEFAULT_COUNTDOWN_MINUTES = 50;
+  const HEATMAP_WEEKS = 20;
   const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+  const EXAM_PRESETS = [
+    {
+      id: "upsc",
+      shortName: "UPSC",
+      name: "UPSC Prelims",
+      goalMinutes: 480,
+      daysAhead: 142,
+      subjects: ["Polity", "Economy", "History", "Geography", "Current Affairs", "CSAT"],
+      labelTargets: {
+        Polity: 600,
+        Economy: 480,
+        History: 480,
+        Geography: 360,
+        "Current Affairs": 420,
+        CSAT: 300,
+      },
+    },
+    {
+      id: "jee",
+      shortName: "JEE",
+      name: "JEE Advanced",
+      goalMinutes: 420,
+      daysAhead: 120,
+      subjects: ["Physics", "Chemistry", "Mathematics"],
+      labelTargets: {
+        Physics: 840,
+        Chemistry: 720,
+        Mathematics: 840,
+      },
+    },
+    {
+      id: "neet",
+      shortName: "NEET",
+      name: "NEET UG",
+      goalMinutes: 420,
+      daysAhead: 135,
+      subjects: ["Biology", "Physics", "Chemistry"],
+      labelTargets: {
+        Biology: 1080,
+        Physics: 600,
+        Chemistry: 600,
+      },
+    },
+    {
+      id: "cat",
+      shortName: "CAT",
+      name: "CAT",
+      goalMinutes: 240,
+      daysAhead: 180,
+      subjects: ["VARC", "DILR", "Quant"],
+      labelTargets: {
+        VARC: 480,
+        DILR: 480,
+        Quant: 600,
+      },
+    },
+    {
+      id: "usmle",
+      shortName: "USMLE",
+      name: "USMLE Step 1",
+      goalMinutes: 480,
+      daysAhead: 150,
+      subjects: ["Pathology", "Pharmacology", "Physiology", "Microbiology", "Biochemistry"],
+      labelTargets: {
+        Pathology: 720,
+        Pharmacology: 540,
+        Physiology: 480,
+        Microbiology: 420,
+        Biochemistry: 360,
+      },
+    },
+  ];
 
   // ========================================================================
   // 2. Date & UUID Helpers
@@ -173,6 +250,123 @@
       return rawNote;
     }
     return "";
+  }
+
+  function normalizeTimerMode(rawTimerMode) {
+    if (typeof rawTimerMode === "string") {
+      const trimmed = rawTimerMode.trim().toLowerCase();
+      if (VALID_TIMER_MODES.indexOf(trimmed) !== -1) {
+        return trimmed;
+      }
+    }
+    return "stopwatch";
+  }
+
+  function normalizeCountdownMinutes(rawMinutes) {
+    if (
+      typeof rawMinutes === "number" &&
+      Number.isInteger(rawMinutes) &&
+      rawMinutes >= 1 &&
+      rawMinutes <= 720
+    ) {
+      return rawMinutes;
+    }
+    return DEFAULT_COUNTDOWN_MINUTES;
+  }
+
+  function minutesToHoursMinutes(totalMinutes) {
+    const safe = Math.max(0, Math.floor(Number(totalMinutes) || 0));
+    return {
+      hours: Math.floor(safe / 60),
+      minutes: safe % 60,
+    };
+  }
+
+  function hoursMinutesToMinutes(rawHours, rawMinutes) {
+    const hoursStr = String(rawHours === null || rawHours === undefined ? "" : rawHours).trim();
+    const minutesStr = String(rawMinutes === null || rawMinutes === undefined ? "" : rawMinutes).trim();
+    if (!/^\d+$/.test(hoursStr) || !/^\d+$/.test(minutesStr)) {
+      return { valid: false, error: "Enter valid hours (0–16) and minutes (0–59)." };
+    }
+    const hours = Number(hoursStr);
+    const minutes = Number(minutesStr);
+    if (!Number.isInteger(hours) || hours < 0 || hours > 16) {
+      return { valid: false, error: "Hours must be between 0 and 16." };
+    }
+    if (!Number.isInteger(minutes) || minutes < 0 || minutes > 59) {
+      return { valid: false, error: "Minutes must be between 0 and 59." };
+    }
+    const totalMinutes = hours * 60 + minutes;
+    if (totalMinutes < 1) {
+      return { valid: false, error: "Daily goal must be at least 1 minute." };
+    }
+    return { valid: true, totalMinutes: totalMinutes };
+  }
+
+  // Compact decimal-hour formatting (no trailing .0, no mixed "1h 50m of 10 hrs").
+  function fmtHourValue(totalSeconds) {
+    const safe = Math.max(0, Number(totalSeconds) || 0);
+    const rounded = Math.round((safe / 3600) * 10) / 10;
+    return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+  }
+
+  function fmtHours(totalSeconds) {
+    return fmtHourValue(totalSeconds) + "h";
+  }
+
+  function fmtRatio(loggedSeconds, targetSeconds) {
+    return fmtHourValue(loggedSeconds) + " / " + fmtHours(targetSeconds);
+  }
+
+  // Single-session duration: seconds under 1m, whole minutes under 60m, decimal hours at 60m+.
+  function fmtSessionDur(totalSeconds) {
+    const safe = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+    if (safe < 60) {
+      return safe + "s";
+    }
+    if (safe < 3600) {
+      return Math.floor(safe / 60) + "m";
+    }
+    return fmtHours(safe);
+  }
+
+  function formatClockDisplay(milliseconds) {
+    const totalSeconds = Math.max(0, Math.floor((Number(milliseconds) || 0) / 1000));
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+
+    if (hours > 0) {
+      return {
+        text: padTwoDigits(hours) + ":" + padTwoDigits(minutes) + ":" + padTwoDigits(seconds),
+        isLong: true,
+      };
+    }
+
+    return {
+      text: padTwoDigits(minutes) + ":" + padTwoDigits(seconds),
+      isLong: false,
+    };
+  }
+
+  function getPresetExamDate(daysAhead, referenceDate) {
+    const base = referenceDate ? new Date(referenceDate.getTime()) : new Date();
+    base.setHours(12, 0, 0, 0);
+    base.setDate(base.getDate() + (Number(daysAhead) || 120));
+    return getLocalDateString(base);
+  }
+
+  function formatCountdownPillText(countdown) {
+    if (!countdown) {
+      return "";
+    }
+    if (countdown.status === "upcoming") {
+      return countdown.name + " · " + countdown.daysRemaining + "d left";
+    }
+    if (countdown.status === "today") {
+      return countdown.name + " · Today";
+    }
+    return countdown.name + " · Done";
   }
 
   // Optional exam countdown: { name, date } where date is local YYYY-MM-DD.
@@ -355,13 +549,31 @@
       return null;
     }
 
-    return {
+    const normalized = {
       label: rawSession.label.trim(),
       status: rawSession.status,
       startedAt: rawSession.status === "running" ? rawSession.startedAt : null,
       elapsedBeforePauseMs: rawSession.elapsedBeforePauseMs,
       mode: normalizeSessionMode(rawSession.mode),
     };
+
+    // Preserve optional Study Block and note fields without altering legacy stopwatch shape.
+    if (
+      normalizeTimerMode(rawSession.timerMode) === "countdown" &&
+      typeof rawSession.targetDurationMs === "number" &&
+      Number.isFinite(rawSession.targetDurationMs) &&
+      rawSession.targetDurationMs > 0
+    ) {
+      normalized.timerMode = "countdown";
+      normalized.targetDurationMs = Math.round(rawSession.targetDurationMs);
+    }
+
+    const cleanNote = normalizeSessionNote(rawSession.note);
+    if (cleanNote.length > 0) {
+      normalized.note = cleanNote;
+    }
+
+    return normalized;
   }
 
   function normalizeLabels(rawLabels) {
@@ -666,15 +878,51 @@
     return session.elapsedBeforePauseMs;
   }
 
-  function createRunningSession(label, nowMs, mode) {
+  function createRunningSession(label, nowMs, mode, options) {
     const startTime = typeof nowMs === "number" ? nowMs : Date.now();
-    return {
+    const opts = options || {};
+    const session = {
       label: label,
       status: "running",
       startedAt: startTime,
       elapsedBeforePauseMs: 0,
       mode: normalizeSessionMode(mode),
     };
+
+    if (
+      normalizeTimerMode(opts.timerMode) === "countdown" &&
+      typeof opts.targetDurationMs === "number" &&
+      Number.isFinite(opts.targetDurationMs) &&
+      opts.targetDurationMs > 0
+    ) {
+      session.timerMode = "countdown";
+      session.targetDurationMs = Math.round(opts.targetDurationMs);
+    }
+
+    const note = normalizeSessionNote(opts.note);
+    if (note.length > 0) {
+      session.note = note;
+    }
+
+    return session;
+  }
+
+  function copyOptionalSessionFields(source, target) {
+    if (
+      source &&
+      normalizeTimerMode(source.timerMode) === "countdown" &&
+      typeof source.targetDurationMs === "number" &&
+      Number.isFinite(source.targetDurationMs) &&
+      source.targetDurationMs > 0
+    ) {
+      target.timerMode = "countdown";
+      target.targetDurationMs = Math.round(source.targetDurationMs);
+    }
+    const note = source ? normalizeSessionNote(source.note) : "";
+    if (note.length > 0) {
+      target.note = note;
+    }
+    return target;
   }
 
   function pauseRunningSession(session, nowMs) {
@@ -682,13 +930,13 @@
       return session;
     }
 
-    return {
+    return copyOptionalSessionFields(session, {
       label: session.label,
       status: "paused",
       startedAt: null,
       elapsedBeforePauseMs: getElapsedMilliseconds(session, nowMs),
       mode: normalizeSessionMode(session.mode),
-    };
+    });
   }
 
   function resumePausedSession(session, nowMs) {
@@ -697,13 +945,13 @@
     }
 
     const startTime = typeof nowMs === "number" ? nowMs : Date.now();
-    return {
+    return copyOptionalSessionFields(session, {
       label: session.label,
       status: "running",
       startedAt: startTime,
       elapsedBeforePauseMs: session.elapsedBeforePauseMs,
       mode: normalizeSessionMode(session.mode),
-    };
+    });
   }
 
   function computeFinishOutcome(activeSession, nowMs, options) {
@@ -713,15 +961,24 @@
 
     const opts = options || {};
     const referenceNow = typeof nowMs === "number" ? nowMs : Date.now();
-    const previousActiveSession = {
+    const previousActiveSession = copyOptionalSessionFields(activeSession, {
       label: activeSession.label,
       status: activeSession.status,
       startedAt: activeSession.startedAt,
       elapsedBeforePauseMs: activeSession.elapsedBeforePauseMs,
       mode: normalizeSessionMode(activeSession.mode),
-    };
+    });
 
-    const elapsedMs = getElapsedMilliseconds(previousActiveSession, referenceNow);
+    let elapsedMs = getElapsedMilliseconds(previousActiveSession, referenceNow);
+    // Cap completed countdown blocks to their chosen duration so waking from sleep never over-logs.
+    if (
+      previousActiveSession.timerMode === "countdown" &&
+      typeof previousActiveSession.targetDurationMs === "number" &&
+      previousActiveSession.targetDurationMs > 0
+    ) {
+      elapsedMs = Math.min(elapsedMs, previousActiveSession.targetDurationMs);
+    }
+
     const durationSeconds = Math.floor(elapsedMs / 1000);
 
     if (durationSeconds < MIN_SESSION_DURATION_SECONDS) {
@@ -733,6 +990,9 @@
       };
     }
 
+    const rawNote = opts.note !== undefined ? opts.note : previousActiveSession.note;
+    const cleanNote = normalizeSessionNote(rawNote).trim();
+
     const savedSession = {
       id: createUuid(opts.crypto),
       date: getLocalDateString(new Date(referenceNow)),
@@ -740,7 +1000,7 @@
       durationSeconds: durationSeconds,
       createdAt: referenceNow,
       mode: previousActiveSession.mode,
-      note: "",
+      note: cleanNote,
     };
 
     return {
@@ -748,6 +1008,73 @@
       durationSeconds: durationSeconds,
       savedSession: savedSession,
       previousActiveSession: previousActiveSession,
+    };
+  }
+
+  // Daily goal progress ring math: base fills 0..1 and stays 100% filled during overtime;
+  // overtime arc wraps on top smoothly in a darker shade with the traveling dot leading it.
+  function calculateDailyGoalRingProgress(todayLoggedMs, activeElapsedMs, dailyGoalMs) {
+    const safeLogged = Math.max(0, Number(todayLoggedMs) || 0);
+    const safeActive = Math.max(0, Number(activeElapsedMs) || 0);
+    const safeGoal = Math.max(1, Number(dailyGoalMs) || 1);
+    const totalMs = safeLogged + safeActive;
+    const rawRatio = totalMs / safeGoal;
+    const baseFraction = Math.min(1, rawRatio);
+    const isOvertime = rawRatio > 1;
+    const overtimeMs = isOvertime ? totalMs - safeGoal : 0;
+    const overtimeRawFraction = isOvertime ? rawRatio - 1 : 0;
+    let overtimeFraction = 0;
+
+    if (isOvertime) {
+      const mod = overtimeRawFraction % 1;
+      overtimeFraction = mod === 0 ? 1 : mod;
+    }
+
+    return {
+      totalMs: totalMs,
+      rawRatio: rawRatio,
+      baseFraction: baseFraction,
+      overtimeFraction: overtimeFraction,
+      overtimeMs: overtimeMs,
+      isOvertime: isOvertime,
+      dotFraction: isOvertime ? overtimeFraction : baseFraction,
+      percent: Math.round(rawRatio * 100),
+    };
+  }
+
+  // Study Block (countdown) elapsed, remaining, and completion math.
+  function getCountdownState(activeSession, nowMs, fallbackDurationMs) {
+    const fallbackMs = Math.max(0, Number(fallbackDurationMs) || DEFAULT_COUNTDOWN_MINUTES * 60 * 1000);
+    if (
+      !activeSession ||
+      normalizeTimerMode(activeSession.timerMode) !== "countdown" ||
+      typeof activeSession.targetDurationMs !== "number" ||
+      !Number.isFinite(activeSession.targetDurationMs) ||
+      activeSession.targetDurationMs <= 0
+    ) {
+      return {
+        targetMs: fallbackMs,
+        elapsedMs: 0,
+        rawElapsedMs: 0,
+        remainingMs: fallbackMs,
+        progressFraction: 0,
+        isComplete: false,
+      };
+    }
+
+    const targetMs = Math.round(activeSession.targetDurationMs);
+    const rawElapsedMs = Math.max(0, getElapsedMilliseconds(activeSession, nowMs));
+    const elapsedMs = Math.min(rawElapsedMs, targetMs);
+    const remainingMs = Math.max(0, targetMs - rawElapsedMs);
+    const progressFraction = Math.min(1, rawElapsedMs / targetMs);
+
+    return {
+      targetMs: targetMs,
+      elapsedMs: elapsedMs,
+      rawElapsedMs: rawElapsedMs,
+      remainingMs: remainingMs,
+      progressFraction: progressFraction,
+      isComplete: rawElapsedMs >= targetMs,
     };
   }
 
@@ -795,6 +1122,228 @@
     }
 
     return streak;
+  }
+
+  function calculateBestStreak(sessions, goalMinutes) {
+    const goalSeconds = goalMinutes * 60;
+    const totalsByDate = groupSecondsByDate(Array.isArray(sessions) ? sessions : []);
+    const metDates = Object.keys(totalsByDate)
+      .filter(function (dateString) {
+        return isValidDateString(dateString) && totalsByDate[dateString] >= goalSeconds;
+      })
+      .sort();
+
+    if (metDates.length === 0) {
+      return 0;
+    }
+
+    let best = 1;
+    let current = 1;
+    for (let i = 1; i < metDates.length; i += 1) {
+      const prevNoon = getLocalNoonTimestamp(metDates[i - 1]);
+      const currNoon = getLocalNoonTimestamp(metDates[i]);
+      const diffDays = Math.round((currNoon - prevNoon) / MS_PER_DAY);
+      if (diffDays === 1) {
+        current += 1;
+        if (current > best) {
+          best = current;
+        }
+      } else if (diffDays > 1) {
+        current = 1;
+      }
+    }
+
+    return best;
+  }
+
+  function countSessionsInDates(sessions, dateStrings) {
+    if (!Array.isArray(sessions) || !Array.isArray(dateStrings)) {
+      return 0;
+    }
+    const allowed = Object.create(null);
+    for (let i = 0; i < dateStrings.length; i += 1) {
+      allowed[dateStrings[i]] = true;
+    }
+    let count = 0;
+    for (let i = 0; i < sessions.length; i += 1) {
+      if (sessions[i] && allowed[sessions[i].date]) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  // 5-level heatmap bucketing (0h, >0 to <2h, 2 to <4h, 4 to <6h, 6h+).
+  function getHeatmapLevel(totalSeconds) {
+    const safe = Math.max(0, Number(totalSeconds) || 0);
+    if (safe <= 0) {
+      return 0;
+    }
+    const hours = safe / 3600;
+    if (hours < 2) {
+      return 1;
+    }
+    if (hours < 4) {
+      return 2;
+    }
+    if (hours < 6) {
+      return 3;
+    }
+    return 4;
+  }
+
+  // Builds a Monday-aligned 20-week (140-cell) heatmap grid from real stored sessions.
+  function buildHeatmapGrid(sessions, referenceDate, numWeeks) {
+    const weeksCount = typeof numWeeks === "number" && numWeeks >= 1 ? Math.floor(numWeeks) : HEATMAP_WEEKS;
+    const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const totalsByDate = groupSecondsByDate(Array.isArray(sessions) ? sessions : []);
+
+    const today = referenceDate ? new Date(referenceDate.getTime()) : new Date();
+    today.setHours(12, 0, 0, 0);
+    const todayString = getLocalDateString(today);
+    const todayNoon = today.getTime();
+
+    // Shift Monday=0 .. Sunday=6 so left labels align cleanly on M (0), W (2), F (4).
+    const mondayOffset = (today.getDay() + 6) % 7;
+    const currentWeekMonday = new Date(today.getTime());
+    currentWeekMonday.setDate(today.getDate() - mondayOffset);
+
+    const gridStart = new Date(currentWeekMonday.getTime());
+    gridStart.setDate(currentWeekMonday.getDate() - (weeksCount - 1) * 7);
+
+    const weeks = [];
+    const monthLabels = [];
+    let lastLabeledMonth = -1;
+
+    for (let w = 0; w < weeksCount; w += 1) {
+      const column = [];
+      let monthStartInWeek = null;
+
+      for (let d = 0; d < 7; d += 1) {
+        const cellDate = new Date(gridStart.getTime());
+        cellDate.setDate(gridStart.getDate() + w * 7 + d);
+        const dateString = getLocalDateString(cellDate);
+        const isFuture = cellDate.getTime() > todayNoon;
+        const seconds = isFuture ? 0 : totalsByDate[dateString] || 0;
+        const level = isFuture ? 0 : getHeatmapLevel(seconds);
+        const monthIndex = cellDate.getMonth();
+        const dayNum = cellDate.getDate();
+
+        if (dayNum === 1) {
+          monthStartInWeek = monthIndex;
+        }
+
+        column.push({
+          date: dateString,
+          seconds: seconds,
+          level: level,
+          isToday: dateString === todayString,
+          isFuture: isFuture,
+          monthIndex: monthIndex,
+          dayOfMonth: dayNum,
+          readout: monthNames[monthIndex] + " " + dayNum + " · " + fmtHours(seconds),
+        });
+      }
+
+      if (w === 0) {
+        const startMonth = column[0].monthIndex;
+        // Skip column 0 label if the next month starts in week 1 to prevent collision.
+        const nextWeekFirstMonth = new Date(gridStart.getTime());
+        nextWeekFirstMonth.setDate(gridStart.getDate() + 13);
+        if (nextWeekFirstMonth.getMonth() === startMonth) {
+          monthLabels.push({ col: 0, text: monthNames[startMonth] });
+          lastLabeledMonth = startMonth;
+        }
+      } else if (monthStartInWeek !== null && monthStartInWeek !== lastLabeledMonth) {
+        monthLabels.push({ col: w, text: monthNames[monthStartInWeek] });
+        lastLabeledMonth = monthStartInWeek;
+      }
+
+      weeks.push(column);
+    }
+
+    return {
+      weeks: weeks,
+      monthLabels: monthLabels,
+      weeksCount: weeksCount,
+      totalDays: weeksCount * 7,
+    };
+  }
+
+  function formatStudyLogDateHeader(dateString, referenceDate) {
+    if (!isValidDateString(dateString)) {
+      return dateString;
+    }
+    const today = referenceDate ? new Date(referenceDate.getTime()) : new Date();
+    today.setHours(12, 0, 0, 0);
+    const todayStr = getLocalDateString(today);
+    if (dateString === todayStr) {
+      return "Today";
+    }
+
+    const yesterday = new Date(today.getTime());
+    yesterday.setDate(today.getDate() - 1);
+    if (dateString === getLocalDateString(yesterday)) {
+      return "Yesterday";
+    }
+
+    const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const parts = dateString.split("-");
+    const localDate = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 12, 0, 0, 0);
+    const sameYear = localDate.getFullYear() === today.getFullYear();
+    const base = weekdays[localDate.getDay()] + " · " + months[localDate.getMonth()] + " " + localDate.getDate();
+    return sameYear ? base : base + ", " + localDate.getFullYear();
+  }
+
+  // Group stored sessions by date (newest first) with optional subject filtering.
+  function groupSessionsForLog(sessions, options) {
+    const opts = options || {};
+    const subjectFilter = typeof opts.subject === "string" ? opts.subject : "all";
+    const referenceDate = opts.referenceDate || new Date();
+    const sourceList = Array.isArray(sessions) ? sessions : [];
+
+    const buckets = Object.create(null);
+    let totalMatchingCount = 0;
+
+    for (let i = 0; i < sourceList.length; i += 1) {
+      const session = sourceList[i];
+      if (!session || !isValidDateString(session.date)) {
+        continue;
+      }
+      if (subjectFilter !== "all" && session.label !== subjectFilter) {
+        continue;
+      }
+      totalMatchingCount += 1;
+      if (!buckets[session.date]) {
+        buckets[session.date] = [];
+      }
+      buckets[session.date].push(session);
+    }
+
+    const dates = Object.keys(buckets).sort(function (a, b) {
+      return b.localeCompare(a);
+    });
+
+    const groups = [];
+    for (let i = 0; i < dates.length; i += 1) {
+      const dateStr = dates[i];
+      const daySessions = buckets[dateStr].slice().sort(function (a, b) {
+        return b.createdAt - a.createdAt;
+      });
+      groups.push({
+        date: dateStr,
+        headerLabel: formatStudyLogDateHeader(dateStr, referenceDate),
+        sessions: daySessions,
+        totalSeconds: calculateTotalSeconds(daySessions),
+        sessionCount: daySessions.length,
+      });
+    }
+
+    return {
+      groups: groups,
+      totalMatchingCount: totalMatchingCount,
+    };
   }
 
   // 7-day subject breakdown: shows every label with logged time in the window
@@ -870,6 +1419,7 @@
         completionRatio: completionRatio,
         progressPercent: progressPercent,
         isComplete: hasTarget ? loggedSeconds >= targetSeconds : false,
+        isBehind: hasTarget ? completionRatio < 0.4 : false,
       });
     }
 
@@ -1252,6 +1802,11 @@
     BACKUP_VERSION: BACKUP_VERSION,
     VALID_SESSION_MODES: VALID_SESSION_MODES,
     SESSION_MODE_LABELS: SESSION_MODE_LABELS,
+    VALID_TIMER_MODES: VALID_TIMER_MODES,
+    COUNTDOWN_PRESETS_MINUTES: COUNTDOWN_PRESETS_MINUTES,
+    DEFAULT_COUNTDOWN_MINUTES: DEFAULT_COUNTDOWN_MINUTES,
+    HEATMAP_WEEKS: HEATMAP_WEEKS,
+    EXAM_PRESETS: EXAM_PRESETS,
     padTwoDigits: padTwoDigits,
     getLocalDateString: getLocalDateString,
     isValidDateString: isValidDateString,
@@ -1260,6 +1815,17 @@
     normalizeSessionMode: normalizeSessionMode,
     formatSessionModeLabel: formatSessionModeLabel,
     normalizeSessionNote: normalizeSessionNote,
+    normalizeTimerMode: normalizeTimerMode,
+    normalizeCountdownMinutes: normalizeCountdownMinutes,
+    minutesToHoursMinutes: minutesToHoursMinutes,
+    hoursMinutesToMinutes: hoursMinutesToMinutes,
+    fmtHourValue: fmtHourValue,
+    fmtHours: fmtHours,
+    fmtRatio: fmtRatio,
+    fmtSessionDur: fmtSessionDur,
+    formatClockDisplay: formatClockDisplay,
+    getPresetExamDate: getPresetExamDate,
+    formatCountdownPillText: formatCountdownPillText,
     normalizeExam: normalizeExam,
     getExamCountdown: getExamCountdown,
     normalizeLabelTargets: normalizeLabelTargets,
@@ -1282,9 +1848,17 @@
     pauseRunningSession: pauseRunningSession,
     resumePausedSession: resumePausedSession,
     computeFinishOutcome: computeFinishOutcome,
+    calculateDailyGoalRingProgress: calculateDailyGoalRingProgress,
+    getCountdownState: getCountdownState,
     calculateTotalSeconds: calculateTotalSeconds,
     groupSecondsByDate: groupSecondsByDate,
     calculateStreak: calculateStreak,
+    calculateBestStreak: calculateBestStreak,
+    countSessionsInDates: countSessionsInDates,
+    getHeatmapLevel: getHeatmapLevel,
+    buildHeatmapGrid: buildHeatmapGrid,
+    formatStudyLogDateHeader: formatStudyLogDateHeader,
+    groupSessionsForLog: groupSessionsForLog,
     calculateSubjectBreakdown: calculateSubjectBreakdown,
     calculateModeSplit: calculateModeSplit,
     buildBackupPayload: buildBackupPayload,

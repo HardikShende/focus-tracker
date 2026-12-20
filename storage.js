@@ -329,6 +329,8 @@
       const keepAwake = DFTCore.normalizeKeepAwake(settingsMap.keepAwake);
       const exam = DFTCore.normalizeExam(settingsMap.exam);
       const labelTargets = DFTCore.normalizeLabelTargets(settingsMap.labelTargets, labels);
+      const timerMode = DFTCore.normalizeTimerMode(settingsMap.timerMode);
+      const countdownMinutes = DFTCore.normalizeCountdownMinutes(settingsMap.countdownMinutes);
       const activeSession = activeRecord
         ? DFTCore.normalizeActiveSession(activeRecord.value)
         : null;
@@ -342,6 +344,8 @@
         keepAwake: keepAwake,
         exam: exam,
         labelTargets: labelTargets,
+        timerMode: timerMode,
+        countdownMinutes: countdownMinutes,
         meta: metaMap,
       };
     }
@@ -580,6 +584,8 @@
           keepAwake: DFTCore.normalizeKeepAwake(map.keepAwake),
           exam: DFTCore.normalizeExam(map.exam),
           labelTargets: DFTCore.normalizeLabelTargets(map.labelTargets),
+          timerMode: DFTCore.normalizeTimerMode(map.timerMode),
+          countdownMinutes: DFTCore.normalizeCountdownMinutes(map.countdownMinutes),
         };
       }
       const legacyRead = readLegacyLocalStorageSnapshot(localStorageObj);
@@ -592,6 +598,8 @@
         keepAwake: data.keepAwake,
         exam: null,
         labelTargets: {},
+        timerMode: "stopwatch",
+        countdownMinutes: DFTCore.DEFAULT_COUNTDOWN_MINUTES,
       };
     }
 
@@ -623,6 +631,12 @@
       }
       if (key === "labelTargets") {
         return safeWriteLocalJson("dft_label_targets", DFTCore.normalizeLabelTargets(value));
+      }
+      if (key === "timerMode") {
+        return safeWriteLocalJson("dft_timer_mode", DFTCore.normalizeTimerMode(value));
+      }
+      if (key === "countdownMinutes") {
+        return safeWriteLocalJson("dft_countdown_minutes", DFTCore.normalizeCountdownMinutes(value));
       }
       if (key === "theme") {
         return true;

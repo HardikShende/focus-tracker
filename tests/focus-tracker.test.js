@@ -688,3 +688,215 @@ describe("Phase 2: Exam countdown, weekly subject targets, and session modes", (
     expect(afterLegacyAgain.sessions).toHaveLength(2);
   });
 });
+
+describe("Exam OS upgrade: ring overtime, decimal formatting, heatmap, countdown, study log & note persistence", () => {
+  it("computes daily-goal ring progress and overtime arc without resetting base ring", () => {
+    const goalMs = 6 * 60 * 60 * 1000;
+
+    const zero = core.calculateDailyGoalRingProgress(0, 0, goalMs);
+    expect(zero.baseFraction).toBe(0);
+    expect(zero.overtimeFraction).toBe(0);
+    expect(zero.isOvertime).toBe(false);
+    expect(zero.dotFraction).toBe(0);
+
+    const half = core.calculateDailyGoalRingProgress(goalMs * 0.3, goalMs * 0.2, goalMs);
+    expect(half.baseFraction).toBeCloseTo(0.5, 6);
+    expect(half.overtimeFraction).toBe(0);
+    expect(half.isOvertime).toBe(false);
+    expect(half.dotFraction).toBeCloseTo(0.5, 6);
+
+    const full = core.calculateDailyGoalRingProgress(goalMs, 0, goalMs);
+    expect(full.baseFraction).toBe(1);
+    expect(full.overtimeFraction).toBe(0);
+    expect(full.isOvertime).toBe(false);
+    expect(full.dotFraction).toBe(1);
+
+    const overtime = core.calculateDailyGoalRingProgress(goalMs * 1.1, goalMs * 0.25, goalMs);
+    expect(overtime.baseFraction).toBe(1);
+    expect(overtime.isOvertime).toBe(true);
+    expect(overtime.overtimeFraction).toBeCloseTo(0.35, 6);
+    expect(overtime.dotFraction).toBeCloseTo(0.35, 6);
+  });
+
+  it("formats compact decimal hours, ratios, session durations, clock digits, and HH:MM goals", () => {
+    expect(core.fmtHours(0)).toBe("0h");
+    expect(core.fmtHours(6 * 3600)).toBe("6h");
+    expect(core.fmtHours(Math.round(34.3 * 3600))).toBe("34.3h");
+    expect(core.fmtHours(Math.round(4.9 * 3600))).toBe("4.9h");
+
+    expect(core.fmtRatio(Math.round(3.7 * 3600), 6 * 3600)).toBe("3.7 / 6h");
+    expect(core.fmtRatio(Math.round(1.8 * 3600), 10 * 3600)).toBe("1.8 / 10h");
+    expect(core.fmtRatio(0, 6 * 3600)).toBe("0 / 6h");
+
+    expect(core.fmtSessionDur(45)).toBe("45s");
+    expect(core.fmtSessionDur(55 * 60)).toBe("55m");
+    expect(core.fmtSessionDur(60 * 60)).toBe("1h");
+    expect(core.fmtSessionDur(90 * 60)).toBe("1.5h");
+
+    expect(core.formatClockDisplay(0)).toEqual({ text: "00:00", isLong: false });
+    expect(core.formatClockDisplay(59 * 60 * 1000)).toEqual({ text: "59:00", isLong: false });
+    expect(core.formatClockDisplay(60 * 60 * 1000)).toEqual({ text: "01:00:00", isLong: true });
+
+    expect(core.minutesToHoursMinutes(360)).toEqual({ hours: 6, minutes: 0 });
+    expect(core.minutesToHoursMinutes(145)).toEqual({ hours: 2, minutes: 25 });
+    expect(core.hoursMinutesToMinutes("06", "00")).toEqual({ valid: true, totalMinutes: 360 });
+    expect(core.hoursMinutesToMinutes("01", "30")).toEqual({ valid: true, totalMinutes: 90 });
+    expect(core.hoursMinutesToMinutes("00", "00").valid).toBe(false);
+    expect(core.hoursMinutesToMinutes("17", "00").valid).toBe(false);
+    expect(core.hoursMinutesToMinutes("01", "60").valid).toBe(false);
+  });
+
+  it("buckets heatmap into 5 Warm Terracotta levels and builds a 20-week grid from real sessions", () => {
+    expect(core.getHeatmapLevel(0)).toBe(0);
+    expect(core.getHeatmapLevel(1.5 * 3600)).toBe(1);
+    expect(core.getHeatmapLevel(3 * 3600)).toBe(2);
+    expect(core.getHeatmapLevel(5 * 3600)).toBe(3);
+    expect(core.getHeatmapLevel(6.5 * 3600)).toBe(4);
+
+    const refDate = new Date(2026, 11, 20, 12, 0, 0, 0);
+    const sessions = [
+      { id: "h1", date: "2026-12-18", label: "Polity", durationSeconds: 5 * 3600, createdAt: 1 },
+      { id: "h2", date: "2026-12-19", label: "Economy", durationSeconds: 6.5 * 3600, createdAt: 2 },
+      { id: "h3", date: "2026-12-20", label: "Polity", durationSeconds: 1.5 * 3600, createdAt: 3 },
+    ];
+    const grid = core.buildHeatmapGrid(sessions, refDate, 20);
+    expect(grid.weeks).toHaveLength(20);
+    expect(grid.totalDays).toBe(140);
+
+    const flat = grid.weeks.flat();
+    expect(flat.find((c) => c.date === "2026-12-18").level).toBe(3);
+    expect(flat.find((c) => c.date === "2026-12-18").readout).toBe("Dec 18 · 5h");
+    expect(flat.find((c) => c.date === "2026-12-19").level).toBe(4);
+    expect(flat.find((c) => c.date === "2026-12-20").level).toBe(1);
+    expect(flat.find((c) => c.date === "2026-12-20").isToday).toBe(true);
+    expect(flat.find((c) => c.date === "2026-12-17").level).toBe(0);
+  });
+
+  it("groups study log by date, filters by subject, and persists session notes", async () => {
+    const refDate = new Date(2026, 11, 20, 15, 0, 0, 0);
+    const startMs = refDate.getTime() - 120_000;
+    const running = core.createRunningSession("Polity", startMs, "learn", {
+      note: "Fundamental Rights",
+    });
+    const paused = core.pauseRunningSession(running, startMs + 60_000);
+    expect(paused.note).toBe("Fundamental Rights");
+    const resumed = core.resumePausedSession(paused, startMs + 70_000);
+    const outcome = core.computeFinishOutcome(resumed, startMs + 100_000);
+    expect(outcome.shouldSave).toBe(true);
+    expect(outcome.savedSession.note).toBe("Fundamental Rights");
+
+    const idb = new IDBFactory();
+    const ls = createMemoryLocalStorage();
+    const client = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    await client.init();
+    await client.putSession(outcome.savedSession);
+    client.close();
+
+    const client2 = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    const loaded = await client2.init();
+    expect(loaded.data.sessions[0].note).toBe("Fundamental Rights");
+    client2.close();
+
+    const sessions = [
+      { id: "a", date: "2026-12-20", label: "Polity", durationSeconds: 3600, createdAt: 30, note: "Laxmikanth ch 3" },
+      { id: "b", date: "2026-12-19", label: "Economy", durationSeconds: 1800, createdAt: 20, note: "Inflation" },
+      { id: "c", date: "2026-12-18", label: "Polity", durationSeconds: 5400, createdAt: 10, note: "PYQs" },
+    ];
+
+    const allGrouped = core.groupSessionsForLog(sessions, { subject: "all", referenceDate: refDate });
+    expect(allGrouped.totalMatchingCount).toBe(3);
+    expect(allGrouped.groups.map((g) => g.headerLabel)).toEqual(["Today", "Yesterday", "Fri · Dec 18"]);
+
+    const polityOnly = core.groupSessionsForLog(sessions, { subject: "Polity", referenceDate: refDate });
+    expect(polityOnly.totalMatchingCount).toBe(2);
+    expect(polityOnly.groups.map((g) => g.date)).toEqual(["2026-12-20", "2026-12-18"]);
+  });
+
+  it("computes Study Block countdown elapsed, remaining, completion, and cap-to-target duration", () => {
+    const startMs = new Date(2026, 11, 20, 10, 0, 0, 0).getTime();
+    const targetMs = 25 * 60 * 1000;
+    const running = core.createRunningSession("CSAT", startMs, "practice", {
+      timerMode: "countdown",
+      targetDurationMs: targetMs,
+      note: "RC drills",
+    });
+
+    const mid = core.getCountdownState(running, startMs + 10 * 60 * 1000);
+    expect(mid.elapsedMs).toBe(10 * 60 * 1000);
+    expect(mid.remainingMs).toBe(15 * 60 * 1000);
+    expect(mid.progressFraction).toBeCloseTo(0.4, 6);
+    expect(mid.isComplete).toBe(false);
+
+    const over = core.getCountdownState(running, startMs + 30 * 60 * 1000);
+    expect(over.remainingMs).toBe(0);
+    expect(over.progressFraction).toBe(1);
+    expect(over.isComplete).toBe(true);
+
+    const finished = core.computeFinishOutcome(running, startMs + 30 * 60 * 1000);
+    expect(finished.shouldSave).toBe(true);
+    expect(finished.durationSeconds).toBe(25 * 60);
+    expect(finished.savedSession.note).toBe("RC drills");
+  });
+
+  it("round-trips session notes in JSON backups and keeps legacy imports duplicate-free", () => {
+    const exported = core.buildBackupPayload({
+      goalMinutes: 360,
+      labels: ["Polity", "Economy"],
+      sessions: [
+        {
+          id: "n1",
+          date: "2026-12-20",
+          label: "Polity",
+          durationSeconds: 3600,
+          createdAt: 1700000000000,
+          mode: "revise",
+          note: "Revised Articles 12-35",
+        },
+      ],
+      exam: { name: "UPSC Prelims", date: "2027-05-11" },
+      labelTargets: { Polity: 600 },
+      exportedAt: "2026-12-20T15:00:00.000Z",
+    });
+
+    const v = core.validateAndMigrateBackup(exported);
+    expect(v.valid).toBe(true);
+    const merged = core.mergeImportedBackup(
+      { labels: [], goalMinutes: 60, sessions: [], exam: null, labelTargets: {} },
+      v
+    );
+    expect(merged.sessions[0].note).toBe("Revised Articles 12-35");
+
+    const legacy = {
+      goalMinutes: 120,
+      labels: ["Study"],
+      sessions: [{ date: "2026-12-17", label: "Study", durationSeconds: 2700, createdAt: 1700000005000 }],
+    };
+    const once = core.mergeImportedBackup(merged, core.validateAndMigrateBackup(legacy));
+    const twice = core.mergeImportedBackup(once, core.validateAndMigrateBackup(legacy));
+    expect(once.addedCount).toBe(1);
+    expect(twice.addedCount).toBe(0);
+    expect(twice.skippedDuplicateCount).toBe(1);
+    expect(twice.sessions).toHaveLength(2);
+  });
+
+  it("calculates best streak and flags neglected targeted subjects below 40%", () => {
+    const sessions = [
+      { id: "1", date: "2026-12-10", label: "Polity", durationSeconds: 3600, createdAt: 1 },
+      { id: "2", date: "2026-12-11", label: "Polity", durationSeconds: 3600, createdAt: 2 },
+      { id: "3", date: "2026-12-12", label: "Polity", durationSeconds: 3600, createdAt: 3 },
+      { id: "4", date: "2026-12-20", label: "Polity", durationSeconds: 3600, createdAt: 4 },
+    ];
+    expect(core.calculateBestStreak(sessions, 60)).toBe(3);
+
+    const breakdown = core.calculateSubjectBreakdown(
+      sessions,
+      ["Polity", "Economy"],
+      { Polity: 120, Economy: 300 },
+      ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20"]
+    );
+    expect(breakdown[0].label).toBe("Economy");
+    expect(breakdown[0].isBehind).toBe(true);
+    expect(breakdown[1].label).toBe("Polity");
+    expect(breakdown[1].isBehind).toBe(false);
+  });
+});

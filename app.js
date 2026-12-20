@@ -1,5 +1,5 @@
 // ==========================================================================
-// 1. Constants (delegated to core.js so tests run against the real logic)
+// 1. Constants (pure logic delegated to core.js so tests exercise real code)
 // ==========================================================================
 const Core = window.DFTCore;
 const Storage = window.DFTStorage;
@@ -7,21 +7,19 @@ const Storage = window.DFTStorage;
 const STORAGE_KEYS = Core.STORAGE_KEYS;
 const DEFAULT_LABELS = Core.DEFAULT_LABELS;
 const DEFAULT_GOAL_MINUTES = Core.DEFAULT_GOAL_MINUTES;
+const DEFAULT_COUNTDOWN_MINUTES = Core.DEFAULT_COUNTDOWN_MINUTES;
 const DEFAULT_TITLE = "Daily Focus Tracker";
 
-// Sessions shorter than this are discarded on Finish with a notice toast.
-const MIN_SESSION_DURATION_SECONDS = Core.MIN_SESSION_DURATION_SECONDS;
 const TOAST_UNDO_DURATION_MS = 6000;
 const TOAST_INFO_DURATION_MS = 3000;
 const IMMERSIVE_IDLE_DELAY_MS = 3000;
-
-// How often (in ms) we repaint the on-screen clock text.
-// Elapsed time is always computed from Date.now(), never by counting ticks.
-const DISPLAY_REFRESH_INTERVAL_MS = 250;
+const NOTE_SAVE_DEBOUNCE_MS = 300;
 
 const SVG_NS = "http://www.w3.org/2000/svg";
+const RING_RADIUS = 158;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+const HEATMAP_CELL_STEP_PX = 20; // 16px square + 4px gap
 
-// Cache DOM element references once on load.
 const elements = {
   storageWarning: document.getElementById("storage-warning"),
   navButtons: document.querySelectorAll("[data-nav]"),
@@ -38,69 +36,80 @@ const elements = {
 
   // Focus view
   focusExamCountdown: document.getElementById("focus-exam-countdown"),
+  timerModeButtons: document.querySelectorAll("[data-timer-mode]"),
   labelStripWrapper: document.getElementById("label-strip-wrapper"),
   labelChipsScroll: document.getElementById("label-chips-scroll"),
   labelChips: document.getElementById("label-chips"),
   activeSessionLabel: document.getElementById("active-session-label"),
-  modeButtons: document.querySelectorAll("[data-mode]"),
+  countdownPresetsRow: document.getElementById("countdown-presets-row"),
+  countdownPresetButtons: document.querySelectorAll("[data-countdown-preset]"),
   openAddLabelButton: document.getElementById("open-add-label-button"),
   inlineAddLabelForm: document.getElementById("inline-add-label-form"),
   inlineLabelInput: document.getElementById("inline-label-input"),
   cancelAddLabelButton: document.getElementById("cancel-add-label-button"),
   inlineLabelFeedback: document.getElementById("inline-label-feedback"),
   timerRingShell: document.getElementById("timer-ring-shell"),
+  ringProgressArc: document.getElementById("ring-progress-arc"),
+  ringOvertimeArc: document.getElementById("ring-overtime-arc"),
   timerTickDotOrbit: document.getElementById("timer-tick-dot-orbit"),
   timerStatus: document.getElementById("timer-status"),
   timerDisplay: document.getElementById("timer-display"),
   timerRingMeta: document.getElementById("timer-ring-meta"),
+  modeButtons: document.querySelectorAll("[data-mode]"),
+  sessionNoteInput: document.getElementById("session-note-input"),
   primaryTimerButton: document.getElementById("primary-timer-button"),
   finishTimerButton: document.getElementById("finish-timer-button"),
   discardTimerButton: document.getElementById("discard-timer-button"),
-  focusStatusSummary: document.getElementById("focus-status-summary"),
-  focusSummaryToday: document.getElementById("focus-summary-today"),
-  focusSummaryStreak: document.getElementById("focus-summary-streak"),
-  focusSummaryStreakText: document.getElementById("focus-summary-streak-text"),
 
-  // Desktop right Today panel
+  // Desktop right Today rail
   panelTodayDate: document.getElementById("panel-today-date"),
   panelTodayTotal: document.getElementById("panel-today-total"),
-  panelGoalCurrent: document.getElementById("panel-goal-current"),
-  panelGoalEditButton: document.getElementById("panel-goal-edit-button"),
-  panelGoalInput: document.getElementById("panel-goal-input"),
-  panelGoalFeedback: document.getElementById("panel-goal-feedback"),
+  panelGoalRatioButton: document.getElementById("panel-goal-ratio-button"),
   panelGoalBar: document.getElementById("panel-goal-bar"),
   panelGoalFill: document.getElementById("panel-goal-fill"),
+  panelGoalOvertimeFill: document.getElementById("panel-goal-overtime-fill"),
   panelTodayEmpty: document.getElementById("panel-today-empty"),
   panelSessionsList: document.getElementById("panel-sessions-list"),
+  viewFullLogButton: document.getElementById("view-full-log-button"),
 
   // Insights view
   insightsExamCountdown: document.getElementById("insights-exam-countdown"),
-  insightsStreak: document.getElementById("insights-streak"),
+  openPresetsButtonInsights: document.getElementById("open-presets-button-insights"),
+  kpiExamValue: document.getElementById("kpi-exam-value"),
+  kpiExamSub: document.getElementById("kpi-exam-sub"),
   statWeekTotal: document.getElementById("stat-week-total"),
+  statWeekSessions: document.getElementById("stat-week-sessions"),
   statWeekAverage: document.getElementById("stat-week-average"),
-  statWeekBest: document.getElementById("stat-week-best"),
-  chartGoalNote: document.getElementById("chart-goal-note"),
-  weeklyChartContainer: document.getElementById("weekly-chart-container"),
-  weeklyEmptyNote: document.getElementById("weekly-empty-note"),
+  statWeekGoal: document.getElementById("stat-week-goal"),
+  statStreak: document.getElementById("stat-streak"),
+  statBestStreak: document.getElementById("stat-best-streak"),
+  heatmapReadout: document.getElementById("heatmap-readout"),
+  heatmapScroll: document.getElementById("heatmap-scroll"),
+  heatmapContainer: document.getElementById("heatmap-container"),
   subjectBreakdownPanel: document.getElementById("subject-breakdown-panel"),
   subjectBreakdownList: document.getElementById("subject-breakdown-list"),
   sessionModesPanel: document.getElementById("session-modes-panel"),
   sessionModesBar: document.getElementById("session-modes-bar"),
-  sessionModesSummary: document.getElementById("session-modes-summary"),
-  insightsTodayTotal: document.getElementById("insights-today-total"),
-  insightsTodayEmpty: document.getElementById("insights-today-empty"),
-  insightsSessionsList: document.getElementById("insights-sessions-list"),
+  sessionModesLegend: document.getElementById("session-modes-legend"),
+  chartGoalNote: document.getElementById("chart-goal-note"),
+  weeklyChartContainer: document.getElementById("weekly-chart-container"),
+  weeklyEmptyNote: document.getElementById("weekly-empty-note"),
+  studyLogPanel: document.getElementById("study-log-panel"),
+  studyLogCount: document.getElementById("study-log-count"),
+  logFilterPills: document.getElementById("log-filter-pills"),
+  studyLogEmpty: document.getElementById("study-log-empty"),
+  studyLogGroups: document.getElementById("study-log-groups"),
 
   // Settings view
-  goalDecrease: document.getElementById("goal-decrease"),
-  goalIncrease: document.getElementById("goal-increase"),
-  goalInput: document.getElementById("goal-input"),
+  goalHoursInput: document.getElementById("goal-hours-input"),
+  goalMinutesInput: document.getElementById("goal-minutes-input"),
   goalFeedback: document.getElementById("goal-feedback"),
   themeButtons: document.querySelectorAll("[data-theme-choice]"),
   keepAwakeToggle: document.getElementById("keep-awake-toggle"),
   examNameInput: document.getElementById("exam-name-input"),
   examDateInput: document.getElementById("exam-date-input"),
   examClearButton: document.getElementById("exam-clear-button"),
+  openPresetsButtonSettings: document.getElementById("open-presets-button-settings"),
   examFeedback: document.getElementById("exam-feedback"),
   settingsLabelsList: document.getElementById("settings-labels-list"),
   settingsAddLabelForm: document.getElementById("settings-add-label-form"),
@@ -121,25 +130,41 @@ const elements = {
   importFileInput: document.getElementById("import-file-input"),
   backupFeedback: document.getElementById("backup-feedback"),
 
-  // Toast notification
+  // Toast
   toast: document.getElementById("toast"),
   toastMessage: document.getElementById("toast-message"),
   toastUndoButton: document.getElementById("toast-undo-button"),
 
-  // Keyboard shortcuts dialog
+  // Exam Presets dialog
+  presetsBackdrop: document.getElementById("presets-backdrop"),
+  presetsGrid: document.getElementById("presets-grid"),
+  presetsCloseButton: document.getElementById("presets-close-button"),
+  customPresetForm: document.getElementById("custom-preset-form"),
+  customExamName: document.getElementById("custom-exam-name"),
+  customExamDate: document.getElementById("custom-exam-date"),
+  customExamGoal: document.getElementById("custom-exam-goal"),
+  customExamSubjects: document.getElementById("custom-exam-subjects"),
+  customPresetFeedback: document.getElementById("custom-preset-feedback"),
+  customPresetBack: document.getElementById("custom-preset-back"),
+
+  // Shortcuts dialog
   openShortcutsButton: document.getElementById("open-shortcuts-button"),
   shortcutsBackdrop: document.getElementById("shortcuts-backdrop"),
-  shortcutsDialog: document.getElementById("shortcuts-dialog"),
   shortcutsCloseButton: document.getElementById("shortcuts-close-button"),
 
-  // Confirmation dialog
+  // Confirm dialog
   confirmBackdrop: document.getElementById("confirm-backdrop"),
-  confirmDialog: document.getElementById("confirm-dialog"),
   confirmTitle: document.getElementById("confirm-title"),
   confirmMessage: document.getElementById("confirm-message"),
   confirmCancelButton: document.getElementById("confirm-cancel-button"),
   confirmOkButton: document.getElementById("confirm-ok-button"),
 };
+
+// Initialize static SVG stroke-dasharray once.
+elements.ringProgressArc.style.strokeDasharray = String(RING_CIRCUMFERENCE);
+elements.ringProgressArc.style.strokeDashoffset = String(RING_CIRCUMFERENCE);
+elements.ringOvertimeArc.style.strokeDasharray = String(RING_CIRCUMFERENCE);
+elements.ringOvertimeArc.style.strokeDashoffset = String(RING_CIRCUMFERENCE);
 
 // ==========================================================================
 // 2. State
@@ -147,27 +172,35 @@ const elements = {
 const state = {
   currentView: "focus",
   labels: [],
-  sessions: [], // array of { id, date, label, durationSeconds, createdAt }
+  sessions: [],
   goalMinutes: DEFAULT_GOAL_MINUTES,
-  activeSession: null, // null or { label, status, startedAt, elapsedBeforePauseMs, mode }
+  timerMode: "stopwatch", // "stopwatch" | "countdown"
+  countdownMinutes: DEFAULT_COUNTDOWN_MINUTES,
+  activeSession: null,
   selectedLabel: "",
-  selectedMode: null, // null | "learn" | "revise" | "practice"
-  exam: null, // null or { name, date }
-  labelTargets: {}, // Record<string, number> weekly target in minutes
-  themePreference: "system", // "system" | "light" | "dark"
+  selectedMode: null,
+  sessionNoteDraft: "",
+  exam: null,
+  labelTargets: {},
+  themePreference: "system",
   keepAwake: true,
+  logFilterSubject: "all",
+  heatmapDefaultReadout: "",
+  heatmapPinnedReadout: "",
   wakeLockSentinel: null,
-  displayIntervalId: null,
+  rafId: null,
   storageWarnings: [],
   wasGoalReached: false,
   goalPulseTimeoutId: null,
+  isFinishingCountdown: false,
   lastRenderedTitle: "",
-  lastTickSecond: null,
-  prevTimerState: "idle",
+  lastRenderedClockText: "",
+  lastRenderedMetaText: "",
+  lastRenderedStatusText: "",
+  noteSaveTimeoutId: null,
   toastTimeoutId: null,
   toastOnUndo: null,
   immersiveTimeoutId: null,
-  inlineGoalCancelling: false,
   deferredInstallPrompt: null,
   installDismissed: false,
   iosHintDismissed: false,
@@ -177,7 +210,7 @@ const state = {
 };
 
 // ==========================================================================
-// 3. Storage Helpers (IndexedDB primary with graceful localStorage fallback)
+// 3. Storage Helpers
 // ==========================================================================
 const storageClient = Storage.createStorageClient({
   indexedDB: window.indexedDB,
@@ -193,21 +226,13 @@ function addStorageWarning(message) {
 
 function handlePersistError(error) {
   console.warn("Could not persist changes to storage:", error);
-  addStorageWarning("Could not save changes to browser storage. Changes apply for this visit only.");
+  addStorageWarning("Could not save changes to browser storage.");
   renderStorageWarning();
 }
 
 function persistPromise(promise) {
   promise.catch(handlePersistError);
   return promise;
-}
-
-function isValidDateString(dateString) {
-  return Core.isValidDateString(dateString);
-}
-
-function hasLabelCaseInsensitive(labels, candidateLabel) {
-  return Core.hasLabelCaseInsensitive(labels, candidateLabel);
 }
 
 function saveLabels(labels) {
@@ -230,6 +255,14 @@ function saveGoalMinutes(goalMinutes) {
   return persistPromise(storageClient.saveSetting("goalMinutes", goalMinutes));
 }
 
+function saveTimerModeSetting(timerMode) {
+  return persistPromise(storageClient.saveSetting("timerMode", timerMode));
+}
+
+function saveCountdownMinutesSetting(minutes) {
+  return persistPromise(storageClient.saveSetting("countdownMinutes", minutes));
+}
+
 function saveKeepAwake(enabled) {
   return persistPromise(storageClient.saveSetting("keepAwake", Boolean(enabled)));
 }
@@ -247,16 +280,15 @@ function saveLabelTargets(labelTargets) {
 }
 
 // ==========================================================================
-// 4. Theme & PWA Helpers
+// 4. Theme, PWA & Wake Lock
 // ==========================================================================
 function loadThemePreference() {
   try {
     const saved = window.localStorage.getItem(STORAGE_KEYS.THEME);
     return Core.normalizeThemePreference(saved);
   } catch (error) {
-    // Ignore storage error and fall back to system preference.
+    return "system";
   }
-  return "system";
 }
 
 function applyThemePreference(preference) {
@@ -280,23 +312,14 @@ function updateThemeColorMeta() {
     return;
   }
 
-  if (state.themePreference === "light") {
-    for (let i = 0; i < metaTags.length; i += 1) {
+  for (let i = 0; i < metaTags.length; i += 1) {
+    if (state.themePreference === "light") {
       metaTags[i].setAttribute("content", "#F6F4EF");
-    }
-  } else if (state.themePreference === "dark") {
-    for (let i = 0; i < metaTags.length; i += 1) {
+    } else if (state.themePreference === "dark") {
       metaTags[i].setAttribute("content", "#0B0B0C");
-    }
-  } else {
-    // Restore media-matched colors for System mode.
-    for (let i = 0; i < metaTags.length; i += 1) {
+    } else {
       const media = metaTags[i].getAttribute("media") || "";
-      if (media.indexOf("light") !== -1) {
-        metaTags[i].setAttribute("content", "#F6F4EF");
-      } else {
-        metaTags[i].setAttribute("content", "#0B0B0C");
-      }
+      metaTags[i].setAttribute("content", media.indexOf("light") !== -1 ? "#F6F4EF" : "#0B0B0C");
     }
   }
 }
@@ -319,16 +342,21 @@ function registerServiceWorker() {
   if (!("serviceWorker" in window.navigator)) {
     return;
   }
-
-  // Only register on http/https so opening index.html directly via file:// stays error-free.
   if (window.location.protocol !== "https:" && window.location.protocol !== "http:") {
     return;
   }
 
   const doRegister = function () {
-    window.navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(function (error) {
-      console.warn("Service worker registration failed:", error);
-    });
+    window.navigator.serviceWorker
+      .register("/sw.js", { scope: "/" })
+      .then(function (registration) {
+        if (registration && typeof registration.update === "function") {
+          registration.update().catch(function () {});
+        }
+      })
+      .catch(function (error) {
+        console.warn("Service worker registration failed:", error);
+      });
   };
 
   if (document.readyState === "complete") {
@@ -338,7 +366,6 @@ function registerServiceWorker() {
   }
 }
 
-// Keep screen awake using the Screen Wake Lock API while running (fail silently).
 async function requestWakeLock() {
   if (!state.keepAwake || document.hidden) {
     return;
@@ -355,7 +382,6 @@ async function requestWakeLock() {
 
   try {
     const sentinel = await window.navigator.wakeLock.request("screen");
-    // Guard against the session pausing/ending while the request was pending.
     if (
       !state.keepAwake ||
       document.hidden ||
@@ -373,7 +399,7 @@ async function requestWakeLock() {
       }
     });
   } catch (error) {
-    // Unsupported, denied, or blocked by low-power mode: fail silently.
+    // Unsupported or denied: fail silently.
   }
 }
 
@@ -394,109 +420,41 @@ function releaseWakeLock() {
 }
 
 // ==========================================================================
-// 5. Timer & Date Logic (pure math delegated to core.js)
+// 5. Timer Logic & Helpers (smooth 60fps requestAnimationFrame loop)
 // ==========================================================================
-// Always derive elapsed time from real wall-clock timestamps.
-function getElapsedMilliseconds(session) {
-  return Core.getElapsedMilliseconds(session, Date.now());
+function getActiveTimerMode() {
+  if (state.activeSession !== null && state.activeSession.timerMode === "countdown") {
+    return "countdown";
+  }
+  if (state.activeSession !== null) {
+    return "stopwatch";
+  }
+  return Core.normalizeTimerMode(state.timerMode);
 }
 
-function padTwoDigits(value) {
-  return Core.padTwoDigits(value);
-}
-
-// Compact hero clock format: MM:SS under an hour, H:MM:SS at 1 hour and above.
-function formatClockDisplay(milliseconds) {
-  const totalSeconds = Math.floor(milliseconds / 1000);
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-
-  if (hours > 0) {
-    return {
-      text: hours + ":" + padTwoDigits(minutes) + ":" + padTwoDigits(seconds),
-      isLong: true,
-    };
-  }
-
-  return {
-    text: padTwoDigits(minutes) + ":" + padTwoDigits(seconds),
-    isLong: false,
-  };
-}
-
-function formatReadableDuration(totalSeconds) {
-  const safeSeconds = Math.max(0, Math.floor(totalSeconds));
-  const hours = Math.floor(safeSeconds / 3600);
-  const minutes = Math.floor((safeSeconds % 3600) / 60);
-  const seconds = safeSeconds % 60;
-
-  if (hours > 0 && minutes > 0) {
-    return hours + "h " + minutes + "m";
-  }
-  if (hours > 0) {
-    return hours + "h";
-  }
-  if (minutes > 0 && seconds > 0) {
-    return minutes + "m " + seconds + "s";
-  }
-  if (minutes > 0) {
-    return minutes + "m";
-  }
-  return seconds + "s";
-}
-
-function formatShortMinutes(totalSeconds) {
-  const safeSeconds = Math.max(0, Math.floor(totalSeconds));
-
-  if (safeSeconds === 0) {
-    return "0m";
-  }
-  if (safeSeconds < 60) {
-    return safeSeconds + "s";
-  }
-
-  const totalMinutes = Math.floor(safeSeconds / 60);
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-
-  if (hours > 0 && minutes > 0) {
-    return hours + "h " + minutes + "m";
-  }
-  if (hours > 0) {
-    return hours + "h";
-  }
-  return minutes + "m";
-}
-
-// Local start time derived from createdAt - durationSeconds * 1000.
-function formatSessionStartTime(session) {
-  const startMs = Math.max(0, session.createdAt - session.durationSeconds * 1000);
-  const startDate = new Date(startMs);
-  return startDate.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-}
-
-// Always format calendar dates in the user's local timezone (YYYY-MM-DD), never UTC.
 function getLocalDateString(date) {
   return Core.getLocalDateString(date);
 }
 
-function formatFriendlyDate(date) {
-  return date.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+function getSessionsForDate(dateString) {
+  const matching = state.sessions.filter(function (session) {
+    return session.date === dateString;
+  });
+  matching.sort(function (a, b) {
+    return b.createdAt - a.createdAt;
+  });
+  return matching;
 }
 
 function getLastSevenDateStrings() {
   const dateStrings = [];
-  // Anchor at local noon so DST shifts never skip or repeat a day.
   const baseDate = new Date();
   baseDate.setHours(12, 0, 0, 0);
-
   for (let daysAgo = 6; daysAgo >= 0; daysAgo -= 1) {
     const dayDate = new Date(baseDate.getTime());
     dayDate.setDate(baseDate.getDate() - daysAgo);
     dateStrings.push(getLocalDateString(dayDate));
   }
-
   return dateStrings;
 }
 
@@ -504,7 +462,6 @@ function getChartDayLabel(dateString, isToday) {
   const weekdayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const parts = dateString.split("-");
   const localDate = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 12, 0, 0, 0);
-
   return {
     weekday: isToday ? "Today" : weekdayNames[localDate.getDay()],
     dayNumber: String(Number(parts[2])),
@@ -512,59 +469,124 @@ function getChartDayLabel(dateString, isToday) {
   };
 }
 
-function createSessionId() {
-  return Core.createUuid(window.crypto);
+function formatFriendlyDate(date) {
+  return date.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
 }
 
-function getSessionsForDate(dateString) {
-  const matching = state.sessions.filter(function (session) {
-    return session.date === dateString;
-  });
-
-  matching.sort(function (a, b) {
-    return b.createdAt - a.createdAt;
-  });
-
-  return matching;
+function formatTargetDateReadable(dateString) {
+  if (!Core.isValidDateString(dateString)) {
+    return "";
+  }
+  const parts = dateString.split("-");
+  const localDate = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 12, 0, 0, 0);
+  return localDate.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
 }
 
-function calculateTotalSeconds(sessions) {
-  return Core.calculateTotalSeconds(sessions);
+function formatSessionStartTime(session) {
+  const startMs = Math.max(0, session.createdAt - session.durationSeconds * 1000);
+  return new Date(startMs).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
-function groupSecondsByDate(sessions) {
-  return Core.groupSecondsByDate(sessions);
+function formatSessionCount(count) {
+  return count === 1 ? "1 session" : count + " sessions";
 }
 
-function calculateStreak(sessions, goalMinutes) {
-  return Core.calculateStreak(sessions, goalMinutes);
-}
+function getTodaySecondsWithLive(nowMs) {
+  const referenceNow = typeof nowMs === "number" ? nowMs : Date.now();
+  const todayString = getLocalDateString(new Date(referenceNow));
+  const loggedSeconds = Core.calculateTotalSeconds(getSessionsForDate(todayString));
+  let liveMs = 0;
 
-function getTodaySecondsWithLive() {
-  const todayString = getLocalDateString(new Date());
-  const loggedSeconds = calculateTotalSeconds(getSessionsForDate(todayString));
-  const liveSeconds = state.activeSession
-    ? Math.floor(getElapsedMilliseconds(state.activeSession) / 1000)
-    : 0;
+  if (state.activeSession !== null) {
+    const rawElapsed = Core.getElapsedMilliseconds(state.activeSession, referenceNow);
+    if (
+      state.activeSession.timerMode === "countdown" &&
+      typeof state.activeSession.targetDurationMs === "number"
+    ) {
+      liveMs = Math.min(rawElapsed, state.activeSession.targetDurationMs);
+    } else {
+      liveMs = rawElapsed;
+    }
+  }
+
   return {
-    loggedSeconds: loggedSeconds,
-    liveSeconds: liveSeconds,
-    totalSeconds: loggedSeconds + liveSeconds,
+    loggedMs: loggedSeconds * 1000,
+    liveMs: liveMs,
+    totalSeconds: loggedSeconds + liveMs / 1000,
   };
 }
 
-function stopDisplayRefresh() {
-  if (state.displayIntervalId !== null) {
-    window.clearInterval(state.displayIntervalId);
-    state.displayIntervalId = null;
+function stopAnimationLoop() {
+  if (state.rafId !== null) {
+    window.cancelAnimationFrame(state.rafId);
+    state.rafId = null;
   }
 }
 
-function startDisplayRefresh() {
-  stopDisplayRefresh();
-  state.displayIntervalId = window.setInterval(function () {
-    renderTimerLive();
-  }, DISPLAY_REFRESH_INTERVAL_MS);
+function startAnimationLoop() {
+  stopAnimationLoop();
+
+  const tick = function () {
+    state.rafId = null;
+    if (state.activeSession === null || state.activeSession.status !== "running") {
+      return;
+    }
+    renderTimerLive(Date.now());
+    if (state.activeSession !== null && state.activeSession.status === "running") {
+      state.rafId = window.requestAnimationFrame(tick);
+    }
+  };
+
+  state.rafId = window.requestAnimationFrame(tick);
+}
+
+function setTimerMode(nextMode) {
+  if (state.activeSession !== null) {
+    return;
+  }
+  const normalized = Core.normalizeTimerMode(nextMode);
+  state.timerMode = normalized;
+  saveTimerModeSetting(normalized);
+  renderTimerModeControls();
+  renderTimerLive(Date.now());
+}
+
+function setCountdownPreset(minutes) {
+  const normalized = Core.normalizeCountdownMinutes(Number(minutes));
+  state.countdownMinutes = normalized;
+  saveCountdownMinutesSetting(normalized);
+  renderTimerModeControls();
+  renderTimerLive(Date.now());
+}
+
+function persistActiveNoteNow() {
+  if (state.noteSaveTimeoutId !== null) {
+    window.clearTimeout(state.noteSaveTimeoutId);
+    state.noteSaveTimeoutId = null;
+  }
+  if (state.activeSession === null) {
+    return;
+  }
+  const nextNote = state.sessionNoteDraft;
+  const updated = Object.assign({}, state.activeSession);
+  if (nextNote.length > 0) {
+    updated.note = nextNote;
+  } else {
+    delete updated.note;
+  }
+  state.activeSession = updated;
+  saveActiveSession(state.activeSession);
+}
+
+function handleSessionNoteInput() {
+  state.sessionNoteDraft = elements.sessionNoteInput.value;
+  if (state.activeSession === null) {
+    return;
+  }
+  if (state.noteSaveTimeoutId !== null) {
+    window.clearTimeout(state.noteSaveTimeoutId);
+  }
+  state.noteSaveTimeoutId = window.setTimeout(persistActiveNoteNow, NOTE_SAVE_DEBOUNCE_MS);
 }
 
 function startSession() {
@@ -573,13 +595,23 @@ function startSession() {
   }
 
   closeInlineAddLabel();
-
   const labelToUse = state.selectedLabel || state.labels[0];
   state.selectedLabel = labelToUse;
-  state.activeSession = Core.createRunningSession(labelToUse, Date.now(), state.selectedMode);
+
+  const opts = {
+    note: elements.sessionNoteInput.value,
+  };
+  if (state.timerMode === "countdown") {
+    opts.timerMode = "countdown";
+    opts.targetDurationMs = state.countdownMinutes * 60 * 1000;
+  }
+
+  state.sessionNoteDraft = opts.note;
+  state.activeSession = Core.createRunningSession(labelToUse, Date.now(), state.selectedMode, opts);
+  state.isFinishingCountdown = false;
 
   saveActiveSession(state.activeSession);
-  startDisplayRefresh();
+  startAnimationLoop();
   requestWakeLock();
   resetImmersiveTimer();
   renderAll();
@@ -597,6 +629,7 @@ function toggleSessionMode(modeChoice) {
   }
 
   renderModeSelector();
+  renderTimerLive(Date.now());
 }
 
 function pauseSession() {
@@ -604,10 +637,10 @@ function pauseSession() {
     return;
   }
 
+  persistActiveNoteNow();
   state.activeSession = Core.pauseRunningSession(state.activeSession, Date.now());
-
   saveActiveSession(state.activeSession);
-  stopDisplayRefresh();
+  stopAnimationLoop();
   releaseWakeLock();
   exitImmersiveMode();
   renderAll();
@@ -619,9 +652,9 @@ function resumeSession() {
   }
 
   state.activeSession = Core.resumePausedSession(state.activeSession, Date.now());
-
+  state.isFinishingCountdown = false;
   saveActiveSession(state.activeSession);
-  startDisplayRefresh();
+  startAnimationLoop();
   requestWakeLock();
   resetImmersiveTimer();
   renderAll();
@@ -637,21 +670,34 @@ function toggleStartPauseResume() {
   }
 }
 
-function finishSession() {
+function finishSession(options) {
   if (state.activeSession === null) {
     return;
+  }
+  const opts = options || {};
+  const isCompletedBlock = Boolean(opts.completedBlock);
+  const currentNote = elements.sessionNoteInput.value;
+
+  if (state.noteSaveTimeoutId !== null) {
+    window.clearTimeout(state.noteSaveTimeoutId);
+    state.noteSaveTimeoutId = null;
   }
 
   const outcome = Core.computeFinishOutcome(state.activeSession, Date.now(), {
     crypto: window.crypto,
+    note: currentNote,
   });
   const previousActiveSession = outcome.previousActiveSession;
   const durationSeconds = outcome.durationSeconds;
   const sessionLabel = previousActiveSession.label;
 
   state.activeSession = null;
+  state.sessionNoteDraft = "";
+  elements.sessionNoteInput.value = "";
+  state.isFinishingCountdown = false;
+
   saveActiveSession(null);
-  stopDisplayRefresh();
+  stopAnimationLoop();
   releaseWakeLock();
   exitImmersiveMode();
 
@@ -662,12 +708,12 @@ function finishSession() {
   }
 
   const savedSession = outcome.savedSession;
-
   state.sessions.push(savedSession);
   persistSessionPut(savedSession);
   renderAll();
 
-  showToast("Saved " + sessionLabel + " · " + formatReadableDuration(durationSeconds), {
+  const verb = isCompletedBlock ? "Completed " : "Saved ";
+  showToast(verb + sessionLabel + " · " + Core.fmtSessionDur(durationSeconds), {
     durationMs: TOAST_UNDO_DURATION_MS,
     onUndo: function () {
       state.sessions = state.sessions.filter(function (session) {
@@ -675,18 +721,22 @@ function finishSession() {
       });
       persistSessionDelete(savedSession.id);
 
-      // Restore the interrupted session exactly as it was before Finish.
       state.activeSession = previousActiveSession;
       state.selectedLabel = previousActiveSession.label;
       state.selectedMode = previousActiveSession.mode || null;
+      state.sessionNoteDraft = previousActiveSession.note || "";
+      elements.sessionNoteInput.value = state.sessionNoteDraft;
+      if (previousActiveSession.timerMode === "countdown") {
+        state.timerMode = "countdown";
+      }
       saveActiveSession(state.activeSession);
 
       if (state.activeSession.status === "running") {
-        startDisplayRefresh();
+        startAnimationLoop();
         requestWakeLock();
         resetImmersiveTimer();
       } else {
-        stopDisplayRefresh();
+        stopAnimationLoop();
         releaseWakeLock();
         exitImmersiveMode();
       }
@@ -700,10 +750,18 @@ function discardSession() {
   if (state.activeSession === null) {
     return;
   }
+  if (state.noteSaveTimeoutId !== null) {
+    window.clearTimeout(state.noteSaveTimeoutId);
+    state.noteSaveTimeoutId = null;
+  }
 
   state.activeSession = null;
+  state.sessionNoteDraft = "";
+  elements.sessionNoteInput.value = "";
+  state.isFinishingCountdown = false;
+
   saveActiveSession(null);
-  stopDisplayRefresh();
+  stopAnimationLoop();
   releaseWakeLock();
   exitImmersiveMode();
   renderAll();
@@ -717,7 +775,6 @@ function deleteSession(sessionId) {
       break;
     }
   }
-
   if (deletedSession === null) {
     return;
   }
@@ -728,8 +785,7 @@ function deleteSession(sessionId) {
   persistSessionDelete(sessionId);
   renderAll();
 
-  const readableDuration = formatReadableDuration(deletedSession.durationSeconds);
-  showToast("Deleted " + deletedSession.label + " · " + readableDuration, {
+  showToast("Deleted " + deletedSession.label + " · " + Core.fmtSessionDur(deletedSession.durationSeconds), {
     durationMs: TOAST_UNDO_DURATION_MS,
     onUndo: function () {
       const alreadyExists = state.sessions.some(function (session) {
@@ -744,45 +800,48 @@ function deleteSession(sessionId) {
   });
 }
 
-function updateDailyGoal(rawValue, options) {
-  const opts = options || {};
-  const trimmed = String(rawValue).trim();
+function syncGoalPickerInputs() {
+  const hm = Core.minutesToHoursMinutes(state.goalMinutes);
+  if (document.activeElement !== elements.goalHoursInput) {
+    elements.goalHoursInput.value = Core.padTwoDigits(hm.hours);
+  }
+  if (document.activeElement !== elements.goalMinutesInput) {
+    elements.goalMinutesInput.value = Core.padTwoDigits(hm.minutes);
+  }
+}
 
-  if (!/^\d+$/.test(trimmed)) {
-    setFeedback(elements.goalFeedback, "Enter a whole number of at least 1 minute.", "error");
+function commitGoalFromPicker() {
+  const result = Core.hoursMinutesToMinutes(
+    elements.goalHoursInput.value,
+    elements.goalMinutesInput.value
+  );
+
+  if (!result.valid) {
+    setFeedback(elements.goalFeedback, result.error, "error");
+    const hm = Core.minutesToHoursMinutes(state.goalMinutes);
+    elements.goalHoursInput.value = Core.padTwoDigits(hm.hours);
+    elements.goalMinutesInput.value = Core.padTwoDigits(hm.minutes);
     return false;
   }
 
-  const parsed = Number(trimmed);
-  if (!Number.isSafeInteger(parsed) || parsed < 1) {
-    setFeedback(elements.goalFeedback, "Enter a whole number of at least 1 minute.", "error");
-    return false;
-  }
-
-  state.goalMinutes = parsed;
+  state.goalMinutes = result.totalMinutes;
   saveGoalMinutes(state.goalMinutes);
-  elements.goalInput.value = String(state.goalMinutes);
-
-  if (opts.silent !== true) {
-    setFeedback(elements.goalFeedback, "Goal set to " + state.goalMinutes + " min.", "success");
-  } else {
-    setFeedback(elements.goalFeedback, "", "");
-  }
-
+  const hm = Core.minutesToHoursMinutes(state.goalMinutes);
+  elements.goalHoursInput.value = Core.padTwoDigits(hm.hours);
+  elements.goalMinutesInput.value = Core.padTwoDigits(hm.minutes);
+  setFeedback(elements.goalFeedback, "", "");
   renderAll();
   return true;
 }
 
 function addCustomLabel(rawInput, feedbackElement) {
   const trimmed = rawInput.trim();
-
   if (trimmed.length === 0) {
-    setFeedback(feedbackElement, "Enter a label name.", "error");
+    setFeedback(feedbackElement, "Enter a subject name.", "error");
     return false;
   }
-
-  if (hasLabelCaseInsensitive(state.labels, trimmed)) {
-    setFeedback(feedbackElement, "That label already exists.", "error");
+  if (Core.hasLabelCaseInsensitive(state.labels, trimmed)) {
+    setFeedback(feedbackElement, "That subject already exists.", "error");
     return false;
   }
 
@@ -793,16 +852,17 @@ function addCustomLabel(rawInput, feedbackElement) {
     state.selectedLabel = trimmed;
     setFeedback(feedbackElement, "", "");
   } else {
-    setFeedback(feedbackElement, "Added " + trimmed + ". Available after finishing.", "info");
+    setFeedback(feedbackElement, "Added " + trimmed + ".", "success");
   }
 
-  renderLabels({ scrollToSelected: true });
+  renderLabels();
+  renderStudyLog();
   return true;
 }
 
 function deleteLabel(labelToDelete) {
   if (state.labels.length <= 1) {
-    setFeedback(elements.settingsLabelFeedback, "Keep at least one label.", "error");
+    setFeedback(elements.settingsLabelFeedback, "Keep at least one subject.", "error");
     return;
   }
 
@@ -820,6 +880,7 @@ function deleteLabel(labelToDelete) {
   setFeedback(elements.settingsLabelFeedback, "", "");
   renderLabels();
   renderSubjectBreakdown();
+  renderStudyLog();
 }
 
 function updateLabelTarget(labelName, rawHours, inputElement) {
@@ -853,19 +914,12 @@ function updateExamFromInputs() {
   const hasAnyValue = rawName.length > 0 || rawDate.length > 0;
   elements.examClearButton.hidden = !hasAnyValue;
 
-  if (!hasAnyValue) {
+  if (!hasAnyValue || rawName.length === 0 || rawDate.length === 0) {
     state.exam = null;
     saveExam(null);
     setFeedback(elements.examFeedback, "", "");
     renderExamCountdown();
-    return;
-  }
-
-  if (rawName.length === 0 || rawDate.length === 0) {
-    state.exam = null;
-    saveExam(null);
-    setFeedback(elements.examFeedback, "", "");
-    renderExamCountdown();
+    renderKpiCards();
     return;
   }
 
@@ -879,6 +933,7 @@ function updateExamFromInputs() {
   saveExam(state.exam);
   setFeedback(elements.examFeedback, "", "");
   renderExamCountdown();
+  renderKpiCards();
 }
 
 function clearExam() {
@@ -889,6 +944,68 @@ function clearExam() {
   saveExam(null);
   setFeedback(elements.examFeedback, "", "");
   renderExamCountdown();
+  renderKpiCards();
+}
+
+function isUsingDefaultLabels() {
+  if (state.labels.length !== DEFAULT_LABELS.length) {
+    return false;
+  }
+  for (let i = 0; i < DEFAULT_LABELS.length; i += 1) {
+    if (state.labels[i].toLowerCase() !== DEFAULT_LABELS[i].toLowerCase()) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function applyExamPreset(presetConfig) {
+  const nextExam = Core.normalizeExam({
+    name: presetConfig.name,
+    date: presetConfig.date,
+  });
+  if (!nextExam) {
+    return;
+  }
+
+  state.exam = nextExam;
+  saveExam(state.exam);
+
+  if (typeof presetConfig.goalMinutes === "number" && presetConfig.goalMinutes >= 1) {
+    state.goalMinutes = Math.round(presetConfig.goalMinutes);
+    saveGoalMinutes(state.goalMinutes);
+  }
+
+  if (Array.isArray(presetConfig.subjects) && presetConfig.subjects.length > 0) {
+    const cleanIncoming = Core.normalizeLabels(presetConfig.subjects).labels;
+    if (isUsingDefaultLabels()) {
+      state.labels = cleanIncoming;
+    } else {
+      state.labels = Core.mergeLabels(state.labels, cleanIncoming);
+    }
+    saveLabels(state.labels);
+
+    if (state.activeSession === null) {
+      state.selectedLabel = cleanIncoming[0];
+    }
+  }
+
+  if (presetConfig.labelTargets && typeof presetConfig.labelTargets === "object") {
+    const mergedTargets = Object.assign(
+      {},
+      state.labelTargets,
+      Core.normalizeLabelTargets(presetConfig.labelTargets, state.labels)
+    );
+    state.labelTargets = mergedTargets;
+    saveLabelTargets(state.labelTargets);
+  }
+
+  elements.examNameInput.value = state.exam.name;
+  elements.examDateInput.value = state.exam.date;
+  syncGoalPickerInputs();
+  closePresetsDialog();
+  renderAll();
+  showToast("Applied " + state.exam.name, { durationMs: TOAST_INFO_DURATION_MS });
 }
 
 // ==========================================================================
@@ -925,7 +1042,7 @@ function exportBackupJson() {
     setFeedback(elements.backupFeedback, "Exported " + fileName, "success");
   } catch (error) {
     console.warn("Could not export backup JSON:", error);
-    setFeedback(elements.backupFeedback, "Could not export backup. Try again.", "error");
+    setFeedback(elements.backupFeedback, "Could not export backup.", "error");
   }
 }
 
@@ -945,7 +1062,7 @@ function handleImportFileChange(event) {
     try {
       parsed = JSON.parse(String(reader.result));
     } catch (error) {
-      setFeedback(elements.backupFeedback, "That file is not valid JSON.", "error");
+      setFeedback(elements.backupFeedback, "Invalid JSON file.", "error");
       return;
     }
 
@@ -966,16 +1083,15 @@ function handleImportFileChange(event) {
       validation
     );
     const summary =
-      "Merge this backup into your data?\n" +
       preview.addedCount + " new sessions · " +
       preview.skippedDuplicateCount + " duplicates skipped · " +
-      preview.labels.length + " labels · " +
-      preview.goalMinutes + " min goal";
+      preview.labels.length + " subjects · " +
+      Core.fmtHours(preview.goalMinutes * 60) + " goal";
 
     openConfirmDialog({
       title: "Import backup",
       message: summary,
-      confirmLabel: "Merge backup",
+      confirmLabel: "Merge",
       destructive: false,
       onConfirm: function () {
         const merged = Core.mergeImportedBackup(
@@ -998,7 +1114,7 @@ function handleImportFileChange(event) {
           state.selectedLabel = state.labels[0];
         }
 
-        elements.goalInput.value = String(state.goalMinutes);
+        syncGoalPickerInputs();
         renderAll();
 
         storageClient
@@ -1013,26 +1129,18 @@ function handleImportFileChange(event) {
             if (ok) {
               state.storageWarnings = [];
               renderStorageWarning();
-              const message =
+              const msg =
                 merged.addedCount === 0 && merged.skippedDuplicateCount > 0
                   ? "No new sessions (" + merged.skippedDuplicateCount + " already saved)."
-                  : "Imported " + merged.addedCount + " sessions.";
-              setFeedback(elements.backupFeedback, message, "success");
+                  : "Imported " + formatSessionCount(merged.addedCount) + ".";
+              setFeedback(elements.backupFeedback, msg, "success");
             } else {
-              setFeedback(
-                elements.backupFeedback,
-                "Loaded for this visit, but storage could not save all data.",
-                "error"
-              );
+              setFeedback(elements.backupFeedback, "Could not save all imported data.", "error");
             }
           })
           .catch(function (error) {
             console.warn("Could not save imported backup:", error);
-            setFeedback(
-              elements.backupFeedback,
-              "Loaded for this visit, but storage could not save all data.",
-              "error"
-            );
+            setFeedback(elements.backupFeedback, "Could not save all imported data.", "error");
           });
       },
     });
@@ -1040,14 +1148,14 @@ function handleImportFileChange(event) {
 
   reader.onerror = function () {
     elements.importFileInput.value = "";
-    setFeedback(elements.backupFeedback, "Could not read that file.", "error");
+    setFeedback(elements.backupFeedback, "Could not read file.", "error");
   };
 
   reader.readAsText(file);
 }
 
 // ==========================================================================
-// 7. In-App Confirmation Dialog, Toast & Immersive Mode
+// 7. Toast, Dialogs & Immersive Mode
 // ==========================================================================
 function hideToast() {
   if (state.toastTimeoutId !== null) {
@@ -1072,11 +1180,8 @@ function showToast(message, options) {
   }
 
   elements.toast.hidden = false;
-
   const durationMs = typeof opts.durationMs === "number" ? opts.durationMs : TOAST_INFO_DURATION_MS;
-  state.toastTimeoutId = window.setTimeout(function () {
-    hideToast();
-  }, durationMs);
+  state.toastTimeoutId = window.setTimeout(hideToast, durationMs);
 }
 
 function exitImmersiveMode() {
@@ -1084,15 +1189,11 @@ function exitImmersiveMode() {
     window.clearTimeout(state.immersiveTimeoutId);
     state.immersiveTimeoutId = null;
   }
-  if (document.body.classList.contains("is-immersive")) {
-    document.body.classList.remove("is-immersive");
-  }
+  document.body.classList.remove("is-immersive");
 }
 
 function resetImmersiveTimer() {
-  if (document.body.classList.contains("is-immersive")) {
-    document.body.classList.remove("is-immersive");
-  }
+  document.body.classList.remove("is-immersive");
   if (state.immersiveTimeoutId !== null) {
     window.clearTimeout(state.immersiveTimeoutId);
     state.immersiveTimeoutId = null;
@@ -1119,16 +1220,105 @@ function resetImmersiveTimer() {
   }, IMMERSIVE_IDLE_DELAY_MS);
 }
 
-function isDialogOpen() {
-  return !elements.confirmBackdrop.hidden || !elements.shortcutsBackdrop.hidden;
+function isAnyDialogOpen() {
+  return (
+    !elements.confirmBackdrop.hidden ||
+    !elements.shortcutsBackdrop.hidden ||
+    !elements.presetsBackdrop.hidden
+  );
 }
 
-function isShortcutsDialogOpen() {
-  return !elements.shortcutsBackdrop.hidden;
+function renderPresetsGrid() {
+  elements.presetsGrid.textContent = "";
+
+  for (let i = 0; i < Core.EXAM_PRESETS.length; i += 1) {
+    const preset = Core.EXAM_PRESETS[i];
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "preset-card";
+
+    const title = document.createElement("span");
+    title.className = "preset-card-title";
+    title.textContent = preset.shortName;
+
+    const meta = document.createElement("span");
+    meta.className = "preset-card-meta tabular-nums";
+    meta.textContent = preset.name + " · " + Core.fmtHours(preset.goalMinutes * 60);
+
+    const subjects = document.createElement("span");
+    subjects.className = "preset-card-subjects";
+    subjects.textContent = preset.subjects.join(", ");
+
+    card.appendChild(title);
+    card.appendChild(meta);
+    card.appendChild(subjects);
+
+    card.addEventListener("click", function () {
+      applyExamPreset({
+        name: preset.name,
+        date: Core.getPresetExamDate(preset.daysAhead),
+        goalMinutes: preset.goalMinutes,
+        subjects: preset.subjects,
+        labelTargets: preset.labelTargets,
+      });
+    });
+
+    elements.presetsGrid.appendChild(card);
+  }
+
+  // Custom preset card
+  const customCard = document.createElement("button");
+  customCard.type = "button";
+  customCard.className = "preset-card";
+
+  const customTitle = document.createElement("span");
+  customTitle.className = "preset-card-title";
+  customTitle.textContent = "Custom";
+
+  const customMeta = document.createElement("span");
+  customMeta.className = "preset-card-meta";
+  customMeta.textContent = "Own exam, date & subjects";
+
+  customCard.appendChild(customTitle);
+  customCard.appendChild(customMeta);
+
+  customCard.addEventListener("click", function () {
+    elements.presetsGrid.hidden = true;
+    elements.customPresetForm.hidden = false;
+    elements.customExamName.value = state.exam ? state.exam.name : "";
+    elements.customExamDate.value = state.exam ? state.exam.date : Core.getPresetExamDate(90);
+    const currentHours = Math.round((state.goalMinutes / 60) * 10) / 10;
+    elements.customExamGoal.value = String(currentHours);
+    elements.customExamSubjects.value = state.labels.join(", ");
+    setFeedback(elements.customPresetFeedback, "", "");
+    elements.customExamName.focus();
+  });
+
+  elements.presetsGrid.appendChild(customCard);
+}
+
+function openPresetsDialog() {
+  state.dialogLastFocus = document.activeElement;
+  renderPresetsGrid();
+  elements.presetsGrid.hidden = false;
+  elements.customPresetForm.hidden = true;
+  elements.presetsBackdrop.hidden = false;
+  elements.presetsCloseButton.focus();
+}
+
+function closePresetsDialog() {
+  if (elements.presetsBackdrop.hidden) {
+    return;
+  }
+  elements.presetsBackdrop.hidden = true;
+  if (state.dialogLastFocus && typeof state.dialogLastFocus.focus === "function") {
+    state.dialogLastFocus.focus();
+  }
+  state.dialogLastFocus = null;
 }
 
 function openShortcutsDialog() {
-  if (isShortcutsDialogOpen()) {
+  if (!elements.shortcutsBackdrop.hidden) {
     return;
   }
   state.dialogLastFocus = document.activeElement;
@@ -1137,7 +1327,7 @@ function openShortcutsDialog() {
 }
 
 function closeShortcutsDialog() {
-  if (!isShortcutsDialogOpen()) {
+  if (elements.shortcutsBackdrop.hidden) {
     return;
   }
   elements.shortcutsBackdrop.hidden = true;
@@ -1150,14 +1340,12 @@ function closeShortcutsDialog() {
 function openConfirmDialog(options) {
   state.dialogLastFocus = document.activeElement;
   state.dialogOnConfirm = options.onConfirm || null;
-
   elements.confirmTitle.textContent = options.title || "Confirm";
   elements.confirmMessage.textContent = options.message || "";
   elements.confirmOkButton.textContent = options.confirmLabel || "Confirm";
   elements.confirmOkButton.className = options.destructive
     ? "btn btn-danger-solid"
     : "btn btn-primary";
-
   elements.confirmBackdrop.hidden = false;
   elements.confirmCancelButton.focus();
 }
@@ -1165,7 +1353,6 @@ function openConfirmDialog(options) {
 function closeConfirmDialog() {
   elements.confirmBackdrop.hidden = true;
   state.dialogOnConfirm = null;
-
   if (state.dialogLastFocus && typeof state.dialogLastFocus.focus === "function") {
     state.dialogLastFocus.focus();
   }
@@ -1195,10 +1382,11 @@ function renderStorageWarning() {
   elements.storageWarning.hidden = false;
 }
 
-function switchView(viewName) {
+function switchView(viewName, options) {
   if (!elements.views[viewName]) {
     return;
   }
+  const opts = options || {};
 
   state.currentView = viewName;
   document.body.setAttribute("data-view", viewName);
@@ -1220,16 +1408,16 @@ function switchView(viewName) {
     }
   }
 
-  // Re-measure chart when switching to Insights so SVG text stays crisp.
   if (viewName === "insights") {
-    renderWeeklyChart();
-    renderSubjectBreakdown();
-    renderSessionModes();
-    renderExamCountdown();
+    renderInsights();
+    if (opts.scrollToStudyLog && elements.studyLogPanel) {
+      window.requestAnimationFrame(function () {
+        elements.studyLogPanel.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
   }
 
   if (viewName === "focus") {
-    updateLabelStripFades();
     resetImmersiveTimer();
   } else {
     exitImmersiveMode();
@@ -1262,52 +1450,14 @@ function renderInstallSection() {
   elements.installSection.hidden = !(showPrompt || showIos);
 }
 
-// Toggle 24px left/right edge fade masks only on sides that have hidden overflow.
-function updateLabelStripFades() {
-  const scroller = elements.labelChipsScroll;
-  if (!scroller || elements.labelStripWrapper.hidden) {
-    return;
-  }
-
-  const maxScroll = scroller.scrollWidth - scroller.clientWidth;
-  const hasLeftOverflow = maxScroll > 2 && scroller.scrollLeft > 2;
-  const hasRightOverflow = maxScroll > 2 && scroller.scrollLeft < maxScroll - 2;
-
-  scroller.setAttribute("data-fade-left", hasLeftOverflow ? "true" : "false");
-  scroller.setAttribute("data-fade-right", hasRightOverflow ? "true" : "false");
-}
-
-function scrollSelectedChipIntoView(behavior) {
-  const scroller = elements.labelChipsScroll;
-  if (!scroller || elements.labelStripWrapper.hidden) {
-    return;
-  }
-
-  const selectedChip = elements.labelChips.querySelector(".chip.is-selected");
-  if (!selectedChip) {
-    return;
-  }
-
-  if (typeof selectedChip.scrollIntoView === "function") {
-    selectedChip.scrollIntoView({
-      behavior: behavior || "smooth",
-      inline: "nearest",
-      block: "nearest",
-    });
-  }
-  updateLabelStripFades();
-}
-
-// Render label chips on Focus view (replaced by static label while running/paused)
-// AND manage-labels list on Settings view.
 function renderExamCountdown() {
   const countdown = Core.getExamCountdown(state.exam);
-  const text = countdown ? countdown.text : "";
+  const pillText = Core.formatCountdownPillText(countdown);
   const isHidden = !countdown;
 
-  elements.focusExamCountdown.textContent = text;
+  elements.focusExamCountdown.textContent = pillText;
   elements.focusExamCountdown.hidden = isHidden;
-  elements.insightsExamCountdown.textContent = text;
+  elements.insightsExamCountdown.textContent = pillText;
   elements.insightsExamCountdown.hidden = isHidden;
 }
 
@@ -1328,6 +1478,27 @@ function renderExamSettings() {
   }
 }
 
+function renderTimerModeControls() {
+  const activeMode = getActiveTimerMode();
+  const isLocked = state.activeSession !== null;
+
+  for (let i = 0; i < elements.timerModeButtons.length; i += 1) {
+    const btn = elements.timerModeButtons[i];
+    const mode = btn.getAttribute("data-timer-mode");
+    btn.setAttribute("aria-pressed", mode === activeMode ? "true" : "false");
+    btn.disabled = isLocked;
+  }
+
+  // Show compact preset chips only in Study Block mode when idle.
+  elements.countdownPresetsRow.hidden = !(activeMode === "countdown" && !isLocked);
+
+  for (let i = 0; i < elements.countdownPresetButtons.length; i += 1) {
+    const btn = elements.countdownPresetButtons[i];
+    const mins = Number(btn.getAttribute("data-countdown-preset"));
+    btn.setAttribute("aria-pressed", mins === state.countdownMinutes ? "true" : "false");
+  }
+}
+
 function renderModeSelector() {
   const activeMode =
     state.activeSession !== null ? state.activeSession.mode : state.selectedMode;
@@ -1336,6 +1507,514 @@ function renderModeSelector() {
     const mode = btn.getAttribute("data-mode");
     btn.setAttribute("aria-pressed", mode === activeMode ? "true" : "false");
   }
+}
+
+function renderLabels() {
+  const isLocked = state.activeSession !== null;
+  elements.labelStripWrapper.hidden = isLocked;
+  elements.activeSessionLabel.hidden = !isLocked;
+
+  if (isLocked) {
+    closeInlineAddLabel();
+    elements.activeSessionLabel.textContent = state.activeSession.label;
+  } else {
+    elements.activeSessionLabel.textContent = "";
+    elements.labelChips.textContent = "";
+    for (let i = 0; i < state.labels.length; i += 1) {
+      const labelText = state.labels[i];
+      const isSelected = labelText === state.selectedLabel;
+
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = isSelected ? "chip is-selected" : "chip";
+      chip.setAttribute("role", "radio");
+      chip.setAttribute("aria-checked", isSelected ? "true" : "false");
+      chip.textContent = labelText;
+      chip.addEventListener("click", function () {
+        state.selectedLabel = labelText;
+        renderLabels();
+        renderTimerLive(Date.now());
+      });
+      elements.labelChips.appendChild(chip);
+    }
+  }
+
+  // Settings subject rows (ONLY subject name, numeric target box, delete button)
+  elements.settingsLabelsList.textContent = "";
+  for (let i = 0; i < state.labels.length; i += 1) {
+    const labelText = state.labels[i];
+    const row = document.createElement("li");
+    row.className = "manage-label-row";
+
+    const nameSpan = document.createElement("span");
+    nameSpan.className = "manage-label-name";
+    nameSpan.textContent = labelText;
+
+    const targetInput = document.createElement("input");
+    targetInput.type = "number";
+    targetInput.className = "label-target-input tabular-nums";
+    targetInput.placeholder = "—";
+    targetInput.min = "0.25";
+    targetInput.step = "0.25";
+    targetInput.inputMode = "decimal";
+    targetInput.setAttribute("aria-label", "Weekly target hours for " + labelText);
+    const existingTargetMinutes = state.labelTargets[labelText];
+    targetInput.value = existingTargetMinutes ? Core.formatTargetHours(existingTargetMinutes) : "";
+    targetInput.addEventListener("change", function () {
+      updateLabelTarget(labelText, targetInput.value, targetInput);
+    });
+    targetInput.addEventListener("keydown", function (event) {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        targetInput.blur();
+      }
+    });
+
+    const deleteBtn = document.createElement("button");
+    deleteBtn.type = "button";
+    deleteBtn.className = "icon-btn icon-btn-sm icon-btn-delete";
+    deleteBtn.disabled = state.labels.length <= 1;
+    deleteBtn.setAttribute("aria-label", "Remove subject " + labelText);
+    deleteBtn.appendChild(createTrashIcon());
+    deleteBtn.addEventListener("click", function () {
+      openConfirmDialog({
+        title: "Remove subject",
+        message: 'Remove "' + labelText + '"? Past sessions keep this subject.',
+        confirmLabel: "Remove",
+        destructive: true,
+        onConfirm: function () {
+          deleteLabel(labelText);
+        },
+      });
+    });
+
+    row.appendChild(nameSpan);
+    row.appendChild(targetInput);
+    row.appendChild(deleteBtn);
+    elements.settingsLabelsList.appendChild(row);
+  }
+}
+
+function createTrashIcon() {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "icon icon-sm");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.5");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+
+  const paths = [
+    ["line", { x1: "4", y1: "7", x2: "20", y2: "7" }],
+    ["path", { d: "M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3" }],
+    ["path", { d: "M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13" }],
+  ];
+  for (let i = 0; i < paths.length; i += 1) {
+    const el = document.createElementNS(SVG_NS, paths[i][0]);
+    const attrs = paths[i][1];
+    const keys = Object.keys(attrs);
+    for (let j = 0; j < keys.length; j += 1) {
+      el.setAttribute(keys[j], attrs[keys[j]]);
+    }
+    svg.appendChild(el);
+  }
+  return svg;
+}
+
+function updateDocumentTitle(formattedTime) {
+  let nextTitle = DEFAULT_TITLE;
+  if (state.activeSession !== null) {
+    nextTitle =
+      state.activeSession.status === "running"
+        ? formattedTime + " · Focus"
+        : formattedTime + " · Paused";
+  }
+  if (state.lastRenderedTitle !== nextTitle) {
+    document.title = nextTitle;
+    state.lastRenderedTitle = nextTitle;
+  }
+}
+
+function triggerGoalPulseOnce() {
+  if (state.goalPulseTimeoutId !== null) {
+    window.clearTimeout(state.goalPulseTimeoutId);
+  }
+  elements.timerRingShell.classList.remove("is-goal-pulse");
+  void elements.timerRingShell.offsetWidth;
+  elements.timerRingShell.classList.add("is-goal-pulse");
+  state.goalPulseTimeoutId = window.setTimeout(function () {
+    elements.timerRingShell.classList.remove("is-goal-pulse");
+    state.goalPulseTimeoutId = null;
+  }, 620);
+}
+
+// Smooth 60fps ring & traveling dot update.
+function renderTimerLive(nowMs) {
+  const referenceNow = typeof nowMs === "number" ? nowMs : Date.now();
+  const session = state.activeSession;
+  const activeTimerMode = getActiveTimerMode();
+  const timerState = session === null ? "idle" : session.status;
+  elements.timerRingShell.setAttribute("data-state", timerState);
+
+  const todayStats = getTodaySecondsWithLive(referenceNow);
+  const dailyGoalSeconds = state.goalMinutes * 60;
+  const dailyGoalMs = dailyGoalSeconds * 1000;
+  const dailyRing = Core.calculateDailyGoalRingProgress(
+    todayStats.loggedMs,
+    todayStats.liveMs,
+    dailyGoalMs
+  );
+
+  if (dailyRing.isOvertime || todayStats.totalSeconds >= dailyGoalSeconds) {
+    if (!state.wasGoalReached && session !== null) {
+      triggerGoalPulseOnce();
+    }
+    state.wasGoalReached = true;
+  } else {
+    state.wasGoalReached = false;
+  }
+
+  let formattedClock = { text: "00:00", isLong: false };
+  let dotFraction = 0;
+
+  if (activeTimerMode === "countdown") {
+    const fallbackMs = state.countdownMinutes * 60 * 1000;
+    const cd = Core.getCountdownState(session, referenceNow, fallbackMs);
+
+    if (
+      session !== null &&
+      session.status === "running" &&
+      cd.isComplete &&
+      !state.isFinishingCountdown
+    ) {
+      state.isFinishingCountdown = true;
+      elements.ringProgressArc.style.strokeDashoffset = "0";
+      elements.ringOvertimeArc.style.strokeDashoffset = String(RING_CIRCUMFERENCE);
+      elements.timerTickDotOrbit.style.transform = "rotate(360deg)";
+      elements.timerDisplay.textContent = "00:00";
+      finishSession({ completedBlock: true });
+      return;
+    }
+
+    formattedClock = Core.formatClockDisplay(cd.remainingMs);
+    dotFraction = cd.progressFraction;
+    elements.ringProgressArc.style.strokeDashoffset = String(
+      RING_CIRCUMFERENCE * (1 - cd.progressFraction)
+    );
+    elements.ringOvertimeArc.style.strokeDashoffset = String(RING_CIRCUMFERENCE);
+    elements.timerRingShell.classList.remove("is-overtime");
+  } else {
+    const elapsedMs = Core.getElapsedMilliseconds(session, referenceNow);
+    formattedClock = Core.formatClockDisplay(elapsedMs);
+    dotFraction = dailyRing.dotFraction;
+    elements.ringProgressArc.style.strokeDashoffset = String(
+      RING_CIRCUMFERENCE * (1 - dailyRing.baseFraction)
+    );
+    elements.ringOvertimeArc.style.strokeDashoffset = String(
+      RING_CIRCUMFERENCE * (1 - dailyRing.overtimeFraction)
+    );
+    elements.timerRingShell.classList.toggle("is-overtime", dailyRing.isOvertime);
+  }
+
+  elements.timerTickDotOrbit.style.transform = "rotate(" + (dotFraction * 360).toFixed(3) + "deg)";
+
+  // Context line inside ring: "Polity · Learn" or just "Polity"
+  const activeSubject = session !== null ? session.label : state.selectedLabel || state.labels[0] || "";
+  const activeMode = session !== null ? session.mode : state.selectedMode;
+  const modeLabel = Core.formatSessionModeLabel(activeMode);
+  let contextText = modeLabel ? activeSubject + " · " + modeLabel : activeSubject;
+  if (timerState === "paused") {
+    contextText = contextText ? contextText + " · Paused" : "Paused";
+  }
+
+  if (state.lastRenderedStatusText !== contextText) {
+    elements.timerStatus.textContent = contextText;
+    state.lastRenderedStatusText = contextText;
+  }
+
+  if (state.lastRenderedClockText !== formattedClock.text) {
+    elements.timerDisplay.textContent = formattedClock.text;
+    elements.timerDisplay.classList.toggle("is-long", formattedClock.isLong);
+    state.lastRenderedClockText = formattedClock.text;
+  }
+
+  const ratioText = Core.fmtRatio(todayStats.totalSeconds, dailyGoalSeconds);
+  if (state.lastRenderedMetaText !== ratioText) {
+    elements.timerRingMeta.textContent = ratioText;
+    elements.panelGoalRatioButton.textContent = ratioText;
+    state.lastRenderedMetaText = ratioText;
+  }
+
+  // Sync desktop right rail daily goal bar (with overtime overlay)
+  elements.panelGoalFill.style.width = Math.round(dailyRing.baseFraction * 100) + "%";
+  elements.panelGoalOvertimeFill.style.width = dailyRing.isOvertime
+    ? Math.round(dailyRing.overtimeFraction * 100) + "%"
+    : "0%";
+  elements.panelGoalBar.setAttribute("aria-valuenow", String(Math.min(100, Math.round(dailyRing.baseFraction * 100))));
+
+  updateDocumentTitle(formattedClock.text);
+}
+
+function renderTimerControls() {
+  const session = state.activeSession;
+
+  if (session === null) {
+    elements.primaryTimerButton.textContent = "Start";
+    elements.primaryTimerButton.classList.remove("is-pause");
+    elements.finishTimerButton.hidden = true;
+    elements.discardTimerButton.hidden = true;
+  } else if (session.status === "running") {
+    elements.primaryTimerButton.textContent = "Pause";
+    elements.primaryTimerButton.classList.add("is-pause");
+    elements.finishTimerButton.hidden = false;
+    elements.discardTimerButton.hidden = false;
+  } else {
+    elements.primaryTimerButton.textContent = "Resume";
+    elements.primaryTimerButton.classList.remove("is-pause");
+    elements.finishTimerButton.hidden = false;
+    elements.discardTimerButton.hidden = false;
+  }
+}
+
+function createSessionRowElement(session) {
+  const row = document.createElement("li");
+  row.className = "session-row";
+
+  const main = document.createElement("div");
+  main.className = "session-main";
+
+  const titleRow = document.createElement("div");
+  titleRow.className = "session-title-row";
+
+  const labelEl = document.createElement("span");
+  labelEl.className = "session-label";
+  labelEl.textContent = session.label;
+  titleRow.appendChild(labelEl);
+
+  const modeLabel = Core.formatSessionModeLabel(session.mode);
+  if (modeLabel) {
+    const modeTag = document.createElement("span");
+    modeTag.className = "session-mode-tag";
+    modeTag.textContent = modeLabel;
+    titleRow.appendChild(modeTag);
+  }
+
+  const timeEl = document.createElement("span");
+  timeEl.className = "session-time tabular-nums";
+  timeEl.textContent = formatSessionStartTime(session);
+
+  main.appendChild(titleRow);
+  main.appendChild(timeEl);
+
+  const noteText = Core.normalizeSessionNote(session.note).trim();
+  if (noteText.length > 0) {
+    const noteEl = document.createElement("p");
+    noteEl.className = "session-note";
+    noteEl.textContent = noteText;
+    main.appendChild(noteEl);
+  }
+
+  const right = document.createElement("div");
+  right.className = "session-right";
+
+  const durationEl = document.createElement("span");
+  durationEl.className = "session-duration tabular-nums";
+  durationEl.textContent = Core.fmtSessionDur(session.durationSeconds);
+
+  const deleteBtn = document.createElement("button");
+  deleteBtn.type = "button";
+  deleteBtn.className = "icon-btn icon-btn-delete session-delete-btn";
+  deleteBtn.setAttribute(
+    "aria-label",
+    "Delete " + session.label + " session (" + durationEl.textContent + ")"
+  );
+  deleteBtn.appendChild(createTrashIcon());
+  deleteBtn.addEventListener("click", function () {
+    deleteSession(session.id);
+  });
+
+  right.appendChild(durationEl);
+  right.appendChild(deleteBtn);
+
+  row.appendChild(main);
+  row.appendChild(right);
+  return row;
+}
+
+function renderTodayAndStreak() {
+  const now = new Date();
+  const todayString = getLocalDateString(now);
+  const todaySessions = getSessionsForDate(todayString);
+  const loggedSeconds = Core.calculateTotalSeconds(todaySessions);
+  const totalFormatted = Core.fmtHours(loggedSeconds);
+
+  const streakDays = Core.calculateStreak(state.sessions, state.goalMinutes);
+  const hasStreak = streakDays >= 1;
+  const streakLabel = streakDays + "d streak";
+
+  elements.sidebarStreak.hidden = !hasStreak;
+  elements.sidebarFooter.hidden = !hasStreak;
+  elements.sidebarStreakText.textContent = hasStreak ? streakLabel : "";
+
+  const friendlyDate = formatFriendlyDate(now);
+  elements.panelTodayDate.textContent = hasStreak
+    ? friendlyDate + " · " + streakLabel
+    : friendlyDate;
+  elements.panelTodayTotal.textContent = totalFormatted;
+
+  elements.panelSessionsList.textContent = "";
+  if (todaySessions.length === 0) {
+    elements.panelTodayEmpty.hidden = false;
+    elements.panelSessionsList.hidden = true;
+  } else {
+    elements.panelTodayEmpty.hidden = true;
+    elements.panelSessionsList.hidden = false;
+    for (let i = 0; i < todaySessions.length; i += 1) {
+      elements.panelSessionsList.appendChild(createSessionRowElement(todaySessions[i]));
+    }
+  }
+}
+
+function renderKpiCards() {
+  const countdown = Core.getExamCountdown(state.exam);
+  if (countdown) {
+    if (countdown.status === "upcoming") {
+      elements.kpiExamValue.textContent = countdown.daysRemaining + "d";
+    } else if (countdown.status === "today") {
+      elements.kpiExamValue.textContent = "Today";
+    } else {
+      elements.kpiExamValue.textContent = "Done";
+    }
+    elements.kpiExamSub.textContent = formatTargetDateReadable(countdown.date);
+  } else {
+    elements.kpiExamValue.textContent = "—";
+    elements.kpiExamSub.textContent = "No exam set";
+  }
+
+  const dateStrings = getLastSevenDateStrings();
+  const totalsByDate = Core.groupSecondsByDate(state.sessions);
+  let weekTotalSeconds = 0;
+  for (let i = 0; i < dateStrings.length; i += 1) {
+    weekTotalSeconds += totalsByDate[dateStrings[i]] || 0;
+  }
+  const weekSessionCount = Core.countSessionsInDates(state.sessions, dateStrings);
+  const averageSeconds = Math.round(weekTotalSeconds / 7);
+  const streakDays = Core.calculateStreak(state.sessions, state.goalMinutes);
+  const bestStreak = Core.calculateBestStreak(state.sessions, state.goalMinutes);
+
+  elements.statWeekTotal.textContent = Core.fmtHours(weekTotalSeconds);
+  elements.statWeekSessions.textContent = formatSessionCount(weekSessionCount);
+  elements.statWeekAverage.textContent = Core.fmtHours(averageSeconds);
+  elements.statWeekGoal.textContent = "Goal " + Core.fmtHours(state.goalMinutes * 60);
+  elements.statStreak.textContent = streakDays + "d";
+  elements.statBestStreak.textContent = "Best " + bestStreak + "d";
+}
+
+function renderHeatmap() {
+  const gridData = Core.buildHeatmapGrid(state.sessions, new Date(), Core.HEATMAP_WEEKS);
+  elements.heatmapContainer.textContent = "";
+
+  // Find today's readout as quiet default.
+  state.heatmapDefaultReadout = "";
+  for (let w = 0; w < gridData.weeks.length; w += 1) {
+    for (let d = 0; d < gridData.weeks[w].length; d += 1) {
+      if (gridData.weeks[w][d].isToday) {
+        state.heatmapDefaultReadout = gridData.weeks[w][d].readout;
+      }
+    }
+  }
+  elements.heatmapReadout.textContent = state.heatmapPinnedReadout || state.heatmapDefaultReadout;
+
+  // Month labels row aligned exactly to 20px column step (16px cell + 4px gap)
+  const monthsRow = document.createElement("div");
+  monthsRow.className = "heatmap-months-row";
+  for (let i = 0; i < gridData.monthLabels.length; i += 1) {
+    const ml = gridData.monthLabels[i];
+    const span = document.createElement("span");
+    span.className = "heatmap-month-label";
+    span.textContent = ml.text;
+    span.style.left = 24 + ml.col * HEATMAP_CELL_STEP_PX + "px";
+    monthsRow.appendChild(span);
+  }
+
+  const body = document.createElement("div");
+  body.className = "heatmap-body";
+
+  // Left day labels: M, W, F on Mon(0), Wed(2), Fri(4)
+  const dayLabels = document.createElement("div");
+  dayLabels.className = "heatmap-day-labels";
+  const labelNames = ["M", "", "W", "", "F", "", ""];
+  for (let d = 0; d < 7; d += 1) {
+    const dl = document.createElement("span");
+    dl.className = "heatmap-day-label";
+    dl.textContent = labelNames[d];
+    dayLabels.appendChild(dl);
+  }
+
+  const grid = document.createElement("div");
+  grid.className = "heatmap-grid";
+  grid.setAttribute("role", "grid");
+  grid.setAttribute("aria-label", "20-week study consistency heatmap");
+
+  for (let w = 0; w < gridData.weeks.length; w += 1) {
+    const weekCol = document.createElement("div");
+    weekCol.className = "heatmap-week";
+
+    for (let d = 0; d < 7; d += 1) {
+      const cell = gridData.weeks[w][d];
+      const cellBtn = document.createElement("button");
+      cellBtn.type = "button";
+      let classes = "heat-cell heat-level-" + cell.level;
+      if (cell.isToday) {
+        classes += " is-today";
+      }
+      if (cell.isFuture) {
+        classes += " is-future";
+      }
+      cellBtn.className = classes;
+      cellBtn.setAttribute("data-date", cell.date);
+      cellBtn.setAttribute("data-level", String(cell.level));
+      if (!cell.isFuture) {
+        cellBtn.setAttribute("title", cell.readout);
+        cellBtn.setAttribute("aria-label", cell.readout);
+        cellBtn.addEventListener("mouseenter", function () {
+          elements.heatmapReadout.textContent = cell.readout;
+        });
+        cellBtn.addEventListener("mouseleave", function () {
+          elements.heatmapReadout.textContent = state.heatmapPinnedReadout || state.heatmapDefaultReadout;
+        });
+        cellBtn.addEventListener("focus", function () {
+          elements.heatmapReadout.textContent = cell.readout;
+        });
+        cellBtn.addEventListener("blur", function () {
+          elements.heatmapReadout.textContent = state.heatmapPinnedReadout || state.heatmapDefaultReadout;
+        });
+        cellBtn.addEventListener("click", function () {
+          state.heatmapPinnedReadout = cell.readout;
+          elements.heatmapReadout.textContent = cell.readout;
+        });
+      } else {
+        cellBtn.tabIndex = -1;
+        cellBtn.setAttribute("aria-hidden", "true");
+      }
+
+      weekCol.appendChild(cellBtn);
+    }
+
+    grid.appendChild(weekCol);
+  }
+
+  body.appendChild(dayLabels);
+  body.appendChild(grid);
+  elements.heatmapContainer.appendChild(monthsRow);
+  elements.heatmapContainer.appendChild(body);
+
+  // Scroll to newest weeks on narrow viewports so Today is visible immediately.
+  window.requestAnimationFrame(function () {
+    elements.heatmapScroll.scrollLeft = elements.heatmapScroll.scrollWidth;
+  });
 }
 
 function renderSubjectBreakdown() {
@@ -1369,25 +2048,35 @@ function renderSubjectBreakdown() {
     const meta = document.createElement("div");
     meta.className = "subject-row-meta";
 
+    const nameWrap = document.createElement("div");
+    nameWrap.className = "subject-name-wrap";
+
     const nameEl = document.createElement("span");
     nameEl.className = "subject-name";
     nameEl.textContent = entry.label;
+    nameWrap.appendChild(nameEl);
+
+    if (entry.isBehind) {
+      const behindEl = document.createElement("span");
+      behindEl.className = "subject-behind-tag";
+      behindEl.textContent = "· Behind";
+      nameWrap.appendChild(behindEl);
+    }
 
     const valueEl = document.createElement("span");
     valueEl.className = "subject-value tabular-nums";
-    const loggedText = formatShortMinutes(entry.loggedSeconds);
     if (entry.hasTarget) {
+      const loggedStr = Core.fmtHourValue(entry.loggedSeconds);
+      const targetStr = Core.fmtHours(entry.targetSeconds);
       const strong = document.createElement("strong");
-      strong.textContent = loggedText;
+      strong.textContent = loggedStr;
       valueEl.appendChild(strong);
-      valueEl.appendChild(
-        document.createTextNode(" / " + Core.formatTargetHours(entry.targetMinutes) + "h")
-      );
+      valueEl.appendChild(document.createTextNode(" / " + targetStr));
     } else {
-      valueEl.textContent = loggedText;
+      valueEl.textContent = Core.fmtHours(entry.loggedSeconds);
     }
 
-    meta.appendChild(nameEl);
+    meta.appendChild(nameWrap);
     meta.appendChild(valueEl);
 
     const track = document.createElement("div");
@@ -1416,13 +2105,13 @@ function renderSessionModes() {
 
   if (!split) {
     elements.sessionModesBar.textContent = "";
-    elements.sessionModesSummary.textContent = "";
+    elements.sessionModesLegend.textContent = "";
     elements.sessionModesPanel.hidden = true;
     return;
   }
 
   elements.sessionModesBar.textContent = "";
-  const summaryParts = [];
+  elements.sessionModesLegend.textContent = "";
   const ariaParts = [];
 
   for (let i = 0; i < split.entries.length; i += 1) {
@@ -1430,417 +2119,62 @@ function renderSessionModes() {
     if (entry.seconds <= 0) {
       continue;
     }
+
     const seg = document.createElement("span");
     seg.className = "mode-segment is-" + entry.mode;
     seg.style.width = entry.percent + "%";
     elements.sessionModesBar.appendChild(seg);
-    summaryParts.push(entry.label + " " + entry.percent + "%");
+
+    const legendItem = document.createElement("span");
+    legendItem.className = "mode-legend-item";
+
+    const dot = document.createElement("span");
+    dot.className = "mode-legend-dot is-" + entry.mode;
+
+    const name = document.createElement("span");
+    name.className = "mode-legend-name";
+    name.textContent = entry.label;
+
+    const stat = document.createElement("span");
+    stat.className = "tabular-nums";
+    stat.textContent = entry.percent + "% · " + Core.fmtHours(entry.seconds);
+
+    legendItem.appendChild(dot);
+    legendItem.appendChild(name);
+    legendItem.appendChild(stat);
+    elements.sessionModesLegend.appendChild(legendItem);
+
     ariaParts.push(entry.label + " " + entry.percent + " percent");
   }
 
-  elements.sessionModesBar.setAttribute("aria-label", "Session mode distribution: " + ariaParts.join(", "));
-  elements.sessionModesSummary.textContent = summaryParts.join(" · ");
+  elements.sessionModesBar.setAttribute("aria-label", "Study balance: " + ariaParts.join(", "));
   elements.sessionModesPanel.hidden = false;
 }
 
-function renderLabels(options) {
-  const opts = options || {};
-  const session = state.activeSession;
-  const isLocked = session !== null;
-  const displayLabels = state.labels.slice();
-
-  elements.labelStripWrapper.hidden = isLocked;
-  // Show static label in the exact same 40px header slot while running or paused
-  // so nothing shifts vertically across idle, running, and paused states.
-  elements.activeSessionLabel.hidden = !isLocked;
-
-  if (isLocked) {
-    closeInlineAddLabel();
-    elements.activeSessionLabel.textContent = session.label;
-  } else {
-    elements.activeSessionLabel.textContent = "";
-    elements.labelChips.textContent = "";
-    for (let i = 0; i < displayLabels.length; i += 1) {
-      const labelText = displayLabels[i];
-      const isSelected = labelText === state.selectedLabel;
-
-      const chip = document.createElement("button");
-      chip.type = "button";
-      chip.className = isSelected ? "chip is-selected" : "chip";
-      chip.setAttribute("role", "radio");
-      chip.setAttribute("aria-checked", isSelected ? "true" : "false");
-      chip.textContent = labelText;
-      chip.addEventListener("click", function () {
-        state.selectedLabel = labelText;
-        renderLabels({ scrollToSelected: true });
-      });
-      elements.labelChips.appendChild(chip);
-    }
-
-    if (opts.scrollToSelected) {
-      window.requestAnimationFrame(function () {
-        scrollSelectedChipIntoView("smooth");
-        window.setTimeout(updateLabelStripFades, 350);
-      });
-    } else {
-      window.requestAnimationFrame(updateLabelStripFades);
-    }
-  }
-
-  // Settings manage labels list
-  elements.settingsLabelsList.textContent = "";
-  for (let i = 0; i < state.labels.length; i += 1) {
-    const labelText = state.labels[i];
-    const row = document.createElement("li");
-    row.className = "manage-label-row";
-
-    const nameSpan = document.createElement("span");
-    nameSpan.className = "manage-label-name";
-    nameSpan.textContent = labelText;
-
-    const targetInput = document.createElement("input");
-    targetInput.type = "number";
-    targetInput.className = "label-target-input tabular-nums";
-    targetInput.placeholder = "h/wk";
-    targetInput.min = "0.25";
-    targetInput.step = "0.25";
-    targetInput.inputMode = "decimal";
-    targetInput.setAttribute("aria-label", "Weekly target hours for " + labelText);
-    const existingTargetMinutes = state.labelTargets[labelText];
-    targetInput.value = existingTargetMinutes ? Core.formatTargetHours(existingTargetMinutes) : "";
-    targetInput.addEventListener("change", function () {
-      updateLabelTarget(labelText, targetInput.value, targetInput);
-    });
-    targetInput.addEventListener("keydown", function (event) {
-      if (event.key === "Enter") {
-        event.preventDefault();
-        targetInput.blur();
-      }
-    });
-
-    const deleteBtn = document.createElement("button");
-    deleteBtn.type = "button";
-    deleteBtn.className = "icon-btn icon-btn-delete";
-    deleteBtn.disabled = state.labels.length <= 1;
-    deleteBtn.setAttribute("aria-label", "Remove label " + labelText);
-    deleteBtn.appendChild(createTrashIcon());
-    deleteBtn.addEventListener("click", function () {
-      openConfirmDialog({
-        title: "Remove label",
-        message: 'Remove "' + labelText + '"? Past sessions keep this label.',
-        confirmLabel: "Remove",
-        destructive: true,
-        onConfirm: function () {
-          deleteLabel(labelText);
-        },
-      });
-    });
-
-    row.appendChild(nameSpan);
-    row.appendChild(targetInput);
-    row.appendChild(deleteBtn);
-    elements.settingsLabelsList.appendChild(row);
-  }
-}
-
-function createTrashIcon() {
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("class", "icon icon-sm");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.5");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-
-  const paths = [
-    ["line", { x1: "4", y1: "7", x2: "20", y2: "7" }],
-    ["path", { d: "M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3" }],
-    ["path", { d: "M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13" }],
-  ];
-
-  for (let i = 0; i < paths.length; i += 1) {
-    const el = document.createElementNS(SVG_NS, paths[i][0]);
-    const attrs = paths[i][1];
-    const keys = Object.keys(attrs);
-    for (let j = 0; j < keys.length; j += 1) {
-      el.setAttribute(keys[j], attrs[keys[j]]);
-    }
-    svg.appendChild(el);
-  }
-
-  return svg;
-}
-
-function updateDocumentTitle(formattedTime) {
-  let nextTitle = DEFAULT_TITLE;
-  if (state.activeSession !== null) {
-    if (state.activeSession.status === "running") {
-      nextTitle = formattedTime + " · Focus";
-    } else {
-      nextTitle = formattedTime + " · Paused";
-    }
-  }
-
-  if (state.lastRenderedTitle !== nextTitle) {
-    document.title = nextTitle;
-    state.lastRenderedTitle = nextTitle;
-  }
-}
-
-function triggerGoalPulseOnce() {
-  if (state.goalPulseTimeoutId !== null) {
-    window.clearTimeout(state.goalPulseTimeoutId);
-  }
-  elements.timerRingShell.classList.remove("is-goal-pulse");
-  // Force reflow so the single CSS animation restarts cleanly if needed.
-  void elements.timerRingShell.offsetWidth;
-  elements.timerRingShell.classList.add("is-goal-pulse");
-  state.goalPulseTimeoutId = window.setTimeout(function () {
-    elements.timerRingShell.classList.remove("is-goal-pulse");
-    state.goalPulseTimeoutId = null;
-  }, 620);
-}
-
-// Lightweight live update called every 250ms while running.
-function renderTimerLive() {
-  const session = state.activeSession;
-  const elapsedMs = getElapsedMilliseconds(session);
-  const formatted = formatClockDisplay(elapsedMs);
-
-  elements.timerDisplay.textContent = formatted.text;
-  elements.timerDisplay.classList.toggle("is-long", formatted.isLong);
-
-  const timerState = session === null ? "idle" : session.status;
-  elements.timerRingShell.setAttribute("data-state", timerState);
-
-  const todayStats = getTodaySecondsWithLive();
-  const goalSeconds = state.goalMinutes * 60;
-  const progress = Math.min(1, todayStats.totalSeconds / goalSeconds);
-  const isGoalReached = todayStats.totalSeconds >= goalSeconds;
-
-  if (isGoalReached && !state.wasGoalReached && session !== null) {
-    triggerGoalPulseOnce();
-  }
-  state.wasGoalReached = isGoalReached;
-
-  if (timerState === "running") {
-    elements.timerStatus.textContent = session.label;
-    elements.timerStatus.hidden = false;
-  } else if (timerState === "paused") {
-    elements.timerStatus.textContent = "Paused";
-    elements.timerStatus.hidden = false;
-  } else {
-    elements.timerStatus.textContent = "";
-    elements.timerStatus.hidden = true;
-  }
-
-  // Move the traveling dot once per second using a monotonic angle so it never
-  // snaps backward when crossing the 12 o'clock mark (59s -> 60s).
-  const totalWholeSeconds = Math.floor(elapsedMs / 1000);
-  if (timerState === "idle") {
-    state.lastTickSecond = null;
-  } else if (state.prevTimerState === "idle" || totalWholeSeconds !== state.lastTickSecond) {
-    const dotDegrees = totalWholeSeconds * 6;
-    if (state.prevTimerState === "idle") {
-      elements.timerTickDotOrbit.classList.add("is-resetting");
-      elements.timerTickDotOrbit.style.transform = "rotate(" + dotDegrees + "deg)";
-      void elements.timerTickDotOrbit.offsetWidth;
-      elements.timerTickDotOrbit.classList.remove("is-resetting");
-    } else {
-      elements.timerTickDotOrbit.style.transform = "rotate(" + dotDegrees + "deg)";
-    }
-    state.lastTickSecond = totalWholeSeconds;
-  }
-  state.prevTimerState = timerState;
-
-  const totalMinutes = Math.floor(todayStats.totalSeconds / 60);
-  elements.timerRingMeta.textContent = totalMinutes + " / " + state.goalMinutes + " min";
-
-  // Keep desktop right panel progress bar synced smoothly too.
-  const percent = Math.min(100, Math.round(progress * 100));
-  elements.panelGoalCurrent.textContent = String(totalMinutes);
-  if (elements.panelGoalInput.hidden) {
-    elements.panelGoalEditButton.textContent = "/ " + state.goalMinutes + " min";
-  }
-  elements.panelGoalFill.style.width = percent + "%";
-  elements.panelGoalBar.setAttribute("aria-valuenow", String(percent));
-
-  updateDocumentTitle(formatted.text);
-}
-
-function isHoverCapable() {
-  return Boolean(window.matchMedia && window.matchMedia("(hover: hover)").matches);
-}
-
-function setButtonShortcutTooltip(button, text) {
-  if (isHoverCapable()) {
-    button.setAttribute("title", text);
-    button.setAttribute("aria-label", text);
-  } else {
-    button.removeAttribute("title");
-    button.removeAttribute("aria-label");
-  }
-}
-
-function renderTimerControls() {
-  const session = state.activeSession;
-
-  if (session === null) {
-    elements.primaryTimerButton.textContent = "Start";
-    elements.primaryTimerButton.classList.remove("is-pause");
-    setButtonShortcutTooltip(elements.primaryTimerButton, "Start (Space)");
-    elements.finishTimerButton.hidden = true;
-    elements.discardTimerButton.hidden = true;
-  } else if (session.status === "running") {
-    elements.primaryTimerButton.textContent = "Pause";
-    elements.primaryTimerButton.classList.add("is-pause");
-    setButtonShortcutTooltip(elements.primaryTimerButton, "Pause (Space)");
-    setButtonShortcutTooltip(elements.finishTimerButton, "Finish session (F)");
-    elements.finishTimerButton.hidden = false;
-    elements.discardTimerButton.hidden = true;
-  } else {
-    elements.primaryTimerButton.textContent = "Resume";
-    elements.primaryTimerButton.classList.remove("is-pause");
-    setButtonShortcutTooltip(elements.primaryTimerButton, "Resume (Space)");
-    setButtonShortcutTooltip(elements.finishTimerButton, "Finish session (F)");
-    elements.finishTimerButton.hidden = false;
-    elements.discardTimerButton.hidden = false;
-  }
-}
-
-function renderSessionListInto(listElement, emptyElement, sessions) {
-  listElement.textContent = "";
-
-  if (sessions.length === 0) {
-    emptyElement.hidden = false;
-    listElement.hidden = true;
-    return;
-  }
-
-  emptyElement.hidden = true;
-  listElement.hidden = false;
-
-  for (let i = 0; i < sessions.length; i += 1) {
-    const session = sessions[i];
-    const readableDuration = formatReadableDuration(session.durationSeconds);
-    const startTime = formatSessionStartTime(session);
-
-    const row = document.createElement("li");
-    row.className = "session-row";
-
-    const main = document.createElement("div");
-    main.className = "session-main";
-
-    const labelEl = document.createElement("span");
-    labelEl.className = "session-label";
-    labelEl.textContent = session.label;
-    const modeLabel = Core.formatSessionModeLabel(session.mode);
-    if (modeLabel) {
-      const modeSpan = document.createElement("span");
-      modeSpan.className = "session-mode-inline";
-      modeSpan.textContent = " · " + modeLabel;
-      labelEl.appendChild(modeSpan);
-    }
-
-    const timeEl = document.createElement("span");
-    timeEl.className = "session-time tabular-nums";
-    timeEl.textContent = startTime;
-
-    main.appendChild(labelEl);
-    main.appendChild(timeEl);
-
-    const durationEl = document.createElement("span");
-    durationEl.className = "session-duration tabular-nums";
-    durationEl.textContent = readableDuration;
-
-    const deleteBtn = document.createElement("button");
-    deleteBtn.type = "button";
-    deleteBtn.className = "icon-btn icon-btn-delete session-delete-btn";
-    deleteBtn.setAttribute(
-      "aria-label",
-      "Delete " + session.label + " session at " + startTime + " (" + readableDuration + ")"
-    );
-    deleteBtn.appendChild(createTrashIcon());
-    deleteBtn.addEventListener("click", function () {
-      deleteSession(session.id);
-    });
-
-    row.appendChild(main);
-    row.appendChild(durationEl);
-    row.appendChild(deleteBtn);
-    listElement.appendChild(row);
-  }
-}
-
-function renderTodayAndStreak() {
-  const now = new Date();
-  const todayString = getLocalDateString(now);
-  const todaySessions = getSessionsForDate(todayString);
-  const loggedSeconds = calculateTotalSeconds(todaySessions);
-  const totalFormatted = formatShortMinutes(loggedSeconds);
-
-  const streakDays = calculateStreak(state.sessions, state.goalMinutes);
-  const hasStreak = streakDays >= 1;
-  const streakText = streakDays + " day streak";
-
-  elements.sidebarStreak.hidden = !hasStreak;
-  elements.sidebarFooter.hidden = !hasStreak;
-  elements.sidebarStreakText.textContent = hasStreak ? streakText : "";
-
-  elements.insightsStreak.hidden = !hasStreak;
-  elements.insightsStreak.textContent = hasStreak ? streakText : "";
-
-  elements.focusSummaryToday.textContent = totalFormatted + " today";
-  elements.focusSummaryStreak.hidden = !hasStreak;
-  elements.focusSummaryStreakText.textContent = hasStreak ? streakText : "";
-
-  elements.panelTodayDate.textContent = formatFriendlyDate(now);
-  elements.panelTodayTotal.textContent = totalFormatted;
-  elements.insightsTodayTotal.textContent = totalFormatted;
-
-  renderSessionListInto(elements.panelSessionsList, elements.panelTodayEmpty, todaySessions);
-  renderSessionListInto(elements.insightsSessionsList, elements.insightsTodayEmpty, todaySessions);
-}
-
-// Plain SVG 7-day bar chart (no chart library). Adapts viewBox width to container
-// so labels stay at crisp 11-12px on mobile, tablet, and desktop.
 function renderWeeklyChart() {
   const dateStrings = getLastSevenDateStrings();
-  const totalsByDate = groupSecondsByDate(state.sessions);
+  const totalsByDate = Core.groupSecondsByDate(state.sessions);
   const goalSeconds = state.goalMinutes * 60;
+  const goalLabel = "Goal " + Core.fmtHours(goalSeconds);
 
-  let weekTotalSeconds = 0;
   let maxSeconds = 0;
-  let bestDayLabel = "—";
   const entries = [];
-
   for (let i = 0; i < dateStrings.length; i += 1) {
     const dateString = dateStrings[i];
     const seconds = totalsByDate[dateString] || 0;
     const isToday = i === dateStrings.length - 1;
-    const labelInfo = getChartDayLabel(dateString, isToday);
-
     entries.push({
       dateString: dateString,
       seconds: seconds,
       isToday: isToday,
-      labelInfo: labelInfo,
+      labelInfo: getChartDayLabel(dateString, isToday),
     });
-
-    weekTotalSeconds += seconds;
     if (seconds > maxSeconds) {
       maxSeconds = seconds;
-      bestDayLabel = formatShortMinutes(seconds);
     }
   }
 
-  const averageSeconds = Math.round(weekTotalSeconds / 7);
-  elements.statWeekTotal.textContent = formatShortMinutes(weekTotalSeconds);
-  elements.statWeekAverage.textContent = formatShortMinutes(averageSeconds);
-  elements.statWeekBest.textContent = bestDayLabel;
-  elements.chartGoalNote.textContent = "Goal " + state.goalMinutes + "m";
+  elements.chartGoalNote.textContent = goalLabel;
   elements.weeklyEmptyNote.hidden = maxSeconds > 0;
 
   const containerWidth = Math.max(280, Math.round(elements.weeklyChartContainer.clientWidth || 320));
@@ -1851,19 +2185,16 @@ function renderWeeklyChart() {
   const plotWidth = containerWidth - padSide * 2;
   const plotHeight = chartHeight - padTop - padBottom;
   const slotWidth = plotWidth / 7;
-  const barWidth = Math.min(48, Math.max(22, Math.round(slotWidth * 0.56)));
+  const barWidth = Math.min(48, Math.max(20, Math.round(slotWidth * 0.56)));
   const baselineY = padTop + plotHeight;
-
-  // Scale bars against the highest day (or the daily goal so bars stay honest).
   const scaleMax = Math.max(maxSeconds, goalSeconds, 60);
 
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("class", "weekly-chart-svg");
   svg.setAttribute("viewBox", "0 0 " + containerWidth + " " + chartHeight);
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "Bar chart of focus time over the last 7 days");
+  svg.setAttribute("aria-label", "Daily trend over the last 7 days");
 
-  // Baseline rule
   const baseLine = document.createElementNS(SVG_NS, "line");
   baseLine.setAttribute("class", "chart-grid-line");
   baseLine.setAttribute("x1", String(padSide));
@@ -1872,9 +2203,8 @@ function renderWeeklyChart() {
   baseLine.setAttribute("y2", String(baselineY));
   svg.appendChild(baseLine);
 
-  // Subtle dashed goal reference line
   const goalY = baselineY - (goalSeconds / scaleMax) * plotHeight;
-  if (goalY >= padTop && goalY < baselineY - 8) {
+  if (goalY >= padTop - 4 && goalY < baselineY - 8) {
     const goalLine = document.createElementNS(SVG_NS, "line");
     goalLine.setAttribute("class", "chart-goal-line");
     goalLine.setAttribute("x1", String(padSide));
@@ -1894,8 +2224,7 @@ function renderWeeklyChart() {
 
     const group = document.createElementNS(SVG_NS, "g");
     const tooltip = document.createElementNS(SVG_NS, "title");
-    tooltip.textContent =
-      entry.labelInfo.fullDate + ": " + formatReadableDuration(entry.seconds);
+    tooltip.textContent = entry.labelInfo.fullDate + ": " + Core.fmtHours(entry.seconds);
     group.appendChild(tooltip);
 
     const rect = document.createElementNS(SVG_NS, "rect");
@@ -1909,7 +2238,7 @@ function renderWeeklyChart() {
     rect.setAttribute("y", String(barY.toFixed(1)));
     rect.setAttribute("width", String(barWidth));
     rect.setAttribute("height", String(barHeight.toFixed(1)));
-    rect.setAttribute("rx", entry.seconds > 0 ? "6" : "1");
+    rect.setAttribute("rx", entry.seconds > 0 ? "5" : "1");
     group.appendChild(rect);
 
     if (entry.seconds > 0) {
@@ -1921,15 +2250,12 @@ function renderWeeklyChart() {
       valueText.setAttribute("x", String(centerX.toFixed(1)));
       valueText.setAttribute("y", String(Math.max(12, barY - 8).toFixed(1)));
       valueText.setAttribute("text-anchor", "middle");
-      valueText.textContent = formatShortMinutes(entry.seconds);
+      valueText.textContent = Core.fmtHours(entry.seconds);
       group.appendChild(valueText);
     }
 
     const dayText = document.createElementNS(SVG_NS, "text");
-    dayText.setAttribute(
-      "class",
-      entry.isToday ? "chart-day-text is-today" : "chart-day-text"
-    );
+    dayText.setAttribute("class", entry.isToday ? "chart-day-text is-today" : "chart-day-text");
     dayText.setAttribute("x", String(centerX.toFixed(1)));
     dayText.setAttribute("y", String(baselineY + 18));
     dayText.setAttribute("text-anchor", "middle");
@@ -1951,17 +2277,120 @@ function renderWeeklyChart() {
   elements.weeklyChartContainer.appendChild(svg);
 }
 
+function getAllLogFilterSubjects() {
+  const subjects = state.labels.slice();
+  for (let i = 0; i < state.sessions.length; i += 1) {
+    const label = state.sessions[i].label;
+    if (label && !Core.hasLabelCaseInsensitive(subjects, label)) {
+      subjects.push(label);
+    }
+  }
+  return subjects;
+}
+
+function renderStudyLog() {
+  const subjects = getAllLogFilterSubjects();
+  if (state.logFilterSubject !== "all" && subjects.indexOf(state.logFilterSubject) === -1) {
+    state.logFilterSubject = "all";
+  }
+
+  elements.logFilterPills.textContent = "";
+  const allPill = document.createElement("button");
+  allPill.type = "button";
+  allPill.className = "filter-pill";
+  allPill.textContent = "All";
+  allPill.setAttribute("aria-pressed", state.logFilterSubject === "all" ? "true" : "false");
+  allPill.addEventListener("click", function () {
+    state.logFilterSubject = "all";
+    renderStudyLog();
+  });
+  elements.logFilterPills.appendChild(allPill);
+
+  for (let i = 0; i < subjects.length; i += 1) {
+    const subjectName = subjects[i];
+    const pill = document.createElement("button");
+    pill.type = "button";
+    pill.className = "filter-pill";
+    pill.textContent = subjectName;
+    pill.setAttribute("aria-pressed", state.logFilterSubject === subjectName ? "true" : "false");
+    pill.addEventListener("click", function () {
+      state.logFilterSubject = subjectName;
+      renderStudyLog();
+    });
+    elements.logFilterPills.appendChild(pill);
+  }
+
+  const grouped = Core.groupSessionsForLog(state.sessions, {
+    subject: state.logFilterSubject,
+    referenceDate: new Date(),
+  });
+
+  elements.studyLogCount.textContent = formatSessionCount(grouped.totalMatchingCount);
+  elements.studyLogGroups.textContent = "";
+
+  if (grouped.groups.length === 0) {
+    elements.studyLogEmpty.hidden = false;
+    elements.studyLogEmpty.textContent =
+      state.logFilterSubject === "all"
+        ? "No sessions logged yet"
+        : "No sessions for " + state.logFilterSubject;
+    return;
+  }
+
+  elements.studyLogEmpty.hidden = true;
+
+  for (let i = 0; i < grouped.groups.length; i += 1) {
+    const group = grouped.groups[i];
+    const section = document.createElement("div");
+    section.className = "study-log-group";
+
+    const header = document.createElement("div");
+    header.className = "study-log-date-header";
+
+    const dateLabel = document.createElement("span");
+    dateLabel.className = "study-log-date-label";
+    dateLabel.textContent = group.headerLabel;
+
+    const meta = document.createElement("span");
+    meta.className = "study-log-date-meta tabular-nums";
+    meta.textContent = Core.fmtHours(group.totalSeconds) + " · " + formatSessionCount(group.sessionCount);
+
+    header.appendChild(dateLabel);
+    header.appendChild(meta);
+
+    const list = document.createElement("ul");
+    list.className = "session-list";
+    for (let j = 0; j < group.sessions.length; j += 1) {
+      list.appendChild(createSessionRowElement(group.sessions[j]));
+    }
+
+    section.appendChild(header);
+    section.appendChild(list);
+    elements.studyLogGroups.appendChild(section);
+  }
+}
+
+function renderInsights() {
+  renderExamCountdown();
+  renderKpiCards();
+  renderHeatmap();
+  renderSubjectBreakdown();
+  renderSessionModes();
+  renderWeeklyChart();
+  renderStudyLog();
+}
+
 function renderAll() {
   renderExamCountdown();
   renderExamSettings();
   renderLabels();
+  renderTimerModeControls();
   renderModeSelector();
   renderTimerControls();
-  renderTimerLive();
+  renderTimerLive(Date.now());
   renderTodayAndStreak();
-  renderWeeklyChart();
-  renderSubjectBreakdown();
-  renderSessionModes();
+  renderInsights();
+  syncGoalPickerInputs();
   renderThemeToggle();
   renderKeepAwakeToggle();
   renderInstallSection();
@@ -1984,50 +2413,6 @@ function closeInlineAddLabel() {
   setFeedback(elements.inlineLabelFeedback, "", "");
 }
 
-function openInlineGoalEdit() {
-  state.inlineGoalCancelling = false;
-  elements.panelGoalEditButton.hidden = true;
-  elements.panelGoalInput.hidden = false;
-  elements.panelGoalInput.value = String(state.goalMinutes);
-  elements.panelGoalFeedback.hidden = true;
-  elements.panelGoalFeedback.textContent = "";
-  elements.panelGoalInput.focus();
-  elements.panelGoalInput.select();
-}
-
-function closeInlineGoalEdit(restoreFocus) {
-  elements.panelGoalInput.hidden = true;
-  elements.panelGoalEditButton.hidden = false;
-  elements.panelGoalEditButton.textContent = "/ " + state.goalMinutes + " min";
-  elements.panelGoalFeedback.hidden = true;
-  elements.panelGoalFeedback.textContent = "";
-  if (restoreFocus) {
-    elements.panelGoalEditButton.focus();
-  }
-}
-
-function commitInlineGoalEdit(restoreFocus) {
-  const trimmed = String(elements.panelGoalInput.value).trim();
-  if (!/^\d+$/.test(trimmed)) {
-    elements.panelGoalFeedback.textContent = "Enter a whole number of at least 1 minute.";
-    elements.panelGoalFeedback.classList.add("is-error");
-    elements.panelGoalFeedback.hidden = false;
-    return false;
-  }
-
-  const parsed = Number(trimmed);
-  if (!Number.isSafeInteger(parsed) || parsed < 1) {
-    elements.panelGoalFeedback.textContent = "Enter a whole number of at least 1 minute.";
-    elements.panelGoalFeedback.classList.add("is-error");
-    elements.panelGoalFeedback.hidden = false;
-    return false;
-  }
-
-  updateDailyGoal(parsed, { silent: true });
-  closeInlineGoalEdit(restoreFocus);
-  return true;
-}
-
 function focusLabelSelector() {
   if (state.currentView !== "focus") {
     switchView("focus");
@@ -2038,7 +2423,6 @@ function focusLabelSelector() {
   const selectedChip = elements.labelChips.querySelector(".chip.is-selected");
   const targetChip = selectedChip || elements.labelChips.querySelector(".chip");
   if (targetChip) {
-    targetChip.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
     targetChip.focus();
   } else {
     elements.openAddLabelButton.focus();
@@ -2054,60 +2438,77 @@ function isTypingInFormField(target) {
 }
 
 function setupEventListeners() {
-  // Navigation (mobile tab bar + desktop sidebar share [data-nav])
+  // Navigation
   for (let i = 0; i < elements.navButtons.length; i += 1) {
     elements.navButtons[i].addEventListener("click", function () {
       switchView(this.getAttribute("data-nav"));
     });
   }
 
-  // Primary, Finish, and Discard timer buttons
+  // Clickable exam countdown pills + Switch Exam / Exam Presets buttons
+  elements.focusExamCountdown.addEventListener("click", openPresetsDialog);
+  elements.insightsExamCountdown.addEventListener("click", openPresetsDialog);
+  elements.openPresetsButtonInsights.addEventListener("click", openPresetsDialog);
+  elements.openPresetsButtonSettings.addEventListener("click", openPresetsDialog);
+
+  // Desktop Today rail links
+  elements.panelGoalRatioButton.addEventListener("click", function () {
+    switchView("settings");
+    window.requestAnimationFrame(function () {
+      elements.goalHoursInput.focus();
+      elements.goalHoursInput.select();
+    });
+  });
+
+  elements.viewFullLogButton.addEventListener("click", function () {
+    switchView("insights", { scrollToStudyLog: true });
+  });
+
+  // Timer mode segmented toggle (Stopwatch | Study Block)
+  for (let i = 0; i < elements.timerModeButtons.length; i += 1) {
+    elements.timerModeButtons[i].addEventListener("click", function () {
+      setTimerMode(this.getAttribute("data-timer-mode"));
+    });
+  }
+
+  // Study Block presets (25m / 50m / 90m / 3h)
+  for (let i = 0; i < elements.countdownPresetButtons.length; i += 1) {
+    elements.countdownPresetButtons[i].addEventListener("click", function () {
+      setCountdownPreset(this.getAttribute("data-countdown-preset"));
+    });
+  }
+
+  // Primary, Finish, and Discard timer controls
   elements.primaryTimerButton.addEventListener("click", toggleStartPauseResume);
-  elements.finishTimerButton.addEventListener("click", finishSession);
+  elements.finishTimerButton.addEventListener("click", function () {
+    finishSession({ completedBlock: false });
+  });
   elements.discardTimerButton.addEventListener("click", function () {
     if (state.activeSession === null) {
       return;
     }
-    const elapsed = formatReadableDuration(
-      Math.floor(getElapsedMilliseconds(state.activeSession) / 1000)
-    );
+    const elapsedSeconds = Math.floor(Core.getElapsedMilliseconds(state.activeSession, Date.now()) / 1000);
     openConfirmDialog({
       title: "Discard session",
-      message: "Discard " + state.activeSession.label + " (" + elapsed + ")?",
+      message: "Discard " + state.activeSession.label + " (" + Core.fmtSessionDur(elapsedSeconds) + ")?",
       confirmLabel: "Discard",
       destructive: true,
       onConfirm: discardSession,
     });
   });
 
-  // Right panel: Inline daily goal editing
-  elements.panelGoalEditButton.addEventListener("click", openInlineGoalEdit);
-  elements.panelGoalInput.addEventListener("keydown", function (event) {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      commitInlineGoalEdit(true);
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      state.inlineGoalCancelling = true;
-      closeInlineGoalEdit(true);
-    }
-  });
-  elements.panelGoalInput.addEventListener("blur", function () {
-    if (elements.panelGoalInput.hidden) {
-      return;
-    }
-    if (state.inlineGoalCancelling) {
-      state.inlineGoalCancelling = false;
-      return;
-    }
-    const saved = commitInlineGoalEdit(false);
-    if (!saved) {
-      closeInlineGoalEdit(false);
-    }
-  });
+  // Session mode pill (Learn | Revise | Practice)
+  for (let i = 0; i < elements.modeButtons.length; i += 1) {
+    elements.modeButtons[i].addEventListener("click", function () {
+      toggleSessionMode(this.getAttribute("data-mode"));
+    });
+  }
 
-  // Toast Undo action
+  // Session note input
+  elements.sessionNoteInput.addEventListener("input", handleSessionNoteInput);
+  elements.sessionNoteInput.addEventListener("blur", persistActiveNoteNow);
+
+  // Toast Undo
   elements.toastUndoButton.addEventListener("click", function () {
     const callback = state.toastOnUndo;
     hideToast();
@@ -2116,7 +2517,7 @@ function setupEventListeners() {
     }
   });
 
-  // Inline custom label form (Focus view)
+  // Inline quick-add subject on Focus view
   elements.openAddLabelButton.addEventListener("click", function () {
     if (elements.inlineAddLabelForm.hidden) {
       openInlineAddLabel();
@@ -2135,6 +2536,7 @@ function setupEventListeners() {
     const added = addCustomLabel(elements.inlineLabelInput.value, elements.inlineLabelFeedback);
     if (added) {
       closeInlineAddLabel();
+      renderTimerLive(Date.now());
     }
   });
 
@@ -2144,19 +2546,44 @@ function setupEventListeners() {
     }
   });
 
-  // Focus: Session mode selector (Learn / Revise / Practice)
-  for (let i = 0; i < elements.modeButtons.length; i += 1) {
-    elements.modeButtons[i].addEventListener("click", function () {
-      toggleSessionMode(this.getAttribute("data-mode"));
+  // Settings: Apple-style HH : MM daily goal picker
+  const onGoalPickerKeydown = function (event) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      commitGoalFromPicker();
+      event.target.blur();
+    }
+  };
+  elements.goalHoursInput.addEventListener("change", commitGoalFromPicker);
+  elements.goalMinutesInput.addEventListener("change", commitGoalFromPicker);
+  elements.goalHoursInput.addEventListener("keydown", onGoalPickerKeydown);
+  elements.goalMinutesInput.addEventListener("keydown", onGoalPickerKeydown);
+
+  // Settings: Appearance
+  for (let i = 0; i < elements.themeButtons.length; i += 1) {
+    elements.themeButtons[i].addEventListener("click", function () {
+      applyThemePreference(this.getAttribute("data-theme-choice"));
     });
   }
 
-  // Settings: Exam countdown
+  // Settings: Keep screen on
+  elements.keepAwakeToggle.addEventListener("click", function () {
+    state.keepAwake = !state.keepAwake;
+    saveKeepAwake(state.keepAwake);
+    renderKeepAwakeToggle();
+    if (state.keepAwake) {
+      requestWakeLock();
+    } else {
+      releaseWakeLock();
+    }
+  });
+
+  // Settings: Target Exam
   elements.examNameInput.addEventListener("input", updateExamFromInputs);
   elements.examDateInput.addEventListener("change", updateExamFromInputs);
   elements.examClearButton.addEventListener("click", clearExam);
 
-  // Settings: Manage labels form
+  // Settings: Subjects add form
   elements.settingsAddLabelForm.addEventListener("submit", function (event) {
     event.preventDefault();
     const added = addCustomLabel(elements.settingsLabelInput.value, elements.settingsLabelFeedback);
@@ -2172,50 +2599,7 @@ function setupEventListeners() {
     }
   });
 
-  // Settings: Daily goal stepper
-  elements.goalDecrease.addEventListener("click", function () {
-    const nextValue = Math.max(1, state.goalMinutes - 5);
-    updateDailyGoal(nextValue, { silent: true });
-  });
-
-  elements.goalIncrease.addEventListener("click", function () {
-    const nextValue = state.goalMinutes + 5;
-    updateDailyGoal(nextValue, { silent: true });
-  });
-
-  elements.goalInput.addEventListener("change", function () {
-    updateDailyGoal(elements.goalInput.value);
-  });
-
-  elements.goalInput.addEventListener("keydown", function (event) {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      updateDailyGoal(elements.goalInput.value);
-      elements.goalInput.blur();
-    }
-  });
-
-  // Settings: Theme segmented toggle
-  for (let i = 0; i < elements.themeButtons.length; i += 1) {
-    elements.themeButtons[i].addEventListener("click", function () {
-      applyThemePreference(this.getAttribute("data-theme-choice"));
-    });
-  }
-
-  // Settings: Keep screen awake toggle
-  elements.keepAwakeToggle.addEventListener("click", function () {
-    state.keepAwake = !state.keepAwake;
-    saveKeepAwake(state.keepAwake);
-    renderKeepAwakeToggle();
-
-    if (state.keepAwake) {
-      requestWakeLock();
-    } else {
-      releaseWakeLock();
-    }
-  });
-
-  // Settings: Install prompt & iOS hint
+  // Install prompt & iOS hint
   window.addEventListener("beforeinstallprompt", function (event) {
     event.preventDefault();
     state.deferredInstallPrompt = event;
@@ -2235,9 +2619,7 @@ function setupEventListeners() {
     const promptEvent = state.deferredInstallPrompt;
     state.deferredInstallPrompt = null;
     promptEvent.prompt();
-    promptEvent.userChoice.finally(function () {
-      renderInstallSection();
-    });
+    promptEvent.userChoice.finally(renderInstallSection);
   });
 
   elements.dismissInstallButton.addEventListener("click", function () {
@@ -2250,30 +2632,58 @@ function setupEventListeners() {
     renderInstallSection();
   });
 
-  // Settings: Backup export/import
+  // Backup export/import
   elements.exportButton.addEventListener("click", exportBackupJson);
   elements.importButton.addEventListener("click", function () {
     elements.importFileInput.click();
   });
   elements.importFileInput.addEventListener("change", handleImportFileChange);
 
-  // Confirmation dialog
-  elements.confirmCancelButton.addEventListener("click", closeConfirmDialog);
-  elements.confirmOkButton.addEventListener("click", function () {
-    const callback = state.dialogOnConfirm;
-    closeConfirmDialog();
-    if (typeof callback === "function") {
-      callback();
+  // Exam Presets dialog
+  elements.presetsCloseButton.addEventListener("click", closePresetsDialog);
+  elements.presetsBackdrop.addEventListener("click", function (event) {
+    if (event.target === elements.presetsBackdrop) {
+      closePresetsDialog();
     }
   });
 
-  elements.confirmBackdrop.addEventListener("click", function (event) {
-    if (event.target === elements.confirmBackdrop) {
-      closeConfirmDialog();
-    }
+  elements.customPresetBack.addEventListener("click", function () {
+    elements.customPresetForm.hidden = true;
+    elements.presetsGrid.hidden = false;
   });
 
-  // Keyboard shortcuts dialog
+  elements.customPresetForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    const name = elements.customExamName.value.trim();
+    const date = elements.customExamDate.value.trim();
+    const goalHours = Number(elements.customExamGoal.value);
+    const rawSubjects = elements.customExamSubjects.value
+      .split(",")
+      .map(function (s) { return s.trim(); })
+      .filter(function (s) { return s.length > 0; });
+
+    if (name.length === 0) {
+      setFeedback(elements.customPresetFeedback, "Enter an exam name.", "error");
+      return;
+    }
+    if (!Core.isValidDateString(date)) {
+      setFeedback(elements.customPresetFeedback, "Choose a valid target date.", "error");
+      return;
+    }
+    if (!Number.isFinite(goalHours) || goalHours <= 0 || goalHours > 16) {
+      setFeedback(elements.customPresetFeedback, "Daily goal must be between 0.5 and 16 hours.", "error");
+      return;
+    }
+
+    applyExamPreset({
+      name: name,
+      date: date,
+      goalMinutes: Math.round(goalHours * 60),
+      subjects: rawSubjects,
+    });
+  });
+
+  // Shortcuts dialog
   elements.openShortcutsButton.addEventListener("click", openShortcutsDialog);
   elements.shortcutsCloseButton.addEventListener("click", closeShortcutsDialog);
   elements.shortcutsBackdrop.addEventListener("click", function (event) {
@@ -2282,25 +2692,37 @@ function setupEventListeners() {
     }
   });
 
-  // Update desktop hover tooltips if pointer capabilities change.
-  if (window.matchMedia) {
-    const hoverQuery = window.matchMedia("(hover: hover)");
-    if (typeof hoverQuery.addEventListener === "function") {
-      hoverQuery.addEventListener("change", renderTimerControls);
+  // Confirm dialog
+  elements.confirmCancelButton.addEventListener("click", closeConfirmDialog);
+  elements.confirmOkButton.addEventListener("click", function () {
+    const callback = state.dialogOnConfirm;
+    closeConfirmDialog();
+    if (typeof callback === "function") {
+      callback();
     }
-  }
+  });
+  elements.confirmBackdrop.addEventListener("click", function (event) {
+    if (event.target === elements.confirmBackdrop) {
+      closeConfirmDialog();
+    }
+  });
 
-  // Keyboard shortcuts: Space = start/pause/resume, F = finish session, L = focus labels, ? = shortcuts dialog
+  // Keyboard shortcuts
   document.addEventListener("keydown", function (event) {
     resetImmersiveTimer();
 
     if (event.key === "Escape") {
-      if (isShortcutsDialogOpen()) {
+      if (!elements.presetsBackdrop.hidden) {
+        event.preventDefault();
+        closePresetsDialog();
+        return;
+      }
+      if (!elements.shortcutsBackdrop.hidden) {
         event.preventDefault();
         closeShortcutsDialog();
         return;
       }
-      if (isDialogOpen()) {
+      if (!elements.confirmBackdrop.hidden) {
         event.preventDefault();
         closeConfirmDialog();
         return;
@@ -2313,7 +2735,7 @@ function setupEventListeners() {
       return;
     }
 
-    if (isDialogOpen() || event.metaKey || event.ctrlKey || event.altKey) {
+    if (isAnyDialogOpen() || event.metaKey || event.ctrlKey || event.altKey) {
       return;
     }
 
@@ -2325,7 +2747,6 @@ function setupEventListeners() {
       event.preventDefault();
       openShortcutsDialog();
     } else if (event.code === "Space" && state.currentView === "focus") {
-      // Allow native activation when a button other than primary timer button is focused.
       if (
         event.target &&
         event.target.tagName === "BUTTON" &&
@@ -2338,7 +2759,7 @@ function setupEventListeners() {
     } else if ((event.key === "f" || event.key === "F") && state.currentView === "focus") {
       if (state.activeSession !== null) {
         event.preventDefault();
-        finishSession();
+        finishSession({ completedBlock: false });
       }
     } else if (event.key === "l" || event.key === "L") {
       event.preventDefault();
@@ -2346,25 +2767,23 @@ function setupEventListeners() {
     }
   });
 
-  // Restore chrome immediately on pointer movement or touch during immersive mode.
   document.addEventListener("pointermove", resetImmersiveTimer, { passive: true });
   document.addEventListener("pointerdown", resetImmersiveTimer, { passive: true });
   document.addEventListener("touchstart", resetImmersiveTimer, { passive: true });
 
-  // Refresh immediately when tab becomes visible again (handles sleep / locked phone).
   document.addEventListener("visibilitychange", function () {
     if (!document.hidden) {
       renderAll();
       requestWakeLock();
+      if (state.activeSession !== null && state.activeSession.status === "running") {
+        startAnimationLoop();
+      }
+    } else {
+      stopAnimationLoop();
     }
   });
 
-  // Keep edge fade masks synced as the user scrolls or resizes.
-  elements.labelChipsScroll.addEventListener("scroll", updateLabelStripFades, { passive: true });
-
-  // Keep SVG chart and label strip edge fades crisp across window resizes.
   window.addEventListener("resize", function () {
-    updateLabelStripFades();
     if (state.currentView !== "insights") {
       return;
     }
@@ -2382,11 +2801,9 @@ function setupEventListeners() {
 // 10. Init
 // ==========================================================================
 async function init() {
-  // Apply mirrored theme preference immediately so there is no flash on paint.
   state.themePreference = loadThemePreference();
   updateThemeColorMeta();
 
-  // Request persistent storage non-blocking and silent if denied/unsupported.
   Storage.requestPersistentStorage(window.navigator);
 
   let hydrated = null;
@@ -2397,7 +2814,7 @@ async function init() {
     hydrated = {
       backend: "localstorage",
       migrated: false,
-      warnings: ["Browser storage is unavailable. Changes may not persist after refreshing."],
+      warnings: ["Browser storage is unavailable."],
       data: {
         labels: DEFAULT_LABELS.slice(),
         goalMinutes: DEFAULT_GOAL_MINUTES,
@@ -2405,6 +2822,10 @@ async function init() {
         activeSession: null,
         theme: state.themePreference,
         keepAwake: true,
+        exam: null,
+        labelTargets: {},
+        timerMode: "stopwatch",
+        countdownMinutes: DEFAULT_COUNTDOWN_MINUTES,
         meta: {},
       },
     };
@@ -2425,29 +2846,42 @@ async function init() {
   state.keepAwake = hydrated.data.keepAwake;
   state.labels = hydrated.data.labels;
   state.goalMinutes = hydrated.data.goalMinutes;
+  state.timerMode = Core.normalizeTimerMode(hydrated.data.timerMode);
+  state.countdownMinutes = Core.normalizeCountdownMinutes(hydrated.data.countdownMinutes);
   state.exam = Core.normalizeExam(hydrated.data.exam);
   state.labelTargets = Core.normalizeLabelTargets(hydrated.data.labelTargets, state.labels);
-  elements.goalInput.value = String(state.goalMinutes);
-  elements.examNameInput.value = state.exam ? state.exam.name : "";
-  elements.examDateInput.value = state.exam ? state.exam.date : "";
-
   state.sessions = hydrated.data.sessions;
   state.activeSession = hydrated.data.activeSession;
-  state.selectedLabel = state.activeSession !== null ? state.activeSession.label : state.labels[0];
-  state.selectedMode = state.activeSession !== null ? state.activeSession.mode || null : null;
 
-  const todayStats = getTodaySecondsWithLive();
+  if (state.activeSession !== null) {
+    state.selectedLabel = state.activeSession.label;
+    state.selectedMode = state.activeSession.mode || null;
+    state.sessionNoteDraft = state.activeSession.note || "";
+    elements.sessionNoteInput.value = state.sessionNoteDraft;
+    if (state.activeSession.timerMode === "countdown") {
+      state.timerMode = "countdown";
+    }
+  } else {
+    state.selectedLabel = state.labels[0];
+    state.selectedMode = null;
+    state.sessionNoteDraft = "";
+    elements.sessionNoteInput.value = "";
+  }
+
+  elements.examNameInput.value = state.exam ? state.exam.name : "";
+  elements.examDateInput.value = state.exam ? state.exam.date : "";
+  syncGoalPickerInputs();
+
+  const todayStats = getTodaySecondsWithLive(Date.now());
   state.wasGoalReached = todayStats.totalSeconds >= state.goalMinutes * 60;
 
   setupEventListeners();
   renderStorageWarning();
   renderAll();
-  updateLabelStripFades();
-  scrollSelectedChipIntoView("auto");
   registerServiceWorker();
 
   if (state.activeSession !== null && state.activeSession.status === "running") {
-    startDisplayRefresh();
+    startAnimationLoop();
     requestWakeLock();
     resetImmersiveTimer();
   }

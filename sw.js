@@ -1,8 +1,8 @@
 // Service Worker for Daily Focus Tracker
-// Bump CACHE_NAME whenever any precached asset changes so old caches are cleaned up.
-const CACHE_NAME = "dft-shell-v7";
+// Bump CACHE_NAME whenever any app-shell asset changes so old caches are removed.
+const CACHE_NAME = "dft-shell-v8";
 
-const APP_SHELL_ASSETS = [
+const APP_SHELL_CORE = [
   "/",
   "/index.html",
   "/style.css",
@@ -10,6 +10,9 @@ const APP_SHELL_ASSETS = [
   "/storage.js",
   "/app.js",
   "/manifest.webmanifest",
+];
+
+const STATIC_ASSETS = [
   "/favicon.svg",
   "/fonts/geist-latin.woff2",
   "/fonts/geist-mono-latin.woff2",
@@ -22,13 +25,23 @@ const APP_SHELL_ASSETS = [
   "/icons/favicon-32.png",
 ];
 
+const APP_SHELL_ASSETS = APP_SHELL_CORE.concat(STATIC_ASSETS);
+
+function isCoreShellPath(pathname) {
+  return APP_SHELL_CORE.indexOf(pathname) !== -1;
+}
+
 self.addEventListener("install", function (event) {
   event.waitUntil(
     caches.open(CACHE_NAME).then(function (cache) {
-      return cache.addAll(APP_SHELL_ASSETS);
+      // Bypass browser HTTP cache during install so precached shell files match this deploy.
+      const requests = APP_SHELL_ASSETS.map(function (assetUrl) {
+        return new Request(assetUrl, { cache: "reload" });
+      });
+      return cache.addAll(requests);
     })
   );
-  // Activate immediately so updated offline assets take effect without extra reloads.
+  // Activate immediately so updated app-shell files take effect right away.
   self.skipWaiting();
 });
 
@@ -40,7 +53,7 @@ self.addEventListener("activate", function (event) {
         return Promise.all(
           cacheNames
             .filter(function (name) {
-              return name !== CACHE_NAME;
+              return name !== CACHE_NAME && name.indexOf("dft-shell-") === 0;
             })
             .map(function (oldName) {
               return caches.delete(oldName);
@@ -66,35 +79,47 @@ self.addEventListener("fetch", function (event) {
     return;
   }
 
-  // Network-first for HTML navigation requests so deploys arrive quickly,
-  // falling back to the cached shell when offline.
-  if (
+  const isNavigation =
     request.mode === "navigate" ||
-    (request.headers.get("accept") || "").indexOf("text/html") !== -1
-  ) {
+    (request.headers.get("accept") || "").indexOf("text/html") !== -1;
+
+  // Network-first with cache fallback for HTML and all core app-shell files so
+  // index.html, style.css, core.js, storage.js, app.js, and manifest never drift out of sync.
+  if (isNavigation || isCoreShellPath(requestUrl.pathname)) {
+    const cacheKey = isNavigation ? "/index.html" : requestUrl.pathname;
+    const networkFetch = isNavigation
+      ? fetch(request)
+      : fetch(new Request(requestUrl.pathname + requestUrl.search, { cache: "no-cache" }));
+
     event.respondWith(
-      fetch(request)
+      networkFetch
         .then(function (networkResponse) {
-          if (networkResponse && networkResponse.ok) {
+          if (networkResponse && networkResponse.ok && networkResponse.type === "basic") {
             const copy = networkResponse.clone();
             caches.open(CACHE_NAME).then(function (cache) {
-              cache.put("/index.html", copy);
+              cache.put(cacheKey, copy);
             });
           }
           return networkResponse;
         })
         .catch(function () {
-          return caches.match("/index.html").then(function (cached) {
-            return cached || caches.match("/");
+          return caches.match(cacheKey).then(function (cached) {
+            if (cached) {
+              return cached;
+            }
+            if (isNavigation) {
+              return caches.match("/");
+            }
+            return caches.match(request);
           });
         })
     );
     return;
   }
 
-  // Cache-first for static assets (CSS, JS, fonts, icons, manifest).
+  // Cache-first for self-hosted fonts and icons.
   event.respondWith(
-    caches.match(request).then(function (cachedResponse) {
+    caches.match(requestUrl.pathname).then(function (cachedResponse) {
       if (cachedResponse) {
         return cachedResponse;
       }
@@ -103,7 +128,7 @@ self.addEventListener("fetch", function (event) {
         if (networkResponse && networkResponse.ok && networkResponse.type === "basic") {
           const copy = networkResponse.clone();
           caches.open(CACHE_NAME).then(function (cache) {
-            cache.put(request, copy);
+            cache.put(requestUrl.pathname, copy);
           });
         }
         return networkResponse;
