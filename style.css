@@ -490,33 +490,51 @@ button {
 }
 
 /* ==========================================================================
-   Focus View (Hero Timer)
+   Focus View (Shared Page Header + Maximal Minimal Timer Stage)
    ========================================================================== */
-.view-focus {
-  justify-content: center;
+body[data-view="focus"] .app-shell {
+  height: 100dvh;
+  min-height: 100dvh;
 }
 
-.focus-stage {
-  width: 100%;
-  max-width: 480px;
-  margin: 0 auto;
+body[data-view="focus"] .main-area {
+  flex: 1 1 0;
+  min-height: 0;
+  padding-bottom: calc(var(--tab-bar-height) + env(safe-area-inset-bottom) + var(--space-2));
+}
+
+.view-focus {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.view-inner-focus {
+  flex: 1 1 0;
+  min-height: 0;
+  gap: var(--space-2);
+}
+
+.focus-header-group {
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-2) 0;
+  gap: 12px;
 }
 
-/* Horizontally scrollable label chips */
+/* Horizontally scrollable label chips directly under page title */
 .label-strip-wrapper {
-  width: 100%;
+  width: auto;
+  min-height: 40px;
+  height: 40px;
+  margin-left: calc(-1 * max(var(--space-3), env(safe-area-inset-left)));
+  margin-right: calc(-1 * max(var(--space-3), env(safe-area-inset-right)));
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  max-width: 100%;
 }
 
-.label-chips {
+.label-chips-scroll {
+  width: 100%;
+  height: 40px;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -524,16 +542,52 @@ button {
   overflow-y: hidden;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
-  padding: 4px 12px 4px 2px;
-  flex: 1 1 auto;
-  min-width: 0;
+  padding-left: max(var(--space-3), env(safe-area-inset-left));
+  padding-right: max(var(--space-3), env(safe-area-inset-right));
   scroll-snap-type: x proximity;
-  -webkit-mask-image: linear-gradient(to right, #000 86%, transparent 100%);
-  mask-image: linear-gradient(to right, #000 86%, transparent 100%);
+  scroll-padding-left: max(var(--space-3), env(safe-area-inset-left));
+  scroll-padding-right: max(var(--space-3), env(safe-area-inset-right));
+  -webkit-mask-image: none;
+  mask-image: none;
 }
 
-.label-chips::-webkit-scrollbar {
+.label-chips-scroll::-webkit-scrollbar {
   display: none;
+}
+
+/* Dynamic 24px edge fades shown only on sides with hidden overflow */
+.label-chips-scroll[data-fade-right="true"]:not([data-fade-left="true"]) {
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 24px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 24px), transparent 100%);
+}
+
+.label-chips-scroll[data-fade-left="true"]:not([data-fade-right="true"]) {
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 100%);
+}
+
+.label-chips-scroll[data-fade-left="true"][data-fade-right="true"] {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    #000 24px,
+    #000 calc(100% - 24px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    #000 24px,
+    #000 calc(100% - 24px),
+    transparent 100%
+  );
+}
+
+.label-chips {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 0 0 auto;
 }
 
 .chip {
@@ -541,14 +595,16 @@ button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 44px;
+  height: 40px;
+  min-height: 40px;
   padding: 0 var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
   background-color: transparent;
   color: var(--muted);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 500;
+  line-height: 1;
   white-space: nowrap;
   cursor: pointer;
   scroll-snap-align: start;
@@ -580,10 +636,14 @@ button {
 }
 
 .chip-add {
-  width: 44px;
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
   padding: 0;
-  border-style: dashed;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
   color: var(--muted);
+  scroll-snap-align: end;
 }
 
 .inline-add-label {
@@ -605,7 +665,7 @@ button {
 }
 
 #inline-label-feedback {
-  text-align: center;
+  text-align: left;
   min-height: 0;
 }
 
@@ -614,46 +674,63 @@ button {
 }
 
 .active-session-label {
-  min-height: 52px;
+  height: 40px;
+  min-height: 40px;
   margin: 0;
-  padding: 0 var(--space-3);
   display: flex;
   align-items: center;
-  justify-content: center;
-  font-size: 16px;
+  justify-content: flex-start;
+  font-size: 15px;
   font-weight: 500;
   letter-spacing: -0.01em;
   color: var(--text);
-  text-align: center;
-  overflow-wrap: anywhere;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-/* Hero SVG Progress Ring */
-.timer-ring-shell {
-  position: relative;
-  width: min(296px, calc(100vw - 40px));
-  height: min(296px, calc(100vw - 40px));
-  margin: var(--space-2) 0 var(--space-3);
+/* Timer Stage fills remaining space between header and tab bar / viewport bottom */
+.focus-stage {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+}
+
+/* Hero SVG Progress Ring wrapper: fills all available width/height */
+.timer-ring-shell {
+  position: relative;
+  flex: 1 1 0;
+  width: 100%;
+  min-height: 240px;
+  max-height: 520px;
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+
+/* Square frame limited by both available width and height, driving cqmin typography */
+.timer-ring-frame {
+  position: relative;
+  width: min(100cqw, 100cqh, 520px);
+  height: min(100cqw, 100cqh, 520px);
+  min-width: 240px;
+  min-height: 240px;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  container-type: size;
 }
 
 .timer-ring-svg {
   width: 100%;
   height: 100%;
+  aspect-ratio: 1;
   display: block;
-  overflow: visible;
-}
-
-.ring-tick-minor {
-  stroke: var(--border);
-  stroke-width: 1;
-}
-
-.ring-tick-major {
-  stroke: var(--muted);
-  stroke-width: 1.5;
 }
 
 .ring-track {
@@ -662,14 +739,14 @@ button {
 }
 
 .ring-progress {
-  stroke: var(--muted);
-  stroke-opacity: 0.45;
+  stroke: var(--accent-strong);
+  stroke-opacity: 0.9;
   transition: stroke-dashoffset 240ms var(--ease-out),
     stroke var(--duration-base) var(--ease-out),
     stroke-opacity var(--duration-base) var(--ease-out);
 }
 
-/* Traveling accent dot along the outer tick circle (r = 157 in 340x340 viewBox) */
+/* Traveling accent dot directly on the ring circumference (r = 162 in 340x340 viewBox) */
 .timer-tick-dot-orbit {
   position: absolute;
   inset: 0;
@@ -685,10 +762,10 @@ button {
 
 .timer-tick-dot {
   position: absolute;
-  top: 3.8235%;
+  top: 2.3529%;
   left: 50%;
-  width: 8px;
-  height: 8px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background-color: var(--accent-strong);
   transform: translate(-50%, -50%);
@@ -696,15 +773,14 @@ button {
 
 /* Distinct visual states */
 .timer-ring-shell[data-state="idle"] .ring-progress {
-  stroke: var(--text);
-  stroke-opacity: 0.28;
+  stroke: var(--accent-strong);
+  stroke-opacity: 0.85;
 }
 
 .timer-ring-shell[data-state="idle"] .timer-tick-dot-orbit {
   opacity: 0;
 }
 
-/* Accent reserved for the running timer ring */
 .timer-ring-shell[data-state="running"] .ring-progress {
   stroke: var(--accent-strong);
   stroke-opacity: 1;
@@ -716,8 +792,8 @@ button {
 }
 
 .timer-ring-shell[data-state="paused"] .ring-progress {
-  stroke: var(--muted);
-  stroke-opacity: 0.7;
+  stroke: var(--accent-strong);
+  stroke-opacity: 0.6;
 }
 
 .timer-ring-shell[data-state="paused"] .timer-display {
@@ -726,11 +802,6 @@ button {
 
 .timer-ring-shell.is-goal-reached .ring-progress {
   stroke-opacity: 1;
-}
-
-.timer-ring-shell.is-goal-reached[data-state="idle"] .ring-progress {
-  stroke: var(--text);
-  stroke-opacity: 0.7;
 }
 
 /* Brief, tasteful single completion animation when hitting the daily goal */
@@ -757,16 +828,21 @@ button {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: var(--space-5);
+  gap: 0.8cqmin;
+  padding: 6cqmin;
   text-align: center;
   pointer-events: none;
 }
 
 .timer-state-label {
-  min-height: 18px;
-  font-size: 13px;
+  font-size: max(13px, 3.4cqmin);
   font-weight: 500;
+  line-height: 1.25;
   color: var(--muted);
+  max-width: 72%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .timer-ring-shell.is-goal-reached .timer-state-label {
@@ -774,33 +850,37 @@ button {
 }
 
 .timer-display {
-  margin: var(--space-1) 0;
+  margin: 0;
   font-family: var(--font-mono);
-  font-size: clamp(44px, 13vw, 56px);
+  font-size: 22cqmin;
   font-weight: 500;
   line-height: 1.05;
   letter-spacing: -0.04em;
   color: var(--text);
+  white-space: nowrap;
   transition: opacity var(--duration-base) var(--ease-out);
 }
 
 .timer-display.is-long {
-  font-size: clamp(32px, 9.5vw, 42px);
+  font-size: 15.5cqmin;
   letter-spacing: -0.03em;
 }
 
 .timer-ring-meta {
-  font-size: 13px;
+  font-size: max(13px, 3.4cqmin);
+  line-height: 1.25;
   color: var(--muted);
 }
 
-/* Centered Primary Action + Quiet Secondary Actions Below */
+/* Centered Primary Action + Quiet Secondary Actions Below (at least 32px below ring) */
 .timer-actions {
+  flex: 0 0 auto;
   width: 100%;
+  margin-top: var(--space-5);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1);
 }
 
 .btn-timer-primary {
@@ -832,12 +912,14 @@ button {
 }
 
 .focus-status-summary {
-  margin: 0;
+  flex: 0 0 auto;
+  margin: 2px 0 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   font-size: 14px;
+  line-height: 1.4;
   color: var(--muted);
   text-align: center;
 }
@@ -1650,12 +1732,20 @@ button {
   }
 
   .view-inner {
-    max-width: 680px;
+    max-width: none;
+    margin: 0;
   }
 
-  .timer-ring-shell {
-    width: 304px;
-    height: 304px;
+  .label-strip-wrapper {
+    margin-left: calc(-1 * max(var(--space-5), env(safe-area-inset-left)));
+    margin-right: calc(-1 * max(var(--space-5), env(safe-area-inset-right)));
+  }
+
+  .label-chips-scroll {
+    padding-left: max(var(--space-5), env(safe-area-inset-left));
+    padding-right: max(var(--space-5), env(safe-area-inset-right));
+    scroll-padding-left: max(var(--space-5), env(safe-area-inset-left));
+    scroll-padding-right: max(var(--space-5), env(safe-area-inset-right));
   }
 }
 
@@ -1774,37 +1864,46 @@ button {
     overflow-y: auto;
   }
 
-  .focus-stage {
-    max-width: 520px;
-    gap: var(--space-4);
+  body[data-view="focus"] .app-shell {
+    height: 100vh;
+  }
+
+  body[data-view="focus"] .main-area {
+    height: 100vh;
+    padding-bottom: var(--space-5);
+  }
+
+  /* Keep Focus, Insights, and Settings page headers anchored to the same left edge */
+  .view-inner {
+    margin: 0;
+  }
+
+  .view-inner-focus {
+    max-width: none;
+    gap: var(--space-3);
   }
 
   .label-strip-wrapper {
-    justify-content: center;
-    width: auto;
-    max-width: 100%;
+    width: 100%;
+    margin-left: 0;
+    margin-right: 0;
   }
 
-  .label-chips {
-    flex: 0 1 auto;
-    padding: 4px 2px;
-    -webkit-mask-image: none;
-    mask-image: none;
+  .label-chips-scroll {
+    padding-left: 0;
+    padding-right: 0;
+    scroll-padding-left: 0;
+    scroll-padding-right: 0;
   }
 
-  /* Larger 340px hero ring on desktop */
+  /* Larger ring cap (640px) on desktop */
   .timer-ring-shell {
-    width: 340px;
-    height: 340px;
-    margin: var(--space-2) 0;
+    max-height: 640px;
   }
 
-  .timer-display {
-    font-size: 56px;
-  }
-
-  .timer-display.is-long {
-    font-size: 42px;
+  .timer-ring-frame {
+    width: min(100cqw, 100cqh, 640px);
+    height: min(100cqw, 100cqh, 640px);
   }
 
   /* Hide duplicate bottom summary on desktop (shown in sidebar & right panel) */

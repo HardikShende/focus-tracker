@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Candidate 3: Folded Horizon Blades (2 symmetric curved shapes with crisp 76px negative-space ribbon) -->
+  <path fill="#F26B3A" d="M 110 296 C 102 182 178 96 296 96 C 344 96 382 110 400 130 C 412 144 402 166 382 166 C 318 166 270 184 226 226 C 190 260 164 294 146 310 C 130 324 112 316 110 296 Z"/>
+  <path fill="#F26B3A" d="M 402 216 C 410 330 334 416 216 416 C 168 416 130 402 112 382 C 100 368 110 346 130 346 C 194 346 242 328 286 286 C 322 252 348 218 366 202 C 382 188 400 196 402 216 Z"/>
+</svg>

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Candidate 1: Sheared Split Diamond (2 bold geometric shapes, single accent color) -->
+  <path fill="#F26B3A" d="M 155 232 Q 132 232 148 216 L 262 102 Q 278 86 294 102 L 408 216 Q 424 232 401 232 Z"/>
+  <path fill="#F26B3A" d="M 357 280 Q 380 280 364 296 L 250 410 Q 234 426 218 410 L 104 296 Q 88 280 111 280 Z"/>
+</svg>

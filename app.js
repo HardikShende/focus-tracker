@@ -27,10 +27,8 @@ const IMMERSIVE_IDLE_DELAY_MS = 3000;
 const DISPLAY_REFRESH_INTERVAL_MS = 250;
 
 // SVG circle geometry in viewBox 0 0 340 340.
-const RING_CENTER = 170;
-const RING_RADIUS = 144;
+const RING_RADIUS = 162;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
-const TICK_COUNT = 60;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 // Cache DOM element references once on load.
@@ -50,6 +48,7 @@ const elements = {
 
   // Focus view
   labelStripWrapper: document.getElementById("label-strip-wrapper"),
+  labelChipsScroll: document.getElementById("label-chips-scroll"),
   labelChips: document.getElementById("label-chips"),
   activeSessionLabel: document.getElementById("active-session-label"),
   openAddLabelButton: document.getElementById("open-add-label-button"),
@@ -58,7 +57,6 @@ const elements = {
   cancelAddLabelButton: document.getElementById("cancel-add-label-button"),
   inlineLabelFeedback: document.getElementById("inline-label-feedback"),
   timerRingShell: document.getElementById("timer-ring-shell"),
-  timerRingTicks: document.getElementById("timer-ring-ticks"),
   timerRingProgress: document.getElementById("timer-ring-progress"),
   timerTickDotOrbit: document.getElementById("timer-tick-dot-orbit"),
   timerStatus: document.getElementById("timer-status"),
@@ -1070,7 +1068,7 @@ function addCustomLabel(rawInput, feedbackElement) {
     setFeedback(feedbackElement, "Added " + trimmed + ". Available after finishing.", "info");
   }
 
-  renderLabels();
+  renderLabels({ scrollToSelected: true });
   return true;
 }
 
@@ -1485,6 +1483,7 @@ function switchView(viewName) {
   }
 
   if (viewName === "focus") {
+    updateLabelStripFades();
     resetImmersiveTimer();
   } else {
     exitImmersiveMode();
@@ -1517,43 +1516,58 @@ function renderInstallSection() {
   elements.installSection.hidden = !(showPrompt || showIos);
 }
 
-// Build the 60 hairline tick marks around the outside of the hero ring once.
-function buildRingTicks() {
-  elements.timerRingTicks.textContent = "";
-
-  for (let i = 0; i < TICK_COUNT; i += 1) {
-    const isMajor = i % 5 === 0;
-    const innerR = isMajor ? 153 : 155;
-    const outerR = isMajor ? 161 : 159;
-    const angleDeg = i * 6;
-
-    const line = document.createElementNS(SVG_NS, "line");
-    line.setAttribute("class", isMajor ? "ring-tick-major" : "ring-tick-minor");
-    line.setAttribute("x1", String(RING_CENTER));
-    line.setAttribute("y1", String(RING_CENTER - innerR));
-    line.setAttribute("x2", String(RING_CENTER));
-    line.setAttribute("y2", String(RING_CENTER - outerR));
-    line.setAttribute("stroke-linecap", "round");
-    line.setAttribute("transform", "rotate(" + angleDeg + " " + RING_CENTER + " " + RING_CENTER + ")");
-    elements.timerRingTicks.appendChild(line);
+// Toggle 24px left/right edge fade masks only on sides that have hidden overflow.
+function updateLabelStripFades() {
+  const scroller = elements.labelChipsScroll;
+  if (!scroller || elements.labelStripWrapper.hidden) {
+    return;
   }
+
+  const maxScroll = scroller.scrollWidth - scroller.clientWidth;
+  const hasLeftOverflow = maxScroll > 2 && scroller.scrollLeft > 2;
+  const hasRightOverflow = maxScroll > 2 && scroller.scrollLeft < maxScroll - 2;
+
+  scroller.setAttribute("data-fade-left", hasLeftOverflow ? "true" : "false");
+  scroller.setAttribute("data-fade-right", hasRightOverflow ? "true" : "false");
 }
 
-// Render label chips on Focus view (hidden while running/paused) AND manage-labels list on Settings view.
-function renderLabels() {
+function scrollSelectedChipIntoView(behavior) {
+  const scroller = elements.labelChipsScroll;
+  if (!scroller || elements.labelStripWrapper.hidden) {
+    return;
+  }
+
+  const selectedChip = elements.labelChips.querySelector(".chip.is-selected");
+  if (!selectedChip) {
+    return;
+  }
+
+  if (typeof selectedChip.scrollIntoView === "function") {
+    selectedChip.scrollIntoView({
+      behavior: behavior || "smooth",
+      inline: "nearest",
+      block: "nearest",
+    });
+  }
+  updateLabelStripFades();
+}
+
+// Render label chips on Focus view (replaced by static label while running/paused)
+// AND manage-labels list on Settings view.
+function renderLabels(options) {
+  const opts = options || {};
   const session = state.activeSession;
   const isLocked = session !== null;
-  const isPaused = session !== null && session.status === "paused";
   const displayLabels = state.labels.slice();
 
   elements.labelStripWrapper.hidden = isLocked;
-  // While running, the label appears inside the ring above the timer; show it
-  // above the ring only when paused so it is never duplicated on screen.
-  elements.activeSessionLabel.hidden = !isPaused;
+  // Show static label in the exact same 40px header slot while running or paused
+  // so nothing shifts vertically across idle, running, and paused states.
+  elements.activeSessionLabel.hidden = !isLocked;
 
   if (isLocked) {
     closeInlineAddLabel();
-    elements.activeSessionLabel.textContent = isPaused ? session.label : "";
+    elements.activeSessionLabel.textContent = session.label;
   } else {
     elements.activeSessionLabel.textContent = "";
     elements.labelChips.textContent = "";
@@ -1569,9 +1583,18 @@ function renderLabels() {
       chip.textContent = labelText;
       chip.addEventListener("click", function () {
         state.selectedLabel = labelText;
-        renderLabels();
+        renderLabels({ scrollToSelected: true });
       });
       elements.labelChips.appendChild(chip);
+    }
+
+    if (opts.scrollToSelected) {
+      window.requestAnimationFrame(function () {
+        scrollSelectedChipIntoView("smooth");
+        window.setTimeout(updateLabelStripFades, 350);
+      });
+    } else {
+      window.requestAnimationFrame(updateLabelStripFades);
     }
   }
 
@@ -2408,8 +2431,12 @@ function setupEventListeners() {
     }
   });
 
-  // Keep SVG chart crisp across window resizes.
+  // Keep edge fade masks synced as the user scrolls or resizes.
+  elements.labelChipsScroll.addEventListener("scroll", updateLabelStripFades, { passive: true });
+
+  // Keep SVG chart and label strip edge fades crisp across window resizes.
   window.addEventListener("resize", function () {
+    updateLabelStripFades();
     if (state.currentView !== "insights") {
       return;
     }
@@ -2446,13 +2473,14 @@ function init() {
   const todayStats = getTodaySecondsWithLive();
   state.wasGoalReached = todayStats.totalSeconds >= state.goalMinutes * 60;
 
-  // Build 60 hairline tick marks and set initial ring stroke dasharray before first paint.
-  buildRingTicks();
+  // Set initial ring stroke dasharray before first paint.
   elements.timerRingProgress.style.strokeDasharray = String(RING_CIRCUMFERENCE);
 
   setupEventListeners();
   renderStorageWarning();
   renderAll();
+  updateLabelStripFades();
+  scrollSelectedChipIntoView("auto");
   registerServiceWorker();
 
   if (state.activeSession !== null && state.activeSession.status === "running") {

@@ -15,7 +15,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Focus">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 
   <!-- Preload self-hosted variable fonts so the app renders offline with no fallback flash -->
   <link rel="preload" href="fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -43,9 +44,12 @@
     <!-- Desktop Left Sidebar (240px, >= 1024px) -->
     <aside class="sidebar" aria-label="Primary navigation">
       <div class="sidebar-brand">
-        <svg class="brand-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="2.2"></circle>
-          <circle cx="12" cy="12" r="3.2" fill="currentColor"></circle>
+        <svg class="brand-mark" viewBox="0 0 512 512" fill="currentColor" aria-hidden="true">
+          <g transform="translate(256 256) scale(1.42) rotate(-35) translate(-256 -256)">
+            <rect x="170" y="118" width="172" height="62" rx="31"></rect>
+            <rect x="98" y="225" width="316" height="62" rx="31"></rect>
+            <rect x="170" y="332" width="172" height="62" rx="31"></rect>
+          </g>
         </svg>
         <span class="brand-name">Focus</span>
       </div>
@@ -96,126 +100,139 @@
       <!-- ================================================================
            VIEW: FOCUS
            ================================================================ -->
-      <section id="view-focus" class="view view-focus" aria-label="Focus timer">
-        <div class="focus-stage">
-          <!-- Horizontally scrollable label chips (hidden while running or paused) -->
-          <div id="label-strip-wrapper" class="label-strip-wrapper">
-            <div
-              id="label-chips"
-              class="label-chips"
-              role="radiogroup"
-              aria-label="Session label"
-            >
-              <!-- Populated by app.js -->
-            </div>
-            <button
-              type="button"
-              id="open-add-label-button"
-              class="chip chip-add"
-              aria-label="Add custom label"
-              aria-expanded="false"
-              aria-controls="inline-add-label-form"
-            >
-              <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <line x1="12" y1="5" x2="12" y2="19"></line>
-                <line x1="5" y1="12" x2="19" y2="12"></line>
-              </svg>
-            </button>
-          </div>
+      <section id="view-focus" class="view view-focus" aria-labelledby="focus-heading">
+        <div class="view-inner view-inner-focus">
+          <div class="focus-header-group">
+            <header class="view-header">
+              <h1 id="focus-heading" class="view-title">Focus</h1>
+            </header>
 
-          <!-- Static active session label (shown instead of chips while running or paused) -->
-          <p id="active-session-label" class="active-session-label" hidden></p>
-
-          <form id="inline-add-label-form" class="inline-add-label" hidden novalidate>
-            <label for="inline-label-input" class="visually-hidden">New label name</label>
-            <input
-              type="text"
-              id="inline-label-input"
-              class="text-input"
-              placeholder="New label"
-              maxlength="40"
-              autocomplete="off"
-            >
-            <button type="submit" class="btn btn-secondary btn-compact">Add</button>
-            <button type="button" id="cancel-add-label-button" class="btn btn-ghost btn-compact" aria-label="Cancel adding label">
-              <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <line x1="18" y1="6" x2="6" y2="18"></line>
-                <line x1="6" y1="6" x2="18" y2="18"></line>
-              </svg>
-            </button>
-          </form>
-          <p id="inline-label-feedback" class="feedback-line" aria-live="polite"></p>
-
-          <!-- Hero Circular Progress Ring -->
-          <div id="timer-ring-shell" class="timer-ring-shell" data-state="idle">
-            <svg
-              class="timer-ring-svg"
-              viewBox="0 0 340 340"
-              aria-hidden="true"
-            >
-              <!-- 60 hairline tick marks populated once by app.js -->
-              <g id="timer-ring-ticks" class="ring-ticks"></g>
-              <circle
-                class="ring-track"
-                cx="170"
-                cy="170"
-                r="144"
-                fill="none"
-                stroke-width="6"
-              ></circle>
-              <circle
-                id="timer-ring-progress"
-                class="ring-progress"
-                cx="170"
-                cy="170"
-                r="144"
-                fill="none"
-                stroke-width="6"
-                stroke-linecap="round"
-                transform="rotate(-90 170 170)"
-              ></circle>
-            </svg>
-
-            <!-- Traveling accent dot along the outer tick circle -->
-            <div id="timer-tick-dot-orbit" class="timer-tick-dot-orbit" aria-hidden="true">
-              <span class="timer-tick-dot"></span>
+            <!-- Horizontally scrollable label chips (replaced by static label while running or paused) -->
+            <div id="label-strip-wrapper" class="label-strip-wrapper">
+              <div id="label-chips-scroll" class="label-chips-scroll">
+                <div
+                  id="label-chips"
+                  class="label-chips"
+                  role="radiogroup"
+                  aria-label="Session label"
+                >
+                  <!-- Populated by app.js -->
+                </div>
+                <button
+                  type="button"
+                  id="open-add-label-button"
+                  class="chip chip-add"
+                  aria-label="Add label"
+                  aria-expanded="false"
+                  aria-controls="inline-add-label-form"
+                >
+                  <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="12" y1="5" x2="12" y2="19"></line>
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                  </svg>
+                </button>
+              </div>
             </div>
 
-            <div class="timer-ring-center">
-              <span id="timer-status" class="timer-state-label" aria-live="polite" hidden></span>
-              <p id="timer-display" class="timer-display tabular-nums" aria-live="off" aria-label="Elapsed time">
-                00:00
-              </p>
-              <span id="timer-ring-meta" class="timer-ring-meta tabular-nums">0 / 60 min</span>
-            </div>
-          </div>
+            <!-- Static active session label (same slot and 40px height while running or paused) -->
+            <p id="active-session-label" class="active-session-label" hidden></p>
 
-          <!-- Centered Primary Action + Quiet Secondary Actions Below -->
-          <div class="timer-actions" role="group" aria-label="Timer controls">
-            <button type="button" id="primary-timer-button" class="btn btn-primary btn-timer-primary">
-              Start
-            </button>
-            <div class="timer-secondary-actions">
-              <button type="button" id="finish-timer-button" class="btn btn-text-quiet" hidden>
-                Finish session
+            <form id="inline-add-label-form" class="inline-add-label" hidden novalidate>
+              <label for="inline-label-input" class="visually-hidden">New label name</label>
+              <input
+                type="text"
+                id="inline-label-input"
+                class="text-input"
+                placeholder="New label"
+                maxlength="40"
+                autocomplete="off"
+              >
+              <button type="submit" class="btn btn-secondary btn-compact">Add</button>
+              <button type="button" id="cancel-add-label-button" class="btn btn-ghost btn-compact" aria-label="Cancel adding label">
+                <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="18" y1="6" x2="6" y2="18"></line>
+                  <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
               </button>
-              <button type="button" id="discard-timer-button" class="btn btn-text-quiet btn-text-danger" hidden>
-                Discard
-              </button>
-            </div>
+            </form>
+            <p id="inline-label-feedback" class="feedback-line" aria-live="polite"></p>
           </div>
 
-          <!-- One-line summary below controls (mobile/tablet only; hidden on desktop) -->
-          <p id="focus-status-summary" class="focus-status-summary tabular-nums">
-            <span id="focus-summary-today">0m today</span>
-            <span id="focus-summary-streak" class="focus-summary-streak" hidden>
-              <span aria-hidden="true">·</span>
-              <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 3c.5 4 4 5.5 4 10a4 4 0 1 1-8 0c0-2.5 1.5-4.5 2.5-6.5.5 1.5 1.5 2 1.5 2s1-2 0-5.5z"></path>
-              </svg>
-              <span id="focus-summary-streak-text" class="tabular-nums"></span>
-            </span>
-          </p>
+          <div class="focus-stage">
+            <!-- Hero Circular Progress Ring -->
+            <div id="timer-ring-shell" class="timer-ring-shell" data-state="idle">
+              <div class="timer-ring-frame">
+                <svg
+                  class="timer-ring-svg"
+                  viewBox="0 0 340 340"
+                  preserveAspectRatio="xMidYMid meet"
+                  aria-hidden="true"
+                >
+                  <circle
+                    class="ring-track"
+                    cx="170"
+                    cy="170"
+                    r="162"
+                    fill="none"
+                    stroke-width="1.5"
+                    vector-effect="non-scaling-stroke"
+                  ></circle>
+                  <circle
+                    id="timer-ring-progress"
+                    class="ring-progress"
+                    cx="170"
+                    cy="170"
+                    r="162"
+                    fill="none"
+                    stroke-width="2.5"
+                    stroke-linecap="round"
+                    vector-effect="non-scaling-stroke"
+                    transform="rotate(-90 170 170)"
+                  ></circle>
+                </svg>
+
+                <!-- Traveling accent dot directly on the ring circumference -->
+                <div id="timer-tick-dot-orbit" class="timer-tick-dot-orbit" aria-hidden="true">
+                  <span class="timer-tick-dot"></span>
+                </div>
+
+                <div class="timer-ring-center">
+                  <span id="timer-status" class="timer-state-label" aria-live="polite" hidden></span>
+                  <p id="timer-display" class="timer-display tabular-nums" aria-live="off" aria-label="Elapsed time">
+                    00:00
+                  </p>
+                  <span id="timer-ring-meta" class="timer-ring-meta tabular-nums">0 / 60 min</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Centered Primary Action + Quiet Secondary Actions Below -->
+            <div class="timer-actions" role="group" aria-label="Timer controls">
+              <button type="button" id="primary-timer-button" class="btn btn-primary btn-timer-primary">
+                Start
+              </button>
+              <div class="timer-secondary-actions">
+                <button type="button" id="finish-timer-button" class="btn btn-text-quiet" hidden>
+                  Finish session
+                </button>
+                <button type="button" id="discard-timer-button" class="btn btn-text-quiet btn-text-danger" hidden>
+                  Discard
+                </button>
+              </div>
+            </div>
+
+            <!-- One-line summary below controls (mobile/tablet only; hidden on desktop) -->
+            <p id="focus-status-summary" class="focus-status-summary tabular-nums">
+              <span id="focus-summary-today">0m today</span>
+              <span id="focus-summary-streak" class="focus-summary-streak" hidden>
+                <span aria-hidden="true">·</span>
+                <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 3c.5 4 4 5.5 4 10a4 4 0 1 1-8 0c0-2.5 1.5-4.5 2.5-6.5.5 1.5 1.5 2 1.5 2s1-2 0-5.5z"></path>
+                </svg>
+                <span id="focus-summary-streak-text" class="tabular-nums"></span>
+              </span>
+            </p>
+          </div>
         </div>
       </section>
 
