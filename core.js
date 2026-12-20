@@ -300,6 +300,18 @@
     return true;
   }
 
+  function detectInstallPlatform(userAgent, maxTouchPoints) {
+    const ua = typeof userAgent === "string" ? userAgent : "";
+    const touchPoints = typeof maxTouchPoints === "number" ? maxTouchPoints : 0;
+    if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && touchPoints > 1)) {
+      return "ios";
+    }
+    if (/Android/i.test(ua)) {
+      return "android";
+    }
+    return "desktop";
+  }
+
   function getOnboardingStepCount(isInstalled) {
     return isInstalled === true ? 3 : 4;
   }
@@ -1896,6 +1908,7 @@
     hasLegacyUserData: hasLegacyUserData,
     normalizeOnboardingCompleted: normalizeOnboardingCompleted,
     shouldShowOnboarding: shouldShowOnboarding,
+    detectInstallPlatform: detectInstallPlatform,
     getOnboardingStepCount: getOnboardingStepCount,
     getInstallUiState: getInstallUiState,
     minutesToHoursMinutes: minutesToHoursMinutes,

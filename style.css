@@ -2828,31 +2828,72 @@ body.is-onboarding .tab-bar {
   font-weight: 600;
 }
 
-.ob-install-ios-card {
+.ob-install-guide-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 14px 16px;
+  padding: 4px 14px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background-color: var(--bg);
 }
 
-.ob-install-step-line {
-  font-size: 14px;
-  font-weight: 500;
+.ob-install-guide-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 0;
+  min-width: 0;
+}
+
+.ob-install-guide-step + .ob-install-guide-step {
+  border-top: 1px solid var(--border);
+}
+
+.ob-step-num {
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-pill);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(242, 107, 58, 0.14);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+:root[data-theme="light"] .ob-step-num {
+  background-color: rgba(194, 70, 26, 0.12);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .ob-step-num {
+    background-color: rgba(194, 70, 26, 0.12);
+  }
+}
+
+.ob-step-icon {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
   color: var(--text);
 }
 
-.ob-install-tip {
-  margin: 0;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background-color: var(--bg);
-  font-size: 13px;
-  line-height: 1.45;
+.ob-step-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13.5px;
+  line-height: 1.4;
   color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.ob-step-copy strong {
+  color: var(--text);
+  font-weight: 600;
 }
 
 .dialog-header {

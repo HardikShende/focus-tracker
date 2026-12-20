@@ -153,8 +153,7 @@ const elements = {
   },
   obInstallPromptWrap: document.getElementById("ob-install-prompt-wrap"),
   obInstallAppButton: document.getElementById("ob-install-app-button"),
-  obInstallIosCard: document.getElementById("ob-install-ios-card"),
-  obInstallManualTip: document.getElementById("ob-install-manual-tip"),
+  obInstallGuideCard: document.getElementById("ob-install-guide-card"),
   obStep4Back: document.getElementById("ob-step-4-back"),
   obContinueBrowserButton: document.getElementById("ob-continue-browser-button"),
   obThemeButtons: document.querySelectorAll("[data-ob-theme]"),
@@ -1531,18 +1530,169 @@ function renderOnboardingGoalControls() {
   }
 }
 
-function renderOnboardingInstallStep() {
-  const ui = Core.getInstallUiState({
-    isInstalled: isAppInstalled(),
-    hasDeferredPrompt: state.deferredInstallPrompt !== null,
-    installDismissed: state.installDismissed,
-    isIosSafari: isIosSafari(),
-    iosHintDismissed: state.iosHintDismissed,
-  });
+function createInstallStepIcon(iconName) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "ob-step-icon");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.75");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
 
-  elements.obInstallPromptWrap.hidden = ui.onboardingStep4Mode !== "prompt";
-  elements.obInstallIosCard.hidden = ui.onboardingStep4Mode !== "ios";
-  elements.obInstallManualTip.hidden = ui.onboardingStep4Mode !== "manual";
+  const specs = {
+    share: [
+      ["path", { d: "M12 3v12" }],
+      ["polyline", { points: "7 8 12 3 17 8" }],
+      ["path", { d: "M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" }],
+    ],
+    "plus-square": [
+      ["rect", { x: "3", y: "3", width: "18", height: "18", rx: "3" }],
+      ["line", { x1: "12", y1: "8", x2: "12", y2: "16" }],
+      ["line", { x1: "8", y1: "12", x2: "16", y2: "12" }],
+    ],
+    "dots-vertical": [
+      ["circle", { cx: "12", cy: "5", r: "1.5", fill: "currentColor", stroke: "none" }],
+      ["circle", { cx: "12", cy: "12", r: "1.5", fill: "currentColor", stroke: "none" }],
+      ["circle", { cx: "12", cy: "19", r: "1.5", fill: "currentColor", stroke: "none" }],
+    ],
+    download: [
+      ["path", { d: "M12 3v12" }],
+      ["polyline", { points: "7 10 12 15 17 10" }],
+      ["path", { d: "M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" }],
+    ],
+    "install-bar": [
+      ["rect", { x: "3", y: "4", width: "18", height: "13", rx: "2" }],
+      ["path", { d: "M12 7v6" }],
+      ["polyline", { points: "9.5 10.5 12 13 14.5 10.5" }],
+      ["line", { x1: "8", y1: "20", x2: "16", y2: "20" }],
+    ],
+    menu: [
+      ["line", { x1: "4", y1: "7", x2: "20", y2: "7" }],
+      ["line", { x1: "4", y1: "12", x2: "20", y2: "12" }],
+      ["line", { x1: "4", y1: "17", x2: "20", y2: "17" }],
+    ],
+  };
+
+  const primitives = specs[iconName] || specs.menu;
+  for (let i = 0; i < primitives.length; i += 1) {
+    const el = document.createElementNS(SVG_NS, primitives[i][0]);
+    const attrs = primitives[i][1];
+    const keys = Object.keys(attrs);
+    for (let j = 0; j < keys.length; j += 1) {
+      el.setAttribute(keys[j], attrs[keys[j]]);
+    }
+    svg.appendChild(el);
+  }
+  return svg;
+}
+
+function getInstallGuideSteps(platform) {
+  if (platform === "ios") {
+    return [
+      {
+        icon: "share",
+        segments: [
+          ["strong", "Tap Share"],
+          ["text", " at the bottom of Safari"],
+        ],
+      },
+      {
+        icon: "plus-square",
+        segments: [["strong", 'Tap "Add to Home Screen"']],
+      },
+    ];
+  }
+  if (platform === "android") {
+    return [
+      {
+        icon: "dots-vertical",
+        segments: [
+          ["strong", "Tap the menu"],
+          ["text", " in the top-right corner"],
+        ],
+      },
+      {
+        icon: "download",
+        segments: [
+          ["strong", 'Tap "Install app"'],
+          ["text", " or "],
+          ["strong", '"Add to Home screen"'],
+        ],
+      },
+    ];
+  }
+  return [
+    {
+      icon: "install-bar",
+      segments: [
+        ["strong", "Click the Install icon"],
+        ["text", " in your address bar"],
+      ],
+    },
+    {
+      icon: "menu",
+      segments: [
+        ["strong", "Or open the browser menu"],
+        ["text", " and click "],
+        ["strong", '"Install Daily Focus Tracker"'],
+      ],
+    },
+  ];
+}
+
+function renderOnboardingInstallStep() {
+  const hasPrompt = !isAppInstalled() && state.deferredInstallPrompt !== null;
+  elements.obInstallPromptWrap.hidden = !hasPrompt;
+
+  if (hasPrompt) {
+    elements.obInstallGuideCard.hidden = true;
+    elements.obInstallGuideCard.textContent = "";
+    elements.obInstallGuideCard.removeAttribute("data-platform");
+    return;
+  }
+
+  const platform = Core.detectInstallPlatform(
+    window.navigator.userAgent,
+    window.navigator.maxTouchPoints
+  );
+  const steps = getInstallGuideSteps(platform);
+  elements.obInstallGuideCard.textContent = "";
+  elements.obInstallGuideCard.setAttribute("data-platform", platform);
+
+  for (let i = 0; i < steps.length; i += 1) {
+    const step = steps[i];
+    const row = document.createElement("div");
+    row.className = "ob-install-guide-step";
+    row.setAttribute("role", "listitem");
+
+    const num = document.createElement("span");
+    num.className = "ob-step-num tabular-nums";
+    num.textContent = String(i + 1);
+
+    const icon = createInstallStepIcon(step.icon);
+
+    const copy = document.createElement("span");
+    copy.className = "ob-step-copy";
+    for (let j = 0; j < step.segments.length; j += 1) {
+      const part = step.segments[j];
+      if (part[0] === "strong") {
+        const strong = document.createElement("strong");
+        strong.textContent = part[1];
+        copy.appendChild(strong);
+      } else {
+        copy.appendChild(document.createTextNode(part[1]));
+      }
+    }
+
+    row.appendChild(num);
+    row.appendChild(icon);
+    row.appendChild(copy);
+    elements.obInstallGuideCard.appendChild(row);
+  }
+
+  elements.obInstallGuideCard.hidden = false;
 }
 
 function setOnboardingStep(stepNumber) {
