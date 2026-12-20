@@ -1,26 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <rect width="512" height="512" fill="#0B0B0C"/>
-  <!-- Subtle background ring track -->
-  <circle
-    cx="256"
-    cy="256"
-    r="152"
-    fill="none"
-    stroke="#26262A"
-    stroke-width="36"
-  />
-  <!-- Minimal accent progress arc (approx 72% complete, starting at 12 o'clock) -->
+  <!-- Solid accent ring with centered focus dot -->
   <circle
     cx="256"
     cy="256"
     r="152"
     fill="none"
     stroke="#F26B3A"
-    stroke-width="36"
-    stroke-linecap="round"
-    stroke-dasharray="688 956"
-    transform="rotate(-90 256 256)"
+    stroke-width="38"
   />
-  <!-- Quiet center dot for balance -->
-  <circle cx="256" cy="256" r="18" fill="#EDEDEA"/>
+  <circle cx="256" cy="256" r="56" fill="#F26B3A"/>
 </svg>

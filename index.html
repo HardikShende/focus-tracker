@@ -44,17 +44,8 @@
     <aside class="sidebar" aria-label="Primary navigation">
       <div class="sidebar-brand">
         <svg class="brand-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-opacity="0.22" stroke-width="2"></circle>
-          <circle
-            cx="12"
-            cy="12"
-            r="8.5"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-dasharray="38 54"
-            transform="rotate(-90 12 12)"
-          ></circle>
+          <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="2.2"></circle>
+          <circle cx="12" cy="12" r="3.2" fill="currentColor"></circle>
         </svg>
         <span class="brand-name">Focus</span>
       </div>
@@ -88,27 +79,12 @@
         </button>
       </nav>
 
-      <div class="sidebar-footer">
-        <div class="sidebar-streak">
+      <div id="sidebar-footer" class="sidebar-footer" hidden>
+        <div id="sidebar-streak" class="sidebar-streak" hidden>
           <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 3c.5 4 4 5.5 4 10a4 4 0 1 1-8 0c0-2.5 1.5-4.5 2.5-6.5.5 1.5 1.5 2 1.5 2s1-2 0-5.5z"></path>
           </svg>
-          <span id="sidebar-streak-text" class="tabular-nums">0 day streak</span>
-        </div>
-
-        <div class="shortcut-legend" aria-hidden="true">
-          <div class="shortcut-row">
-            <kbd>Space</kbd>
-            <span>Start / Pause</span>
-          </div>
-          <div class="shortcut-row">
-            <kbd>Esc</kbd>
-            <span>Stop</span>
-          </div>
-          <div class="shortcut-row">
-            <kbd>L</kbd>
-            <span>Labels</span>
-          </div>
+          <span id="sidebar-streak-text" class="tabular-nums"></span>
         </div>
       </div>
     </aside>
@@ -122,8 +98,8 @@
            ================================================================ -->
       <section id="view-focus" class="view view-focus" aria-label="Focus timer">
         <div class="focus-stage">
-          <!-- Horizontally scrollable label chips -->
-          <div class="label-strip-wrapper">
+          <!-- Horizontally scrollable label chips (hidden while running or paused) -->
+          <div id="label-strip-wrapper" class="label-strip-wrapper">
             <div
               id="label-chips"
               class="label-chips"
@@ -146,6 +122,9 @@
               </svg>
             </button>
           </div>
+
+          <!-- Static active session label (shown instead of chips while running or paused) -->
+          <p id="active-session-label" class="active-session-label" hidden></p>
 
           <form id="inline-add-label-form" class="inline-add-label" hidden novalidate>
             <label for="inline-label-input" class="visually-hidden">New label name</label>
@@ -171,32 +150,39 @@
           <div id="timer-ring-shell" class="timer-ring-shell" data-state="idle">
             <svg
               class="timer-ring-svg"
-              viewBox="0 0 320 320"
+              viewBox="0 0 340 340"
               aria-hidden="true"
             >
+              <!-- 60 hairline tick marks populated once by app.js -->
+              <g id="timer-ring-ticks" class="ring-ticks"></g>
               <circle
                 class="ring-track"
-                cx="160"
-                cy="160"
-                r="146"
+                cx="170"
+                cy="170"
+                r="144"
                 fill="none"
                 stroke-width="6"
               ></circle>
               <circle
                 id="timer-ring-progress"
                 class="ring-progress"
-                cx="160"
-                cy="160"
-                r="146"
+                cx="170"
+                cy="170"
+                r="144"
                 fill="none"
                 stroke-width="6"
                 stroke-linecap="round"
-                transform="rotate(-90 160 160)"
+                transform="rotate(-90 170 170)"
               ></circle>
             </svg>
 
+            <!-- Traveling accent dot along the outer tick circle -->
+            <div id="timer-tick-dot-orbit" class="timer-tick-dot-orbit" aria-hidden="true">
+              <span class="timer-tick-dot"></span>
+            </div>
+
             <div class="timer-ring-center">
-              <span id="timer-status" class="timer-state-label" aria-live="polite">Ready</span>
+              <span id="timer-status" class="timer-state-label" aria-live="polite" hidden></span>
               <p id="timer-display" class="timer-display tabular-nums" aria-live="off" aria-label="Elapsed time">
                 00:00
               </p>
@@ -204,25 +190,31 @@
             </div>
           </div>
 
-          <!-- Primary Action + Quiet Stop -->
+          <!-- Centered Primary Action + Quiet Secondary Actions Below -->
           <div class="timer-actions" role="group" aria-label="Timer controls">
             <button type="button" id="primary-timer-button" class="btn btn-primary btn-timer-primary">
               Start
             </button>
-            <button type="button" id="stop-timer-button" class="btn btn-quiet btn-timer-stop" disabled>
-              Stop
-            </button>
+            <div class="timer-secondary-actions">
+              <button type="button" id="finish-timer-button" class="btn btn-text-quiet" hidden>
+                Finish session
+              </button>
+              <button type="button" id="discard-timer-button" class="btn btn-text-quiet btn-text-danger" hidden>
+                Discard
+              </button>
+            </div>
           </div>
 
-          <p id="timer-feedback" class="feedback-line timer-feedback" aria-live="polite"></p>
-
-          <!-- One-line summary below controls -->
+          <!-- One-line summary below controls (mobile/tablet only; hidden on desktop) -->
           <p id="focus-status-summary" class="focus-status-summary tabular-nums">
-            0m today · 0 day streak
-          </p>
-
-          <p class="desktop-hint" aria-hidden="true">
-            <kbd>Space</kbd> <span id="hint-space-action">to start</span> · <kbd>Esc</kbd> to stop · <kbd>L</kbd> for label
+            <span id="focus-summary-today">0m today</span>
+            <span id="focus-summary-streak" class="focus-summary-streak" hidden>
+              <span aria-hidden="true">·</span>
+              <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3c.5 4 4 5.5 4 10a4 4 0 1 1-8 0c0-2.5 1.5-4.5 2.5-6.5.5 1.5 1.5 2 1.5 2s1-2 0-5.5z"></path>
+              </svg>
+              <span id="focus-summary-streak-text" class="tabular-nums"></span>
+            </span>
           </p>
         </div>
       </section>
@@ -234,7 +226,7 @@
         <div class="view-inner view-inner-wide">
           <header class="view-header">
             <h1 id="insights-heading" class="view-title">Insights</h1>
-            <span id="insights-streak" class="header-meta tabular-nums">0 day streak</span>
+            <span id="insights-streak" class="header-meta tabular-nums" hidden></span>
           </header>
 
           <!-- Summary metrics row -->
@@ -263,7 +255,7 @@
               <!-- Plain SVG bar chart built safely in app.js -->
             </div>
             <p id="weekly-empty-note" class="empty-inline" hidden>
-              No sessions yet. Pick a label and begin.
+              No sessions yet
             </p>
           </section>
 
@@ -273,9 +265,7 @@
               <h2 id="insights-today-heading" class="panel-title">Today</h2>
               <span id="insights-today-total" class="panel-meta tabular-nums">0m</span>
             </div>
-            <p id="insights-today-empty" class="empty-state">
-              No sessions yet. Pick a label and begin.
-            </p>
+            <p id="insights-today-empty" class="empty-state">No sessions today</p>
             <ul id="insights-sessions-list" class="session-list" aria-label="Today's completed sessions">
               <!-- Populated by app.js -->
             </ul>
@@ -297,7 +287,6 @@
             <div class="setting-row setting-row-inline">
               <div class="setting-copy">
                 <label for="goal-input" class="setting-label">Daily goal</label>
-                <span class="setting-description">Minutes per day</span>
               </div>
               <div class="stepper" role="group" aria-label="Daily goal in minutes">
                 <button type="button" id="goal-decrease" class="stepper-btn" aria-label="Decrease daily goal by 5 minutes">
@@ -329,13 +318,30 @@
             <div class="setting-row">
               <div class="setting-copy">
                 <span class="setting-label" id="theme-label">Appearance</span>
-                <span class="setting-description">Follows your device by default</span>
               </div>
               <div class="segmented" role="group" aria-labelledby="theme-label">
                 <button type="button" class="segmented-btn" data-theme-choice="system" aria-pressed="true">System</button>
                 <button type="button" class="segmented-btn" data-theme-choice="light" aria-pressed="false">Light</button>
                 <button type="button" class="segmented-btn" data-theme-choice="dark" aria-pressed="false">Dark</button>
               </div>
+            </div>
+
+            <div class="setting-divider"></div>
+
+            <div class="setting-row setting-row-inline">
+              <div class="setting-copy">
+                <span class="setting-label" id="keep-awake-label">Keep screen on during sessions</span>
+              </div>
+              <button
+                type="button"
+                id="keep-awake-toggle"
+                class="toggle-switch"
+                role="switch"
+                aria-checked="true"
+                aria-labelledby="keep-awake-label"
+              >
+                <span class="toggle-thumb" aria-hidden="true"></span>
+              </button>
             </div>
           </div>
 
@@ -365,7 +371,6 @@
             <div class="setting-row" id="install-prompt-row" hidden>
               <div class="setting-copy">
                 <span class="setting-label">Install app</span>
-                <span class="setting-description">Add Focus to your home screen for offline use</span>
               </div>
               <div class="install-actions">
                 <button type="button" id="install-app-button" class="btn btn-secondary btn-compact">Install</button>
@@ -391,42 +396,50 @@
             </div>
           </div>
 
-          <!-- Quiet Backup Row at the bottom -->
+          <!-- Quiet Backup Rows -->
           <div class="settings-section-heading">Backup</div>
           <div class="settings-group backup-group">
-            <div class="setting-row backup-row">
+            <div class="setting-row setting-row-inline">
               <div class="setting-copy">
-                <span class="setting-label">Local data</span>
-                <span class="setting-description">Export or restore a JSON backup</span>
+                <span class="setting-label">Export backup</span>
               </div>
-              <div class="backup-actions">
-                <button type="button" id="export-button" class="btn btn-quiet btn-compact">
-                  <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                    <polyline points="7 10 12 15 17 10"></polyline>
-                    <line x1="12" y1="15" x2="12" y2="3"></line>
-                  </svg>
-                  <span>Export JSON</span>
-                </button>
-                <button type="button" id="import-button" class="btn btn-quiet btn-compact">
-                  <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                    <polyline points="17 8 12 3 7 8"></polyline>
-                    <line x1="12" y1="3" x2="12" y2="15"></line>
-                  </svg>
-                  <span>Import JSON</span>
-                </button>
-                <input
-                  type="file"
-                  id="import-file-input"
-                  class="visually-hidden"
-                  accept=".json,application/json"
-                  tabindex="-1"
-                  aria-label="Choose a JSON backup file to import"
-                >
+              <button type="button" id="export-button" class="btn btn-quiet btn-compact">
+                Export
+              </button>
+            </div>
+
+            <div class="setting-divider"></div>
+
+            <div class="setting-row setting-row-inline">
+              <div class="setting-copy">
+                <span class="setting-label">Import backup</span>
+                <span class="setting-description">Replaces current data</span>
               </div>
+              <button type="button" id="import-button" class="btn btn-quiet btn-compact">
+                Import
+              </button>
+              <input
+                type="file"
+                id="import-file-input"
+                class="visually-hidden"
+                accept=".json,application/json"
+                tabindex="-1"
+                aria-label="Choose a JSON backup file to import"
+              >
             </div>
             <p id="backup-feedback" class="feedback-line setting-feedback" aria-live="polite"></p>
+          </div>
+
+          <!-- Keyboard Shortcuts Row (hover-capable pointers only) -->
+          <div class="settings-group shortcuts-settings-group">
+            <div class="setting-row setting-row-inline">
+              <div class="setting-copy">
+                <span class="setting-label">Keyboard shortcuts</span>
+              </div>
+              <button type="button" id="open-shortcuts-button" class="btn btn-quiet btn-compact">
+                View
+              </button>
+            </div>
           </div>
         </div>
       </section>
@@ -445,7 +458,26 @@
       <div class="panel-progress">
         <div class="panel-progress-meta">
           <span>Daily goal</span>
-          <span id="panel-goal-text" class="tabular-nums">0 / 60 min</span>
+          <span class="panel-goal-value tabular-nums">
+            <span id="panel-goal-current">0</span>
+            <button
+              type="button"
+              id="panel-goal-edit-button"
+              class="inline-goal-trigger tabular-nums"
+              title="Click to edit daily goal"
+              aria-label="Edit daily goal"
+            >/ 60 min</button>
+            <input
+              type="number"
+              id="panel-goal-input"
+              class="inline-goal-input tabular-nums"
+              min="1"
+              step="1"
+              inputmode="numeric"
+              aria-label="Daily goal minutes"
+              hidden
+            >
+          </span>
         </div>
         <div
           id="panel-goal-bar"
@@ -458,13 +490,10 @@
         >
           <div id="panel-goal-fill" class="progress-fill"></div>
         </div>
+        <p id="panel-goal-feedback" class="feedback-line inline-goal-feedback" aria-live="polite" hidden></p>
       </div>
 
-      <div class="right-panel-divider"></div>
-
-      <p id="panel-today-empty" class="empty-state">
-        No sessions yet. Pick a label and begin.
-      </p>
+      <p id="panel-today-empty" class="empty-state">No sessions today</p>
       <ul id="panel-sessions-list" class="session-list" aria-label="Today's sessions">
         <!-- Populated by app.js -->
       </ul>
@@ -500,6 +529,50 @@
       <span>Settings</span>
     </button>
   </nav>
+
+  <!-- Toast notification (for Undo and brief notices) -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden>
+    <span id="toast-message" class="toast-message"></span>
+    <button type="button" id="toast-undo-button" class="toast-undo-btn" hidden>Undo</button>
+  </div>
+
+  <!-- Keyboard shortcuts dialog (opened from Settings or "?") -->
+  <div id="shortcuts-backdrop" class="dialog-backdrop" hidden>
+    <div
+      id="shortcuts-dialog"
+      class="dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="shortcuts-title"
+    >
+      <h2 id="shortcuts-title" class="dialog-title">Keyboard shortcuts</h2>
+      <dl class="shortcuts-list">
+        <div class="shortcuts-item">
+          <dt>Start, pause or resume</dt>
+          <dd>Space</dd>
+        </div>
+        <div class="shortcuts-item">
+          <dt>Finish session</dt>
+          <dd>F</dd>
+        </div>
+        <div class="shortcuts-item">
+          <dt>Focus label</dt>
+          <dd>L</dd>
+        </div>
+        <div class="shortcuts-item">
+          <dt>Keyboard shortcuts</dt>
+          <dd>?</dd>
+        </div>
+        <div class="shortcuts-item">
+          <dt>Close dialog</dt>
+          <dd>Esc</dd>
+        </div>
+      </dl>
+      <div class="dialog-actions">
+        <button type="button" id="shortcuts-close-button" class="btn btn-quiet">Close</button>
+      </div>
+    </div>
+  </div>
 
   <!-- In-app confirmation dialog (never window.confirm) -->
   <div id="confirm-backdrop" class="dialog-backdrop" hidden>

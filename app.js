@@ -9,19 +9,28 @@ const STORAGE_KEYS = {
   SESSIONS: "dft_sessions",
   GOAL_MINUTES: "dft_goal_minutes",
   THEME: "dft_theme",
+  KEEP_AWAKE: "dft_keep_awake",
 };
 
 const DEFAULT_LABELS = ["Coding", "Study", "Editing", "Other"];
 const DEFAULT_GOAL_MINUTES = 60;
 const DEFAULT_TITLE = "Daily Focus Tracker";
 
+// Sessions shorter than this are discarded on Finish with a notice toast.
+const MIN_SESSION_DURATION_SECONDS = 10;
+const TOAST_UNDO_DURATION_MS = 6000;
+const TOAST_INFO_DURATION_MS = 3000;
+const IMMERSIVE_IDLE_DELAY_MS = 3000;
+
 // How often (in ms) we repaint the on-screen clock text.
 // Elapsed time is always computed from Date.now(), never by counting ticks.
 const DISPLAY_REFRESH_INTERVAL_MS = 250;
 
-// SVG circle radius in viewBox 0 0 320 320.
-const RING_RADIUS = 146;
+// SVG circle geometry in viewBox 0 0 340 340.
+const RING_CENTER = 170;
+const RING_RADIUS = 144;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+const TICK_COUNT = 60;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 // Cache DOM element references once on load.
@@ -35,30 +44,41 @@ const elements = {
   },
 
   // Sidebar
+  sidebarFooter: document.getElementById("sidebar-footer"),
+  sidebarStreak: document.getElementById("sidebar-streak"),
   sidebarStreakText: document.getElementById("sidebar-streak-text"),
 
   // Focus view
+  labelStripWrapper: document.getElementById("label-strip-wrapper"),
   labelChips: document.getElementById("label-chips"),
+  activeSessionLabel: document.getElementById("active-session-label"),
   openAddLabelButton: document.getElementById("open-add-label-button"),
   inlineAddLabelForm: document.getElementById("inline-add-label-form"),
   inlineLabelInput: document.getElementById("inline-label-input"),
   cancelAddLabelButton: document.getElementById("cancel-add-label-button"),
   inlineLabelFeedback: document.getElementById("inline-label-feedback"),
   timerRingShell: document.getElementById("timer-ring-shell"),
+  timerRingTicks: document.getElementById("timer-ring-ticks"),
   timerRingProgress: document.getElementById("timer-ring-progress"),
+  timerTickDotOrbit: document.getElementById("timer-tick-dot-orbit"),
   timerStatus: document.getElementById("timer-status"),
   timerDisplay: document.getElementById("timer-display"),
   timerRingMeta: document.getElementById("timer-ring-meta"),
   primaryTimerButton: document.getElementById("primary-timer-button"),
-  stopTimerButton: document.getElementById("stop-timer-button"),
-  timerFeedback: document.getElementById("timer-feedback"),
+  finishTimerButton: document.getElementById("finish-timer-button"),
+  discardTimerButton: document.getElementById("discard-timer-button"),
   focusStatusSummary: document.getElementById("focus-status-summary"),
-  hintSpaceAction: document.getElementById("hint-space-action"),
+  focusSummaryToday: document.getElementById("focus-summary-today"),
+  focusSummaryStreak: document.getElementById("focus-summary-streak"),
+  focusSummaryStreakText: document.getElementById("focus-summary-streak-text"),
 
   // Desktop right Today panel
   panelTodayDate: document.getElementById("panel-today-date"),
   panelTodayTotal: document.getElementById("panel-today-total"),
-  panelGoalText: document.getElementById("panel-goal-text"),
+  panelGoalCurrent: document.getElementById("panel-goal-current"),
+  panelGoalEditButton: document.getElementById("panel-goal-edit-button"),
+  panelGoalInput: document.getElementById("panel-goal-input"),
+  panelGoalFeedback: document.getElementById("panel-goal-feedback"),
   panelGoalBar: document.getElementById("panel-goal-bar"),
   panelGoalFill: document.getElementById("panel-goal-fill"),
   panelTodayEmpty: document.getElementById("panel-today-empty"),
@@ -82,6 +102,7 @@ const elements = {
   goalInput: document.getElementById("goal-input"),
   goalFeedback: document.getElementById("goal-feedback"),
   themeButtons: document.querySelectorAll("[data-theme-choice]"),
+  keepAwakeToggle: document.getElementById("keep-awake-toggle"),
   settingsLabelsList: document.getElementById("settings-labels-list"),
   settingsAddLabelForm: document.getElementById("settings-add-label-form"),
   settingsLabelInput: document.getElementById("settings-label-input"),
@@ -100,6 +121,17 @@ const elements = {
   importButton: document.getElementById("import-button"),
   importFileInput: document.getElementById("import-file-input"),
   backupFeedback: document.getElementById("backup-feedback"),
+
+  // Toast notification
+  toast: document.getElementById("toast"),
+  toastMessage: document.getElementById("toast-message"),
+  toastUndoButton: document.getElementById("toast-undo-button"),
+
+  // Keyboard shortcuts dialog
+  openShortcutsButton: document.getElementById("open-shortcuts-button"),
+  shortcutsBackdrop: document.getElementById("shortcuts-backdrop"),
+  shortcutsDialog: document.getElementById("shortcuts-dialog"),
+  shortcutsCloseButton: document.getElementById("shortcuts-close-button"),
 
   // Confirmation dialog
   confirmBackdrop: document.getElementById("confirm-backdrop"),
@@ -121,11 +153,19 @@ const state = {
   activeSession: null, // null or { label, status, startedAt, elapsedBeforePauseMs }
   selectedLabel: "",
   themePreference: "system", // "system" | "light" | "dark"
+  keepAwake: true,
+  wakeLockSentinel: null,
   displayIntervalId: null,
   storageWarnings: [],
   wasGoalReached: false,
   goalPulseTimeoutId: null,
   lastRenderedTitle: "",
+  lastTickSecond: null,
+  prevTimerState: "idle",
+  toastTimeoutId: null,
+  toastOnUndo: null,
+  immersiveTimeoutId: null,
+  inlineGoalCancelling: false,
   deferredInstallPrompt: null,
   installDismissed: false,
   iosHintDismissed: false,
@@ -407,6 +447,18 @@ function saveGoalMinutes(goalMinutes) {
   return writeStorageJson(STORAGE_KEYS.GOAL_MINUTES, goalMinutes);
 }
 
+function loadKeepAwake() {
+  const result = readStorageState(STORAGE_KEYS.KEEP_AWAKE);
+  if (result.status === "ok" && typeof result.value === "boolean") {
+    return result.value;
+  }
+  return true;
+}
+
+function saveKeepAwake(enabled) {
+  return writeStorageJson(STORAGE_KEYS.KEEP_AWAKE, Boolean(enabled));
+}
+
 // ==========================================================================
 // 4. Theme & PWA Helpers
 // ==========================================================================
@@ -499,6 +551,61 @@ function registerServiceWorker() {
   });
 }
 
+// Keep screen awake using the Screen Wake Lock API while running (fail silently).
+async function requestWakeLock() {
+  if (!state.keepAwake || document.hidden) {
+    return;
+  }
+  if (state.activeSession === null || state.activeSession.status !== "running") {
+    return;
+  }
+  if (state.wakeLockSentinel !== null) {
+    return;
+  }
+  if (!("wakeLock" in window.navigator) || typeof window.navigator.wakeLock.request !== "function") {
+    return;
+  }
+
+  try {
+    const sentinel = await window.navigator.wakeLock.request("screen");
+    // Guard against the session pausing/ending while the request was pending.
+    if (
+      !state.keepAwake ||
+      document.hidden ||
+      state.activeSession === null ||
+      state.activeSession.status !== "running"
+    ) {
+      sentinel.release().catch(function () {});
+      return;
+    }
+
+    state.wakeLockSentinel = sentinel;
+    sentinel.addEventListener("release", function () {
+      if (state.wakeLockSentinel === sentinel) {
+        state.wakeLockSentinel = null;
+      }
+    });
+  } catch (error) {
+    // Unsupported, denied, or blocked by low-power mode: fail silently.
+  }
+}
+
+function releaseWakeLock() {
+  if (state.wakeLockSentinel === null) {
+    return;
+  }
+  const sentinel = state.wakeLockSentinel;
+  state.wakeLockSentinel = null;
+  try {
+    const result = sentinel.release();
+    if (result && typeof result.catch === "function") {
+      result.catch(function () {});
+    }
+  } catch (error) {
+    // Ignore release errors on stale sentinels.
+  }
+}
+
 // ==========================================================================
 // 5. Timer & Date Logic
 // ==========================================================================
@@ -568,7 +675,7 @@ function formatShortMinutes(totalSeconds) {
     return "0m";
   }
   if (safeSeconds < 60) {
-    return "<1m";
+    return safeSeconds + "s";
   }
 
   const totalMinutes = Math.floor(safeSeconds / 60);
@@ -728,6 +835,8 @@ function startSession() {
     return;
   }
 
+  closeInlineAddLabel();
+
   const labelToUse = state.selectedLabel || state.labels[0];
   state.selectedLabel = labelToUse;
   state.activeSession = {
@@ -738,8 +847,9 @@ function startSession() {
   };
 
   saveActiveSession(state.activeSession);
-  setFeedback(elements.timerFeedback, "", "");
   startDisplayRefresh();
+  requestWakeLock();
+  resetImmersiveTimer();
   renderAll();
 }
 
@@ -758,6 +868,8 @@ function pauseSession() {
 
   saveActiveSession(state.activeSession);
   stopDisplayRefresh();
+  releaseWakeLock();
+  exitImmersiveMode();
   renderAll();
 }
 
@@ -774,8 +886,9 @@ function resumeSession() {
   };
 
   saveActiveSession(state.activeSession);
-  setFeedback(elements.timerFeedback, "", "");
   startDisplayRefresh();
+  requestWakeLock();
+  resetImmersiveTimer();
   renderAll();
 }
 
@@ -789,47 +902,120 @@ function toggleStartPauseResume() {
   }
 }
 
-function stopSession() {
+function finishSession() {
   if (state.activeSession === null) {
     return;
   }
 
-  const elapsedMs = getElapsedMilliseconds(state.activeSession);
+  const previousActiveSession = {
+    label: state.activeSession.label,
+    status: state.activeSession.status,
+    startedAt: state.activeSession.startedAt,
+    elapsedBeforePauseMs: state.activeSession.elapsedBeforePauseMs,
+  };
+  const elapsedMs = getElapsedMilliseconds(previousActiveSession);
   const durationSeconds = Math.floor(elapsedMs / 1000);
-  const sessionLabel = state.activeSession.label;
+  const sessionLabel = previousActiveSession.label;
 
   state.activeSession = null;
   saveActiveSession(null);
   stopDisplayRefresh();
+  releaseWakeLock();
+  exitImmersiveMode();
 
-  if (durationSeconds < 1) {
-    setFeedback(elements.timerFeedback, "Too short to save.", "info");
-  } else {
-    const now = Date.now();
-    state.sessions.push({
-      id: createSessionId(),
-      date: getLocalDateString(new Date(now)),
-      label: sessionLabel,
-      durationSeconds: durationSeconds,
-      createdAt: now,
-    });
-    saveSessions(state.sessions);
-    setFeedback(
-      elements.timerFeedback,
-      "Saved " + sessionLabel + " · " + formatReadableDuration(durationSeconds),
-      "success"
-    );
+  if (durationSeconds < MIN_SESSION_DURATION_SECONDS) {
+    renderAll();
+    showToast("Too short to save", { durationMs: TOAST_INFO_DURATION_MS });
+    return;
   }
 
+  const now = Date.now();
+  const savedSession = {
+    id: createSessionId(),
+    date: getLocalDateString(new Date(now)),
+    label: sessionLabel,
+    durationSeconds: durationSeconds,
+    createdAt: now,
+  };
+
+  state.sessions.push(savedSession);
+  saveSessions(state.sessions);
+  renderAll();
+
+  showToast("Saved " + sessionLabel + " · " + formatReadableDuration(durationSeconds), {
+    durationMs: TOAST_UNDO_DURATION_MS,
+    onUndo: function () {
+      state.sessions = state.sessions.filter(function (session) {
+        return session.id !== savedSession.id;
+      });
+      saveSessions(state.sessions);
+
+      // Restore the interrupted session exactly as it was before Finish.
+      state.activeSession = previousActiveSession;
+      state.selectedLabel = previousActiveSession.label;
+      saveActiveSession(state.activeSession);
+
+      if (state.activeSession.status === "running") {
+        startDisplayRefresh();
+        requestWakeLock();
+        resetImmersiveTimer();
+      } else {
+        stopDisplayRefresh();
+        releaseWakeLock();
+        exitImmersiveMode();
+      }
+
+      renderAll();
+    },
+  });
+}
+
+function discardSession() {
+  if (state.activeSession === null) {
+    return;
+  }
+
+  state.activeSession = null;
+  saveActiveSession(null);
+  stopDisplayRefresh();
+  releaseWakeLock();
+  exitImmersiveMode();
   renderAll();
 }
 
 function deleteSession(sessionId) {
+  let deletedSession = null;
+  for (let i = 0; i < state.sessions.length; i += 1) {
+    if (state.sessions[i].id === sessionId) {
+      deletedSession = state.sessions[i];
+      break;
+    }
+  }
+
+  if (deletedSession === null) {
+    return;
+  }
+
   state.sessions = state.sessions.filter(function (session) {
     return session.id !== sessionId;
   });
   saveSessions(state.sessions);
   renderAll();
+
+  const readableDuration = formatReadableDuration(deletedSession.durationSeconds);
+  showToast("Deleted " + deletedSession.label + " · " + readableDuration, {
+    durationMs: TOAST_UNDO_DURATION_MS,
+    onUndo: function () {
+      const alreadyExists = state.sessions.some(function (session) {
+        return session.id === deletedSession.id;
+      });
+      if (!alreadyExists) {
+        state.sessions.push(deletedSession);
+        saveSessions(state.sessions);
+        renderAll();
+      }
+    },
+  });
 }
 
 function updateDailyGoal(rawValue, options) {
@@ -881,7 +1067,7 @@ function addCustomLabel(rawInput, feedbackElement) {
     state.selectedLabel = trimmed;
     setFeedback(feedbackElement, "", "");
   } else {
-    setFeedback(feedbackElement, "Added " + trimmed + ". Available after stopping.", "info");
+    setFeedback(feedbackElement, "Added " + trimmed + ". Available after finishing.", "info");
   }
 
   renderLabels();
@@ -1066,11 +1252,10 @@ function handleImportFileChange(event) {
 
     const imported = validation.data;
     const summary =
-      "Replace your current data with this backup?\n\n" +
+      "Replace current data with this backup?\n" +
       imported.sessions.length + " sessions · " +
       imported.labels.length + " labels · " +
-      imported.goalMinutes + " min goal\n\n" +
-      "Your current saved data will be overwritten.";
+      imported.goalMinutes + " min goal";
 
     openConfirmDialog({
       title: "Import backup",
@@ -1121,10 +1306,104 @@ function handleImportFileChange(event) {
 }
 
 // ==========================================================================
-// 7. In-App Confirmation Dialog (replaces window.confirm)
+// 7. In-App Confirmation Dialog, Toast & Immersive Mode
 // ==========================================================================
+function hideToast() {
+  if (state.toastTimeoutId !== null) {
+    window.clearTimeout(state.toastTimeoutId);
+    state.toastTimeoutId = null;
+  }
+  state.toastOnUndo = null;
+  elements.toast.hidden = true;
+  elements.toastUndoButton.hidden = true;
+}
+
+function showToast(message, options) {
+  const opts = options || {};
+  hideToast();
+
+  elements.toastMessage.textContent = message;
+  if (typeof opts.onUndo === "function") {
+    state.toastOnUndo = opts.onUndo;
+    elements.toastUndoButton.hidden = false;
+  } else {
+    elements.toastUndoButton.hidden = true;
+  }
+
+  elements.toast.hidden = false;
+
+  const durationMs = typeof opts.durationMs === "number" ? opts.durationMs : TOAST_INFO_DURATION_MS;
+  state.toastTimeoutId = window.setTimeout(function () {
+    hideToast();
+  }, durationMs);
+}
+
+function exitImmersiveMode() {
+  if (state.immersiveTimeoutId !== null) {
+    window.clearTimeout(state.immersiveTimeoutId);
+    state.immersiveTimeoutId = null;
+  }
+  if (document.body.classList.contains("is-immersive")) {
+    document.body.classList.remove("is-immersive");
+  }
+}
+
+function resetImmersiveTimer() {
+  if (document.body.classList.contains("is-immersive")) {
+    document.body.classList.remove("is-immersive");
+  }
+  if (state.immersiveTimeoutId !== null) {
+    window.clearTimeout(state.immersiveTimeoutId);
+    state.immersiveTimeoutId = null;
+  }
+
+  const isRunningOnFocus =
+    state.currentView === "focus" &&
+    state.activeSession !== null &&
+    state.activeSession.status === "running";
+
+  if (!isRunningOnFocus) {
+    return;
+  }
+
+  state.immersiveTimeoutId = window.setTimeout(function () {
+    state.immersiveTimeoutId = null;
+    if (
+      state.currentView === "focus" &&
+      state.activeSession !== null &&
+      state.activeSession.status === "running"
+    ) {
+      document.body.classList.add("is-immersive");
+    }
+  }, IMMERSIVE_IDLE_DELAY_MS);
+}
+
 function isDialogOpen() {
-  return !elements.confirmBackdrop.hidden;
+  return !elements.confirmBackdrop.hidden || !elements.shortcutsBackdrop.hidden;
+}
+
+function isShortcutsDialogOpen() {
+  return !elements.shortcutsBackdrop.hidden;
+}
+
+function openShortcutsDialog() {
+  if (isShortcutsDialogOpen()) {
+    return;
+  }
+  state.dialogLastFocus = document.activeElement;
+  elements.shortcutsBackdrop.hidden = false;
+  elements.shortcutsCloseButton.focus();
+}
+
+function closeShortcutsDialog() {
+  if (!isShortcutsDialogOpen()) {
+    return;
+  }
+  elements.shortcutsBackdrop.hidden = true;
+  if (state.dialogLastFocus && typeof state.dialogLastFocus.focus === "function") {
+    state.dialogLastFocus.focus();
+  }
+  state.dialogLastFocus = null;
 }
 
 function openConfirmDialog(options) {
@@ -1204,6 +1483,12 @@ function switchView(viewName) {
   if (viewName === "insights") {
     renderWeeklyChart();
   }
+
+  if (viewName === "focus") {
+    resetImmersiveTimer();
+  } else {
+    exitImmersiveMode();
+  }
 }
 
 function renderThemeToggle() {
@@ -1212,6 +1497,10 @@ function renderThemeToggle() {
     const choice = btn.getAttribute("data-theme-choice");
     btn.setAttribute("aria-pressed", choice === state.themePreference ? "true" : "false");
   }
+}
+
+function renderKeepAwakeToggle() {
+  elements.keepAwakeToggle.setAttribute("aria-checked", state.keepAwake ? "true" : "false");
 }
 
 function renderInstallSection() {
@@ -1228,36 +1517,62 @@ function renderInstallSection() {
   elements.installSection.hidden = !(showPrompt || showIos);
 }
 
-// Render label chips on Focus view AND manage-labels list on Settings view.
+// Build the 60 hairline tick marks around the outside of the hero ring once.
+function buildRingTicks() {
+  elements.timerRingTicks.textContent = "";
+
+  for (let i = 0; i < TICK_COUNT; i += 1) {
+    const isMajor = i % 5 === 0;
+    const innerR = isMajor ? 153 : 155;
+    const outerR = isMajor ? 161 : 159;
+    const angleDeg = i * 6;
+
+    const line = document.createElementNS(SVG_NS, "line");
+    line.setAttribute("class", isMajor ? "ring-tick-major" : "ring-tick-minor");
+    line.setAttribute("x1", String(RING_CENTER));
+    line.setAttribute("y1", String(RING_CENTER - innerR));
+    line.setAttribute("x2", String(RING_CENTER));
+    line.setAttribute("y2", String(RING_CENTER - outerR));
+    line.setAttribute("stroke-linecap", "round");
+    line.setAttribute("transform", "rotate(" + angleDeg + " " + RING_CENTER + " " + RING_CENTER + ")");
+    elements.timerRingTicks.appendChild(line);
+  }
+}
+
+// Render label chips on Focus view (hidden while running/paused) AND manage-labels list on Settings view.
 function renderLabels() {
-  const isLocked = state.activeSession !== null;
+  const session = state.activeSession;
+  const isLocked = session !== null;
+  const isPaused = session !== null && session.status === "paused";
   const displayLabels = state.labels.slice();
 
-  // Preserve the active session's label in the chips even if removed from Settings.
-  if (isLocked && displayLabels.indexOf(state.activeSession.label) === -1) {
-    displayLabels.push(state.activeSession.label);
-  }
+  elements.labelStripWrapper.hidden = isLocked;
+  // While running, the label appears inside the ring above the timer; show it
+  // above the ring only when paused so it is never duplicated on screen.
+  elements.activeSessionLabel.hidden = !isPaused;
 
-  const activeLabel = isLocked ? state.activeSession.label : state.selectedLabel;
+  if (isLocked) {
+    closeInlineAddLabel();
+    elements.activeSessionLabel.textContent = isPaused ? session.label : "";
+  } else {
+    elements.activeSessionLabel.textContent = "";
+    elements.labelChips.textContent = "";
+    for (let i = 0; i < displayLabels.length; i += 1) {
+      const labelText = displayLabels[i];
+      const isSelected = labelText === state.selectedLabel;
 
-  // Focus chips
-  elements.labelChips.textContent = "";
-  for (let i = 0; i < displayLabels.length; i += 1) {
-    const labelText = displayLabels[i];
-    const isSelected = labelText === activeLabel;
-
-    const chip = document.createElement("button");
-    chip.type = "button";
-    chip.className = isSelected ? "chip is-selected" : "chip";
-    chip.setAttribute("role", "radio");
-    chip.setAttribute("aria-checked", isSelected ? "true" : "false");
-    chip.textContent = labelText;
-    chip.disabled = isLocked;
-    chip.addEventListener("click", function () {
-      state.selectedLabel = labelText;
-      renderLabels();
-    });
-    elements.labelChips.appendChild(chip);
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = isSelected ? "chip is-selected" : "chip";
+      chip.setAttribute("role", "radio");
+      chip.setAttribute("aria-checked", isSelected ? "true" : "false");
+      chip.textContent = labelText;
+      chip.addEventListener("click", function () {
+        state.selectedLabel = labelText;
+        renderLabels();
+      });
+      elements.labelChips.appendChild(chip);
+    }
   }
 
   // Settings manage labels list
@@ -1383,26 +1698,63 @@ function renderTimerLive() {
   }
   state.wasGoalReached = isGoalReached;
 
-  if (isGoalReached && timerState !== "paused") {
-    elements.timerStatus.textContent = "Goal reached";
-  } else if (timerState === "running") {
+  if (timerState === "running") {
     elements.timerStatus.textContent = session.label;
+    elements.timerStatus.hidden = false;
   } else if (timerState === "paused") {
     elements.timerStatus.textContent = "Paused";
+    elements.timerStatus.hidden = false;
   } else {
-    elements.timerStatus.textContent = "Ready";
+    elements.timerStatus.textContent = "";
+    elements.timerStatus.hidden = true;
   }
+
+  // Move the traveling dot once per second using a monotonic angle so it never
+  // snaps backward when crossing the 12 o'clock mark (59s -> 60s).
+  const totalWholeSeconds = Math.floor(elapsedMs / 1000);
+  if (timerState === "idle") {
+    state.lastTickSecond = null;
+  } else if (state.prevTimerState === "idle" || totalWholeSeconds !== state.lastTickSecond) {
+    const dotDegrees = totalWholeSeconds * 6;
+    if (state.prevTimerState === "idle") {
+      elements.timerTickDotOrbit.classList.add("is-resetting");
+      elements.timerTickDotOrbit.style.transform = "rotate(" + dotDegrees + "deg)";
+      void elements.timerTickDotOrbit.offsetWidth;
+      elements.timerTickDotOrbit.classList.remove("is-resetting");
+    } else {
+      elements.timerTickDotOrbit.style.transform = "rotate(" + dotDegrees + "deg)";
+    }
+    state.lastTickSecond = totalWholeSeconds;
+  }
+  state.prevTimerState = timerState;
 
   const totalMinutes = Math.floor(todayStats.totalSeconds / 60);
   elements.timerRingMeta.textContent = totalMinutes + " / " + state.goalMinutes + " min";
 
   // Keep desktop right panel progress bar synced smoothly too.
   const percent = Math.min(100, Math.round(progress * 100));
-  elements.panelGoalText.textContent = totalMinutes + " / " + state.goalMinutes + " min";
+  elements.panelGoalCurrent.textContent = String(totalMinutes);
+  if (elements.panelGoalInput.hidden) {
+    elements.panelGoalEditButton.textContent = "/ " + state.goalMinutes + " min";
+  }
   elements.panelGoalFill.style.width = percent + "%";
   elements.panelGoalBar.setAttribute("aria-valuenow", String(percent));
 
   updateDocumentTitle(formatted.text);
+}
+
+function isHoverCapable() {
+  return Boolean(window.matchMedia && window.matchMedia("(hover: hover)").matches);
+}
+
+function setButtonShortcutTooltip(button, text) {
+  if (isHoverCapable()) {
+    button.setAttribute("title", text);
+    button.setAttribute("aria-label", text);
+  } else {
+    button.removeAttribute("title");
+    button.removeAttribute("aria-label");
+  }
 }
 
 function renderTimerControls() {
@@ -1410,22 +1762,24 @@ function renderTimerControls() {
 
   if (session === null) {
     elements.primaryTimerButton.textContent = "Start";
-    elements.stopTimerButton.disabled = true;
-    if (elements.hintSpaceAction) {
-      elements.hintSpaceAction.textContent = "to start";
-    }
+    elements.primaryTimerButton.classList.remove("is-pause");
+    setButtonShortcutTooltip(elements.primaryTimerButton, "Start (Space)");
+    elements.finishTimerButton.hidden = true;
+    elements.discardTimerButton.hidden = true;
   } else if (session.status === "running") {
     elements.primaryTimerButton.textContent = "Pause";
-    elements.stopTimerButton.disabled = false;
-    if (elements.hintSpaceAction) {
-      elements.hintSpaceAction.textContent = "to pause";
-    }
+    elements.primaryTimerButton.classList.add("is-pause");
+    setButtonShortcutTooltip(elements.primaryTimerButton, "Pause (Space)");
+    setButtonShortcutTooltip(elements.finishTimerButton, "Finish session (F)");
+    elements.finishTimerButton.hidden = false;
+    elements.discardTimerButton.hidden = true;
   } else {
     elements.primaryTimerButton.textContent = "Resume";
-    elements.stopTimerButton.disabled = false;
-    if (elements.hintSpaceAction) {
-      elements.hintSpaceAction.textContent = "to resume";
-    }
+    elements.primaryTimerButton.classList.remove("is-pause");
+    setButtonShortcutTooltip(elements.primaryTimerButton, "Resume (Space)");
+    setButtonShortcutTooltip(elements.finishTimerButton, "Finish session (F)");
+    elements.finishTimerButton.hidden = false;
+    elements.discardTimerButton.hidden = false;
   }
 }
 
@@ -1469,22 +1823,14 @@ function renderSessionListInto(listElement, emptyElement, sessions) {
 
     const deleteBtn = document.createElement("button");
     deleteBtn.type = "button";
-    deleteBtn.className = "icon-btn icon-btn-delete";
+    deleteBtn.className = "icon-btn icon-btn-delete session-delete-btn";
     deleteBtn.setAttribute(
       "aria-label",
       "Delete " + session.label + " session at " + startTime + " (" + readableDuration + ")"
     );
     deleteBtn.appendChild(createTrashIcon());
     deleteBtn.addEventListener("click", function () {
-      openConfirmDialog({
-        title: "Delete session",
-        message: "Delete " + session.label + " (" + readableDuration + ") from today?",
-        confirmLabel: "Delete",
-        destructive: true,
-        onConfirm: function () {
-          deleteSession(session.id);
-        },
-      });
+      deleteSession(session.id);
     });
 
     row.appendChild(main);
@@ -1502,11 +1848,19 @@ function renderTodayAndStreak() {
   const totalFormatted = formatShortMinutes(loggedSeconds);
 
   const streakDays = calculateStreak(state.sessions, state.goalMinutes);
-  const streakText = streakDays + (streakDays === 1 ? " day streak" : " day streak");
+  const hasStreak = streakDays >= 1;
+  const streakText = streakDays + " day streak";
 
-  elements.sidebarStreakText.textContent = streakText;
-  elements.insightsStreak.textContent = streakText;
-  elements.focusStatusSummary.textContent = totalFormatted + " today · " + streakText;
+  elements.sidebarStreak.hidden = !hasStreak;
+  elements.sidebarFooter.hidden = !hasStreak;
+  elements.sidebarStreakText.textContent = hasStreak ? streakText : "";
+
+  elements.insightsStreak.hidden = !hasStreak;
+  elements.insightsStreak.textContent = hasStreak ? streakText : "";
+
+  elements.focusSummaryToday.textContent = totalFormatted + " today";
+  elements.focusSummaryStreak.hidden = !hasStreak;
+  elements.focusSummaryStreakText.textContent = hasStreak ? streakText : "";
 
   elements.panelTodayDate.textContent = formatFriendlyDate(now);
   elements.panelTodayTotal.textContent = totalFormatted;
@@ -1670,6 +2024,7 @@ function renderAll() {
   renderTodayAndStreak();
   renderWeeklyChart();
   renderThemeToggle();
+  renderKeepAwakeToggle();
   renderInstallSection();
 }
 
@@ -1690,13 +2045,60 @@ function closeInlineAddLabel() {
   setFeedback(elements.inlineLabelFeedback, "", "");
 }
 
+function openInlineGoalEdit() {
+  state.inlineGoalCancelling = false;
+  elements.panelGoalEditButton.hidden = true;
+  elements.panelGoalInput.hidden = false;
+  elements.panelGoalInput.value = String(state.goalMinutes);
+  elements.panelGoalFeedback.hidden = true;
+  elements.panelGoalFeedback.textContent = "";
+  elements.panelGoalInput.focus();
+  elements.panelGoalInput.select();
+}
+
+function closeInlineGoalEdit(restoreFocus) {
+  elements.panelGoalInput.hidden = true;
+  elements.panelGoalEditButton.hidden = false;
+  elements.panelGoalEditButton.textContent = "/ " + state.goalMinutes + " min";
+  elements.panelGoalFeedback.hidden = true;
+  elements.panelGoalFeedback.textContent = "";
+  if (restoreFocus) {
+    elements.panelGoalEditButton.focus();
+  }
+}
+
+function commitInlineGoalEdit(restoreFocus) {
+  const trimmed = String(elements.panelGoalInput.value).trim();
+  if (!/^\d+$/.test(trimmed)) {
+    elements.panelGoalFeedback.textContent = "Enter a whole number of at least 1 minute.";
+    elements.panelGoalFeedback.classList.add("is-error");
+    elements.panelGoalFeedback.hidden = false;
+    return false;
+  }
+
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) {
+    elements.panelGoalFeedback.textContent = "Enter a whole number of at least 1 minute.";
+    elements.panelGoalFeedback.classList.add("is-error");
+    elements.panelGoalFeedback.hidden = false;
+    return false;
+  }
+
+  updateDailyGoal(parsed, { silent: true });
+  closeInlineGoalEdit(restoreFocus);
+  return true;
+}
+
 function focusLabelSelector() {
   if (state.currentView !== "focus") {
     switchView("focus");
   }
+  if (state.activeSession !== null) {
+    return;
+  }
   const selectedChip = elements.labelChips.querySelector(".chip.is-selected");
   const targetChip = selectedChip || elements.labelChips.querySelector(".chip");
-  if (targetChip && !targetChip.disabled) {
+  if (targetChip) {
     targetChip.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
     targetChip.focus();
   } else {
@@ -1720,9 +2122,60 @@ function setupEventListeners() {
     });
   }
 
-  // Primary & Stop timer buttons
+  // Primary, Finish, and Discard timer buttons
   elements.primaryTimerButton.addEventListener("click", toggleStartPauseResume);
-  elements.stopTimerButton.addEventListener("click", stopSession);
+  elements.finishTimerButton.addEventListener("click", finishSession);
+  elements.discardTimerButton.addEventListener("click", function () {
+    if (state.activeSession === null) {
+      return;
+    }
+    const elapsed = formatReadableDuration(
+      Math.floor(getElapsedMilliseconds(state.activeSession) / 1000)
+    );
+    openConfirmDialog({
+      title: "Discard session",
+      message: "Discard " + state.activeSession.label + " (" + elapsed + ")?",
+      confirmLabel: "Discard",
+      destructive: true,
+      onConfirm: discardSession,
+    });
+  });
+
+  // Right panel: Inline daily goal editing
+  elements.panelGoalEditButton.addEventListener("click", openInlineGoalEdit);
+  elements.panelGoalInput.addEventListener("keydown", function (event) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      commitInlineGoalEdit(true);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      state.inlineGoalCancelling = true;
+      closeInlineGoalEdit(true);
+    }
+  });
+  elements.panelGoalInput.addEventListener("blur", function () {
+    if (elements.panelGoalInput.hidden) {
+      return;
+    }
+    if (state.inlineGoalCancelling) {
+      state.inlineGoalCancelling = false;
+      return;
+    }
+    const saved = commitInlineGoalEdit(false);
+    if (!saved) {
+      closeInlineGoalEdit(false);
+    }
+  });
+
+  // Toast Undo action
+  elements.toastUndoButton.addEventListener("click", function () {
+    const callback = state.toastOnUndo;
+    hideToast();
+    if (typeof callback === "function") {
+      callback();
+    }
+  });
 
   // Inline custom label form (Focus view)
   elements.openAddLabelButton.addEventListener("click", function () {
@@ -1798,6 +2251,19 @@ function setupEventListeners() {
     });
   }
 
+  // Settings: Keep screen awake toggle
+  elements.keepAwakeToggle.addEventListener("click", function () {
+    state.keepAwake = !state.keepAwake;
+    saveKeepAwake(state.keepAwake);
+    renderKeepAwakeToggle();
+
+    if (state.keepAwake) {
+      requestWakeLock();
+    } else {
+      releaseWakeLock();
+    }
+  });
+
   // Settings: Install prompt & iOS hint
   window.addEventListener("beforeinstallprompt", function (event) {
     event.preventDefault();
@@ -1856,9 +2322,33 @@ function setupEventListeners() {
     }
   });
 
-  // Keyboard shortcuts: Space = start/pause/resume, Esc = stop (confirm), L = focus labels
+  // Keyboard shortcuts dialog
+  elements.openShortcutsButton.addEventListener("click", openShortcutsDialog);
+  elements.shortcutsCloseButton.addEventListener("click", closeShortcutsDialog);
+  elements.shortcutsBackdrop.addEventListener("click", function (event) {
+    if (event.target === elements.shortcutsBackdrop) {
+      closeShortcutsDialog();
+    }
+  });
+
+  // Update desktop hover tooltips if pointer capabilities change.
+  if (window.matchMedia) {
+    const hoverQuery = window.matchMedia("(hover: hover)");
+    if (typeof hoverQuery.addEventListener === "function") {
+      hoverQuery.addEventListener("change", renderTimerControls);
+    }
+  }
+
+  // Keyboard shortcuts: Space = start/pause/resume, F = finish session, L = focus labels, ? = shortcuts dialog
   document.addEventListener("keydown", function (event) {
+    resetImmersiveTimer();
+
     if (event.key === "Escape") {
+      if (isShortcutsDialogOpen()) {
+        event.preventDefault();
+        closeShortcutsDialog();
+        return;
+      }
       if (isDialogOpen()) {
         event.preventDefault();
         closeConfirmDialog();
@@ -1868,19 +2358,6 @@ function setupEventListeners() {
         event.preventDefault();
         closeInlineAddLabel();
         return;
-      }
-      if (state.activeSession !== null && !isTypingInFormField(event.target)) {
-        event.preventDefault();
-        const elapsed = formatReadableDuration(
-          Math.floor(getElapsedMilliseconds(state.activeSession) / 1000)
-        );
-        openConfirmDialog({
-          title: "Stop session",
-          message: "Stop and save " + state.activeSession.label + " (" + elapsed + ")?",
-          confirmLabel: "Stop & save",
-          destructive: false,
-          onConfirm: stopSession,
-        });
       }
       return;
     }
@@ -1893,7 +2370,10 @@ function setupEventListeners() {
       return;
     }
 
-    if (event.code === "Space" && state.currentView === "focus") {
+    if (event.key === "?") {
+      event.preventDefault();
+      openShortcutsDialog();
+    } else if (event.code === "Space" && state.currentView === "focus") {
       // Allow native activation when a button other than primary timer button is focused.
       if (
         event.target &&
@@ -1904,16 +2384,27 @@ function setupEventListeners() {
       }
       event.preventDefault();
       toggleStartPauseResume();
+    } else if ((event.key === "f" || event.key === "F") && state.currentView === "focus") {
+      if (state.activeSession !== null) {
+        event.preventDefault();
+        finishSession();
+      }
     } else if (event.key === "l" || event.key === "L") {
       event.preventDefault();
       focusLabelSelector();
     }
   });
 
+  // Restore chrome immediately on pointer movement or touch during immersive mode.
+  document.addEventListener("pointermove", resetImmersiveTimer, { passive: true });
+  document.addEventListener("pointerdown", resetImmersiveTimer, { passive: true });
+  document.addEventListener("touchstart", resetImmersiveTimer, { passive: true });
+
   // Refresh immediately when tab becomes visible again (handles sleep / locked phone).
   document.addEventListener("visibilitychange", function () {
     if (!document.hidden) {
       renderAll();
+      requestWakeLock();
     }
   });
 
@@ -1939,6 +2430,8 @@ function init() {
   state.themePreference = loadThemePreference();
   updateThemeColorMeta();
 
+  state.keepAwake = loadKeepAwake();
+
   state.labels = loadLabels();
   saveLabels(state.labels);
 
@@ -1953,7 +2446,8 @@ function init() {
   const todayStats = getTodaySecondsWithLive();
   state.wasGoalReached = todayStats.totalSeconds >= state.goalMinutes * 60;
 
-  // Set initial ring stroke dasharray before first paint.
+  // Build 60 hairline tick marks and set initial ring stroke dasharray before first paint.
+  buildRingTicks();
   elements.timerRingProgress.style.strokeDasharray = String(RING_CIRCUMFERENCE);
 
   setupEventListeners();
@@ -1963,6 +2457,8 @@ function init() {
 
   if (state.activeSession !== null && state.activeSession.status === "running") {
     startDisplayRefresh();
+    requestWakeLock();
+    resetImmersiveTimer();
   }
 }
 

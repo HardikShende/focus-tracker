@@ -1,6 +1,6 @@
 // Service Worker for Daily Focus Tracker
 // Bump CACHE_NAME whenever any precached asset changes so old caches are cleaned up.
-const CACHE_NAME = "dft-shell-v1";
+const CACHE_NAME = "dft-shell-v3";
 
 const APP_SHELL_ASSETS = [
   "/",
@@ -11,6 +11,7 @@ const APP_SHELL_ASSETS = [
   "/fonts/geist-latin.woff2",
   "/fonts/geist-mono-latin.woff2",
   "/icons/icon.svg",
+  "/icons/icon-maskable.svg",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
   "/icons/icon-maskable-512.png",
