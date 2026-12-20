@@ -1,6 +1,6 @@
-// Service Worker for Daily Focus Tracker
+// Service Worker for Cadence
 // Bump CACHE_NAME whenever any app-shell asset changes so old caches are removed.
-const CACHE_NAME = "dft-shell-v13";
+const CACHE_NAME = "dft-shell-v14";
 
 const APP_SHELL_CORE = [
   "/",
@@ -20,6 +20,7 @@ const STATIC_ASSETS = [
   "/icons/icon-maskable.svg",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
+  "/icons/icon-maskable-192.png",
   "/icons/icon-maskable-512.png",
   "/icons/apple-touch-icon.png",
   "/icons/favicon-32.png",

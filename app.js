@@ -8,7 +8,7 @@ const STORAGE_KEYS = Core.STORAGE_KEYS;
 const DEFAULT_LABELS = Core.DEFAULT_LABELS;
 const DEFAULT_GOAL_MINUTES = Core.DEFAULT_GOAL_MINUTES;
 const DEFAULT_COUNTDOWN_MINUTES = Core.DEFAULT_COUNTDOWN_MINUTES;
-const DEFAULT_TITLE = "Daily Focus Tracker";
+const DEFAULT_TITLE = "Cadence";
 
 const TOAST_UNDO_DURATION_MS = 6000;
 const TOAST_INFO_DURATION_MS = 3000;
@@ -1150,7 +1150,7 @@ function exportBackupJson() {
     const jsonText = JSON.stringify(backupData, null, 2);
     const blob = new Blob([jsonText], { type: "application/json" });
     const objectUrl = URL.createObjectURL(blob);
-    const fileName = "daily-focus-backup-" + getLocalDateString(new Date()) + ".json";
+    const fileName = "cadence-backup-" + getLocalDateString(new Date()) + ".json";
 
     const link = document.createElement("a");
     link.href = objectUrl;
@@ -1636,7 +1636,7 @@ function getInstallGuideSteps(platform) {
       segments: [
         ["strong", "Or open the browser menu"],
         ["text", " and click "],
-        ["strong", '"Install Daily Focus Tracker"'],
+        ["strong", '"Install Cadence"'],
       ],
     },
   ];
@@ -2252,7 +2252,7 @@ function updateDocumentTitle(formattedTime) {
   if (state.activeSession !== null) {
     nextTitle =
       state.activeSession.status === "running"
-        ? formattedTime + " · Focus"
+        ? formattedTime + " · Cadence"
         : formattedTime + " · Paused";
   }
   if (state.lastRenderedTitle !== nextTitle) {

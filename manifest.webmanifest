@@ -1,6 +1,6 @@
 {
-  "name": "Daily Focus Tracker",
-  "short_name": "Focus",
+  "name": "Cadence",
+  "short_name": "Cadence",
   "description": "Calm, minimal timer and log for daily focus sessions.",
   "start_url": "/",
   "scope": "/",
@@ -9,19 +9,25 @@
   "theme_color": "#0A0A0B",
   "icons": [
     {
-      "src": "/icons/icon-192.png",
+      "src": "/icons/icon-192.png?v=3",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-512.png",
+      "src": "/icons/icon-512.png?v=3",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-maskable-512.png",
+      "src": "/icons/icon-maskable-192.png?v=3",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png?v=3",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Daily Focus Tracker</title>
+  <title>Cadence</title>
   <meta name="description" content="Calm, minimal timer and log for daily focus sessions.">
 
   <!-- PWA & Mobile App Meta -->
@@ -13,7 +13,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Focus">
+  <meta name="apple-mobile-web-app-title" content="Cadence">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
@@ -48,22 +48,25 @@
       <div class="sidebar-brand">
         <svg class="brand-mark" viewBox="0 0 64 64" width="24" height="24" aria-hidden="true">
           <defs>
-            <clipPath id="dft-tile-clip">
-              <rect x="1" y="1" width="62" height="62" rx="16"></rect>
-            </clipPath>
-            <linearGradient id="dft-trail" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stop-color="#F26B3A"></stop>
-              <stop offset="100%" stop-color="#FF965E"></stop>
+            <linearGradient id="cadence-bg-brand" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="#FA7E4B"></stop>
+              <stop offset="100%" stop-color="#DC5022"></stop>
             </linearGradient>
+            <mask id="cadence-cut-brand" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+              <rect width="64" height="64" fill="#FFFFFF"></rect>
+              <line x1="32" y1="41.5" x2="49.5" y2="12.5" stroke="#000000" stroke-width="8.5" stroke-linecap="round"></line>
+              <circle cx="42.2" cy="24.4" r="6.7" fill="#000000"></circle>
+            </mask>
           </defs>
-          <rect x="1" y="1" width="62" height="62" rx="16" fill="#141416"></rect>
-          <g clip-path="url(#dft-tile-clip)">
-            <rect x="1" y="21" width="38" height="22" fill="url(#dft-trail)"></rect>
-            <circle cx="39" cy="32" r="11" fill="#F4F4F5"></circle>
+          <rect width="64" height="64" rx="16" fill="url(#cadence-bg-brand)"></rect>
+          <g transform="translate(32 32) scale(0.95) translate(-32 -32)">
+            <path d="M 26 14.5 L 38 14.5 L 45.5 48.5 L 18.5 48.5 Z" fill="none" stroke="#F4F4F5" stroke-width="5" stroke-linejoin="round" mask="url(#cadence-cut-brand)"></path>
+            <path d="M 19.8 42.5 L 44.2 42.5 L 45.5 48.5 L 18.5 48.5 Z" fill="#F4F4F5" stroke="#F4F4F5" stroke-width="5" stroke-linejoin="round"></path>
+            <line x1="32" y1="41.5" x2="48.5" y2="14" stroke="#F4F4F5" stroke-width="4" stroke-linecap="round"></line>
+            <circle cx="42.2" cy="24.4" r="4.3" fill="#F4F4F5"></circle>
           </g>
-          <rect x="1" y="1" width="62" height="62" rx="16" fill="none" stroke="#27272A" stroke-width="1.5"></rect>
         </svg>
-        <span class="brand-name">Focus</span>
+        <span class="brand-name">Cadence</span>
       </div>
 
       <nav class="sidebar-nav" aria-label="Views">
@@ -916,7 +919,7 @@
 
         <div id="ob-install-prompt-wrap" class="ob-install-block" hidden>
           <button type="button" id="ob-install-app-button" class="btn btn-primary ob-btn ob-install-primary-btn">
-            Install App
+            Install Cadence
           </button>
         </div>
 
