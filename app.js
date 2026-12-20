@@ -1,23 +1,16 @@
 // ==========================================================================
-// 1. Constants
+// 1. Constants (delegated to core.js so tests run against the real logic)
 // ==========================================================================
-// Keep exact existing storage keys and data schemas so existing users' data
-// and old backup files continue to work unchanged.
-const STORAGE_KEYS = {
-  LABELS: "dft_labels",
-  ACTIVE_SESSION: "dft_active_session",
-  SESSIONS: "dft_sessions",
-  GOAL_MINUTES: "dft_goal_minutes",
-  THEME: "dft_theme",
-  KEEP_AWAKE: "dft_keep_awake",
-};
+const Core = window.DFTCore;
+const Storage = window.DFTStorage;
 
-const DEFAULT_LABELS = ["Coding", "Study", "Editing", "Other"];
-const DEFAULT_GOAL_MINUTES = 60;
+const STORAGE_KEYS = Core.STORAGE_KEYS;
+const DEFAULT_LABELS = Core.DEFAULT_LABELS;
+const DEFAULT_GOAL_MINUTES = Core.DEFAULT_GOAL_MINUTES;
 const DEFAULT_TITLE = "Daily Focus Tracker";
 
 // Sessions shorter than this are discarded on Finish with a notice toast.
-const MIN_SESSION_DURATION_SECONDS = 10;
+const MIN_SESSION_DURATION_SECONDS = Core.MIN_SESSION_DURATION_SECONDS;
 const TOAST_UNDO_DURATION_MS = 6000;
 const TOAST_INFO_DURATION_MS = 3000;
 const IMMERSIVE_IDLE_DELAY_MS = 3000;
@@ -169,288 +162,65 @@ const state = {
 };
 
 // ==========================================================================
-// 3. Storage Helpers
+// 3. Storage Helpers (IndexedDB primary with graceful localStorage fallback)
 // ==========================================================================
+const storageClient = Storage.createStorageClient({
+  indexedDB: window.indexedDB,
+  localStorage: window.localStorage,
+  crypto: window.crypto,
+});
+
 function addStorageWarning(message) {
   if (state.storageWarnings.indexOf(message) === -1) {
     state.storageWarnings.push(message);
   }
 }
 
-function readStorageState(key) {
-  let rawValue = null;
-
-  try {
-    rawValue = window.localStorage.getItem(key);
-  } catch (error) {
-    console.warn("localStorage unavailable while reading:", key, error);
-    addStorageWarning("Browser storage is unavailable. Changes may not persist after refreshing.");
-    return { status: "error", value: null };
-  }
-
-  if (rawValue === null) {
-    return { status: "missing", value: null };
-  }
-
-  try {
-    return { status: "ok", value: JSON.parse(rawValue) };
-  } catch (error) {
-    console.warn("Corrupted JSON in localStorage key:", key, error);
-    return { status: "corrupted", value: null };
-  }
+function handlePersistError(error) {
+  console.warn("Could not persist changes to storage:", error);
+  addStorageWarning("Could not save changes to browser storage. Changes apply for this visit only.");
+  renderStorageWarning();
 }
 
-function writeStorageJson(key, value) {
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value));
-    return true;
-  } catch (error) {
-    console.warn("Could not write to localStorage key:", key, error);
-    addStorageWarning("Could not save changes to browser storage. Changes apply for this visit only.");
-    renderStorageWarning();
-    return false;
-  }
-}
-
-function removeStorageKey(key) {
-  try {
-    window.localStorage.removeItem(key);
-    return true;
-  } catch (error) {
-    console.warn("Could not remove localStorage key:", key, error);
-    return false;
-  }
+function persistPromise(promise) {
+  promise.catch(handlePersistError);
+  return promise;
 }
 
 function isValidDateString(dateString) {
-  if (typeof dateString !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(dateString)) {
-    return false;
-  }
-
-  const parts = dateString.split("-");
-  const year = Number(parts[0]);
-  const month = Number(parts[1]);
-  const day = Number(parts[2]);
-
-  // Local noon check rejects impossible dates like "2026-02-30".
-  const testDate = new Date(year, month - 1, day, 12, 0, 0, 0);
-  return (
-    testDate.getFullYear() === year &&
-    testDate.getMonth() === month - 1 &&
-    testDate.getDate() === day
-  );
+  return Core.isValidDateString(dateString);
 }
 
 function hasLabelCaseInsensitive(labels, candidateLabel) {
-  const normalized = candidateLabel.toLowerCase();
-  for (let i = 0; i < labels.length; i += 1) {
-    if (labels[i].toLowerCase() === normalized) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function loadLabels() {
-  const result = readStorageState(STORAGE_KEYS.LABELS);
-
-  if (result.status === "missing" || result.status === "error") {
-    return DEFAULT_LABELS.slice();
-  }
-
-  if (result.status === "corrupted" || !Array.isArray(result.value)) {
-    addStorageWarning("Saved labels were corrupted and reset to defaults.");
-    return DEFAULT_LABELS.slice();
-  }
-
-  const cleanLabels = [];
-  let skippedInvalid = false;
-
-  for (let i = 0; i < result.value.length; i += 1) {
-    const item = result.value[i];
-    if (typeof item !== "string") {
-      skippedInvalid = true;
-      continue;
-    }
-
-    const trimmed = item.trim();
-    if (trimmed.length === 0) {
-      skippedInvalid = true;
-      continue;
-    }
-
-    if (!hasLabelCaseInsensitive(cleanLabels, trimmed)) {
-      cleanLabels.push(trimmed);
-    }
-  }
-
-  if (cleanLabels.length === 0) {
-    addStorageWarning("Saved labels were empty and reset to defaults.");
-    return DEFAULT_LABELS.slice();
-  }
-
-  if (skippedInvalid) {
-    addStorageWarning("Some invalid entries in your saved labels were skipped.");
-  }
-
-  return cleanLabels;
+  return Core.hasLabelCaseInsensitive(labels, candidateLabel);
 }
 
 function saveLabels(labels) {
-  return writeStorageJson(STORAGE_KEYS.LABELS, labels);
-}
-
-function isValidActiveSession(session) {
-  if (session === null || typeof session !== "object" || Array.isArray(session)) {
-    return false;
-  }
-
-  const hasValidLabel = typeof session.label === "string" && session.label.trim().length > 0;
-  const hasValidElapsed =
-    typeof session.elapsedBeforePauseMs === "number" &&
-    Number.isFinite(session.elapsedBeforePauseMs) &&
-    session.elapsedBeforePauseMs >= 0;
-
-  if (!hasValidLabel || !hasValidElapsed) {
-    return false;
-  }
-
-  if (session.status === "running") {
-    return (
-      typeof session.startedAt === "number" &&
-      Number.isFinite(session.startedAt) &&
-      session.startedAt >= 0
-    );
-  }
-
-  if (session.status === "paused") {
-    return session.startedAt === null;
-  }
-
-  return false;
-}
-
-function loadActiveSession() {
-  const result = readStorageState(STORAGE_KEYS.ACTIVE_SESSION);
-
-  if (result.status === "missing" || result.status === "error") {
-    return null;
-  }
-
-  if (result.status === "corrupted") {
-    addStorageWarning("An interrupted timer session was corrupted and cleared.");
-    removeStorageKey(STORAGE_KEYS.ACTIVE_SESSION);
-    return null;
-  }
-
-  if (result.value === null) {
-    return null;
-  }
-
-  if (!isValidActiveSession(result.value)) {
-    addStorageWarning("An interrupted timer session was invalid and cleared.");
-    removeStorageKey(STORAGE_KEYS.ACTIVE_SESSION);
-    return null;
-  }
-
-  return result.value;
+  return persistPromise(storageClient.saveLabels(labels));
 }
 
 function saveActiveSession(session) {
-  if (session === null) {
-    return removeStorageKey(STORAGE_KEYS.ACTIVE_SESSION);
-  }
-  return writeStorageJson(STORAGE_KEYS.ACTIVE_SESSION, session);
+  return persistPromise(storageClient.saveActiveSession(session));
 }
 
-function isValidSession(session) {
-  if (session === null || typeof session !== "object" || Array.isArray(session)) {
-    return false;
-  }
-
-  const hasValidId = typeof session.id === "string" && session.id.trim().length > 0;
-  const hasValidDate = isValidDateString(session.date);
-  const hasValidLabel = typeof session.label === "string" && session.label.trim().length > 0;
-  const hasValidDuration =
-    typeof session.durationSeconds === "number" &&
-    Number.isFinite(session.durationSeconds) &&
-    session.durationSeconds > 0;
-  const hasValidCreatedAt =
-    typeof session.createdAt === "number" &&
-    Number.isFinite(session.createdAt) &&
-    session.createdAt >= 0;
-
-  return hasValidId && hasValidDate && hasValidLabel && hasValidDuration && hasValidCreatedAt;
+function persistSessionPut(session) {
+  return persistPromise(storageClient.putSession(session));
 }
 
-function loadSessions() {
-  const result = readStorageState(STORAGE_KEYS.SESSIONS);
-
-  if (result.status === "missing" || result.status === "error") {
-    return [];
-  }
-
-  if (result.status === "corrupted" || !Array.isArray(result.value)) {
-    addStorageWarning("Saved session history was corrupted and could not be loaded.");
-    return [];
-  }
-
-  const validSessions = [];
-  let skippedInvalid = false;
-
-  for (let i = 0; i < result.value.length; i += 1) {
-    if (isValidSession(result.value[i])) {
-      validSessions.push(result.value[i]);
-    } else {
-      skippedInvalid = true;
-    }
-  }
-
-  if (skippedInvalid) {
-    addStorageWarning("Some corrupted entries in your saved sessions were skipped.");
-  }
-
-  return validSessions;
-}
-
-function saveSessions(sessions) {
-  return writeStorageJson(STORAGE_KEYS.SESSIONS, sessions);
-}
-
-function loadGoalMinutes() {
-  const result = readStorageState(STORAGE_KEYS.GOAL_MINUTES);
-
-  if (result.status === "missing" || result.status === "error") {
-    return DEFAULT_GOAL_MINUTES;
-  }
-
-  if (
-    result.status === "ok" &&
-    typeof result.value === "number" &&
-    Number.isInteger(result.value) &&
-    result.value >= 1
-  ) {
-    return result.value;
-  }
-
-  addStorageWarning("Saved daily goal was invalid and reset to 60 minutes.");
-  return DEFAULT_GOAL_MINUTES;
+function persistSessionDelete(sessionId) {
+  return persistPromise(storageClient.deleteSession(sessionId));
 }
 
 function saveGoalMinutes(goalMinutes) {
-  return writeStorageJson(STORAGE_KEYS.GOAL_MINUTES, goalMinutes);
-}
-
-function loadKeepAwake() {
-  const result = readStorageState(STORAGE_KEYS.KEEP_AWAKE);
-  if (result.status === "ok" && typeof result.value === "boolean") {
-    return result.value;
-  }
-  return true;
+  return persistPromise(storageClient.saveSetting("goalMinutes", goalMinutes));
 }
 
 function saveKeepAwake(enabled) {
-  return writeStorageJson(STORAGE_KEYS.KEEP_AWAKE, Boolean(enabled));
+  return persistPromise(storageClient.saveSetting("keepAwake", Boolean(enabled)));
+}
+
+function saveThemeSetting(preference) {
+  return persistPromise(storageClient.saveSetting("theme", preference));
 }
 
 // ==========================================================================
@@ -459,9 +229,7 @@ function saveKeepAwake(enabled) {
 function loadThemePreference() {
   try {
     const saved = window.localStorage.getItem(STORAGE_KEYS.THEME);
-    if (saved === "light" || saved === "dark") {
-      return saved;
-    }
+    return Core.normalizeThemePreference(saved);
   } catch (error) {
     // Ignore storage error and fall back to system preference.
   }
@@ -469,20 +237,16 @@ function loadThemePreference() {
 }
 
 function applyThemePreference(preference) {
-  state.themePreference = preference;
+  const normalized = Core.normalizeThemePreference(preference);
+  state.themePreference = normalized;
 
-  if (preference === "light" || preference === "dark") {
-    document.documentElement.setAttribute("data-theme", preference);
-    try {
-      window.localStorage.setItem(STORAGE_KEYS.THEME, preference);
-    } catch (error) {
-      // Non-fatal: theme still applies for this visit.
-    }
+  if (normalized === "light" || normalized === "dark") {
+    document.documentElement.setAttribute("data-theme", normalized);
   } else {
     document.documentElement.removeAttribute("data-theme");
-    removeStorageKey(STORAGE_KEYS.THEME);
   }
 
+  saveThemeSetting(normalized);
   updateThemeColorMeta();
   renderThemeToggle();
 }
@@ -538,11 +302,17 @@ function registerServiceWorker() {
     return;
   }
 
-  window.addEventListener("load", function () {
+  const doRegister = function () {
     window.navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(function (error) {
       console.warn("Service worker registration failed:", error);
     });
-  });
+  };
+
+  if (document.readyState === "complete") {
+    doRegister();
+  } else {
+    window.addEventListener("load", doRegister);
+  }
 }
 
 // Keep screen awake using the Screen Wake Lock API while running (fail silently).
@@ -601,24 +371,15 @@ function releaseWakeLock() {
 }
 
 // ==========================================================================
-// 5. Timer & Date Logic
+// 5. Timer & Date Logic (pure math delegated to core.js)
 // ==========================================================================
 // Always derive elapsed time from real wall-clock timestamps.
 function getElapsedMilliseconds(session) {
-  if (session === null) {
-    return 0;
-  }
-
-  if (session.status === "running" && typeof session.startedAt === "number") {
-    const currentRunMs = Math.max(0, Date.now() - session.startedAt);
-    return session.elapsedBeforePauseMs + currentRunMs;
-  }
-
-  return session.elapsedBeforePauseMs;
+  return Core.getElapsedMilliseconds(session, Date.now());
 }
 
 function padTwoDigits(value) {
-  return String(value).padStart(2, "0");
+  return Core.padTwoDigits(value);
 }
 
 // Compact hero clock format: MM:SS under an hour, H:MM:SS at 1 hour and above.
@@ -694,11 +455,7 @@ function formatSessionStartTime(session) {
 
 // Always format calendar dates in the user's local timezone (YYYY-MM-DD), never UTC.
 function getLocalDateString(date) {
-  const targetDate = date || new Date();
-  const year = targetDate.getFullYear();
-  const month = padTwoDigits(targetDate.getMonth() + 1);
-  const day = padTwoDigits(targetDate.getDate());
-  return year + "-" + month + "-" + day;
+  return Core.getLocalDateString(date);
 }
 
 function formatFriendlyDate(date) {
@@ -733,10 +490,7 @@ function getChartDayLabel(dateString, isToday) {
 }
 
 function createSessionId() {
-  if (window.crypto && typeof window.crypto.randomUUID === "function") {
-    return window.crypto.randomUUID();
-  }
-  return "session-" + Date.now() + "-" + Math.floor(Math.random() * 1000000);
+  return Core.createUuid(window.crypto);
 }
 
 function getSessionsForDate(dateString) {
@@ -752,49 +506,15 @@ function getSessionsForDate(dateString) {
 }
 
 function calculateTotalSeconds(sessions) {
-  let total = 0;
-  for (let i = 0; i < sessions.length; i += 1) {
-    total += sessions[i].durationSeconds;
-  }
-  return total;
+  return Core.calculateTotalSeconds(sessions);
 }
 
 function groupSecondsByDate(sessions) {
-  const totalsByDate = {};
-  for (let i = 0; i < sessions.length; i += 1) {
-    const session = sessions[i];
-    if (totalsByDate[session.date] === undefined) {
-      totalsByDate[session.date] = 0;
-    }
-    totalsByDate[session.date] += session.durationSeconds;
-  }
-  return totalsByDate;
+  return Core.groupSecondsByDate(sessions);
 }
 
 function calculateStreak(sessions, goalMinutes) {
-  const goalSeconds = goalMinutes * 60;
-  const totalsByDate = groupSecondsByDate(sessions);
-
-  // Anchor at local noon so subtracting days is DST-safe.
-  const cursorDate = new Date();
-  cursorDate.setHours(12, 0, 0, 0);
-
-  const todayKey = getLocalDateString(cursorDate);
-  if ((totalsByDate[todayKey] || 0) < goalSeconds) {
-    cursorDate.setDate(cursorDate.getDate() - 1);
-  }
-
-  let streak = 0;
-  while (true) {
-    const key = getLocalDateString(cursorDate);
-    if ((totalsByDate[key] || 0) < goalSeconds) {
-      break;
-    }
-    streak += 1;
-    cursorDate.setDate(cursorDate.getDate() - 1);
-  }
-
-  return streak;
+  return Core.calculateStreak(sessions, goalMinutes);
 }
 
 function getTodaySecondsWithLive() {
@@ -833,12 +553,7 @@ function startSession() {
 
   const labelToUse = state.selectedLabel || state.labels[0];
   state.selectedLabel = labelToUse;
-  state.activeSession = {
-    label: labelToUse,
-    status: "running",
-    startedAt: Date.now(),
-    elapsedBeforePauseMs: 0,
-  };
+  state.activeSession = Core.createRunningSession(labelToUse, Date.now());
 
   saveActiveSession(state.activeSession);
   startDisplayRefresh();
@@ -852,13 +567,7 @@ function pauseSession() {
     return;
   }
 
-  const totalElapsedMs = getElapsedMilliseconds(state.activeSession);
-  state.activeSession = {
-    label: state.activeSession.label,
-    status: "paused",
-    startedAt: null,
-    elapsedBeforePauseMs: totalElapsedMs,
-  };
+  state.activeSession = Core.pauseRunningSession(state.activeSession, Date.now());
 
   saveActiveSession(state.activeSession);
   stopDisplayRefresh();
@@ -872,12 +581,7 @@ function resumeSession() {
     return;
   }
 
-  state.activeSession = {
-    label: state.activeSession.label,
-    status: "running",
-    startedAt: Date.now(),
-    elapsedBeforePauseMs: state.activeSession.elapsedBeforePauseMs,
-  };
+  state.activeSession = Core.resumePausedSession(state.activeSession, Date.now());
 
   saveActiveSession(state.activeSession);
   startDisplayRefresh();
@@ -901,14 +605,11 @@ function finishSession() {
     return;
   }
 
-  const previousActiveSession = {
-    label: state.activeSession.label,
-    status: state.activeSession.status,
-    startedAt: state.activeSession.startedAt,
-    elapsedBeforePauseMs: state.activeSession.elapsedBeforePauseMs,
-  };
-  const elapsedMs = getElapsedMilliseconds(previousActiveSession);
-  const durationSeconds = Math.floor(elapsedMs / 1000);
+  const outcome = Core.computeFinishOutcome(state.activeSession, Date.now(), {
+    crypto: window.crypto,
+  });
+  const previousActiveSession = outcome.previousActiveSession;
+  const durationSeconds = outcome.durationSeconds;
   const sessionLabel = previousActiveSession.label;
 
   state.activeSession = null;
@@ -917,23 +618,16 @@ function finishSession() {
   releaseWakeLock();
   exitImmersiveMode();
 
-  if (durationSeconds < MIN_SESSION_DURATION_SECONDS) {
+  if (!outcome.shouldSave) {
     renderAll();
     showToast("Too short to save", { durationMs: TOAST_INFO_DURATION_MS });
     return;
   }
 
-  const now = Date.now();
-  const savedSession = {
-    id: createSessionId(),
-    date: getLocalDateString(new Date(now)),
-    label: sessionLabel,
-    durationSeconds: durationSeconds,
-    createdAt: now,
-  };
+  const savedSession = outcome.savedSession;
 
   state.sessions.push(savedSession);
-  saveSessions(state.sessions);
+  persistSessionPut(savedSession);
   renderAll();
 
   showToast("Saved " + sessionLabel + " · " + formatReadableDuration(durationSeconds), {
@@ -942,7 +636,7 @@ function finishSession() {
       state.sessions = state.sessions.filter(function (session) {
         return session.id !== savedSession.id;
       });
-      saveSessions(state.sessions);
+      persistSessionDelete(savedSession.id);
 
       // Restore the interrupted session exactly as it was before Finish.
       state.activeSession = previousActiveSession;
@@ -993,7 +687,7 @@ function deleteSession(sessionId) {
   state.sessions = state.sessions.filter(function (session) {
     return session.id !== sessionId;
   });
-  saveSessions(state.sessions);
+  persistSessionDelete(sessionId);
   renderAll();
 
   const readableDuration = formatReadableDuration(deletedSession.durationSeconds);
@@ -1005,7 +699,7 @@ function deleteSession(sessionId) {
       });
       if (!alreadyExists) {
         state.sessions.push(deletedSession);
-        saveSessions(state.sessions);
+        persistSessionPut(deletedSession);
         renderAll();
       }
     },
@@ -1088,17 +782,17 @@ function deleteLabel(labelToDelete) {
 }
 
 // ==========================================================================
-// 6. Backup Export & Import (exact same JSON format as original app)
+// 6. Backup Export & Import (backward-compatible, duplicate-free merge)
 // ==========================================================================
 function exportBackupJson() {
   try {
-    const backupData = {
-      version: 1,
-      exportedAt: new Date().toISOString(),
+    const backupData = Core.buildBackupPayload({
       goalMinutes: state.goalMinutes,
-      labels: state.labels.slice(),
-      sessions: state.sessions.slice(),
-    };
+      labels: state.labels,
+      sessions: state.sessions,
+      exportedAt: new Date().toISOString(),
+      crypto: window.crypto,
+    });
 
     const jsonText = JSON.stringify(backupData, null, 2);
     const blob = new Blob([jsonText], { type: "application/json" });
@@ -1123,101 +817,6 @@ function exportBackupJson() {
   }
 }
 
-function validateBackupData(parsed) {
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-    return { valid: false, error: "Backup must be a JSON object." };
-  }
-
-  if (
-    typeof parsed.goalMinutes !== "number" ||
-    !Number.isInteger(parsed.goalMinutes) ||
-    parsed.goalMinutes < 1
-  ) {
-    return { valid: false, error: "goalMinutes must be a whole number of at least 1." };
-  }
-
-  if (!Array.isArray(parsed.labels) || parsed.labels.length === 0) {
-    return { valid: false, error: "labels must be a non-empty array." };
-  }
-
-  const cleanLabels = [];
-  for (let i = 0; i < parsed.labels.length; i += 1) {
-    const item = parsed.labels[i];
-    if (typeof item !== "string" || item.trim().length === 0) {
-      return { valid: false, error: "Every label must be a non-empty string." };
-    }
-    const trimmed = item.trim();
-    if (!hasLabelCaseInsensitive(cleanLabels, trimmed)) {
-      cleanLabels.push(trimmed);
-    }
-  }
-
-  if (!Array.isArray(parsed.sessions)) {
-    return { valid: false, error: "sessions must be an array." };
-  }
-
-  const cleanSessions = [];
-  const seenIds = {};
-  const fallbackBaseTime = Date.now();
-
-  for (let i = 0; i < parsed.sessions.length; i += 1) {
-    const session = parsed.sessions[i];
-    const indexLabel = "Session #" + (i + 1);
-
-    if (session === null || typeof session !== "object" || Array.isArray(session)) {
-      return { valid: false, error: indexLabel + " is not an object." };
-    }
-
-    if (typeof session.id !== "string" || session.id.trim().length === 0) {
-      return { valid: false, error: indexLabel + " has an invalid id." };
-    }
-
-    const cleanId = session.id.trim();
-    if (seenIds[cleanId]) {
-      return { valid: false, error: "Duplicate session id: " + cleanId };
-    }
-    seenIds[cleanId] = true;
-
-    if (!isValidDateString(session.date)) {
-      return { valid: false, error: indexLabel + " needs a valid YYYY-MM-DD date." };
-    }
-
-    if (typeof session.label !== "string" || session.label.trim().length === 0) {
-      return { valid: false, error: indexLabel + " needs a non-empty label." };
-    }
-
-    if (
-      typeof session.durationSeconds !== "number" ||
-      !Number.isFinite(session.durationSeconds) ||
-      session.durationSeconds <= 0
-    ) {
-      return { valid: false, error: indexLabel + " needs a positive durationSeconds." };
-    }
-
-    const hasValidCreatedAt =
-      typeof session.createdAt === "number" &&
-      Number.isFinite(session.createdAt) &&
-      session.createdAt >= 0;
-
-    cleanSessions.push({
-      id: cleanId,
-      date: session.date,
-      label: session.label.trim(),
-      durationSeconds: session.durationSeconds,
-      createdAt: hasValidCreatedAt ? session.createdAt : fallbackBaseTime + i,
-    });
-  }
-
-  return {
-    valid: true,
-    data: {
-      goalMinutes: parsed.goalMinutes,
-      labels: cleanLabels,
-      sessions: cleanSessions,
-    },
-  };
-}
-
 function handleImportFileChange(event) {
   const files = event.target.files;
   if (!files || files.length === 0) {
@@ -1238,55 +837,75 @@ function handleImportFileChange(event) {
       return;
     }
 
-    const validation = validateBackupData(parsed);
+    const validation = Core.validateAndMigrateBackup(parsed, { crypto: window.crypto });
     if (!validation.valid) {
       setFeedback(elements.backupFeedback, "Import failed: " + validation.error, "error");
       return;
     }
 
-    const imported = validation.data;
+    const preview = Core.mergeImportedBackup(
+      { labels: state.labels, goalMinutes: state.goalMinutes, sessions: state.sessions },
+      validation
+    );
     const summary =
-      "Replace current data with this backup?\n" +
-      imported.sessions.length + " sessions · " +
-      imported.labels.length + " labels · " +
-      imported.goalMinutes + " min goal";
+      "Merge this backup into your data?\n" +
+      preview.addedCount + " new sessions · " +
+      preview.skippedDuplicateCount + " duplicates skipped · " +
+      preview.labels.length + " labels · " +
+      preview.goalMinutes + " min goal";
 
     openConfirmDialog({
       title: "Import backup",
       message: summary,
-      confirmLabel: "Replace data",
-      destructive: true,
+      confirmLabel: "Merge backup",
+      destructive: false,
       onConfirm: function () {
-        state.labels = imported.labels;
-        state.goalMinutes = imported.goalMinutes;
-        state.sessions = imported.sessions;
+        const merged = Core.mergeImportedBackup(
+          { labels: state.labels, goalMinutes: state.goalMinutes, sessions: state.sessions },
+          validation
+        );
+        state.labels = merged.labels;
+        state.goalMinutes = merged.goalMinutes;
+        state.sessions = merged.sessions;
 
         if (state.activeSession === null && state.labels.indexOf(state.selectedLabel) === -1) {
           state.selectedLabel = state.labels[0];
         }
 
-        const okLabels = saveLabels(state.labels);
-        const okGoal = saveGoalMinutes(state.goalMinutes);
-        const okSessions = saveSessions(state.sessions);
-
         elements.goalInput.value = String(state.goalMinutes);
         renderAll();
 
-        if (okLabels && okGoal && okSessions) {
-          state.storageWarnings = [];
-          renderStorageWarning();
-          setFeedback(
-            elements.backupFeedback,
-            "Imported " + imported.sessions.length + " sessions.",
-            "success"
-          );
-        } else {
-          setFeedback(
-            elements.backupFeedback,
-            "Loaded for this visit, but storage could not save all data.",
-            "error"
-          );
-        }
+        storageClient
+          .importData({
+            labels: state.labels,
+            goalMinutes: state.goalMinutes,
+            sessions: state.sessions,
+          })
+          .then(function (ok) {
+            if (ok) {
+              state.storageWarnings = [];
+              renderStorageWarning();
+              const message =
+                merged.addedCount === 0 && merged.skippedDuplicateCount > 0
+                  ? "No new sessions (" + merged.skippedDuplicateCount + " already saved)."
+                  : "Imported " + merged.addedCount + " sessions.";
+              setFeedback(elements.backupFeedback, message, "success");
+            } else {
+              setFeedback(
+                elements.backupFeedback,
+                "Loaded for this visit, but storage could not save all data.",
+                "error"
+              );
+            }
+          })
+          .catch(function (error) {
+            console.warn("Could not save imported backup:", error);
+            setFeedback(
+              elements.backupFeedback,
+              "Loaded for this visit, but storage could not save all data.",
+              "error"
+            );
+          });
       },
     });
   };
@@ -2443,21 +2062,54 @@ function setupEventListeners() {
 // ==========================================================================
 // 10. Init
 // ==========================================================================
-function init() {
+async function init() {
+  // Apply mirrored theme preference immediately so there is no flash on paint.
   state.themePreference = loadThemePreference();
   updateThemeColorMeta();
 
-  state.keepAwake = loadKeepAwake();
+  // Request persistent storage non-blocking and silent if denied/unsupported.
+  Storage.requestPersistentStorage(window.navigator);
 
-  state.labels = loadLabels();
-  saveLabels(state.labels);
+  let hydrated = null;
+  try {
+    hydrated = await storageClient.init();
+  } catch (error) {
+    console.warn("Storage init failed:", error);
+    hydrated = {
+      backend: "localstorage",
+      migrated: false,
+      warnings: ["Browser storage is unavailable. Changes may not persist after refreshing."],
+      data: {
+        labels: DEFAULT_LABELS.slice(),
+        goalMinutes: DEFAULT_GOAL_MINUTES,
+        sessions: [],
+        activeSession: null,
+        theme: state.themePreference,
+        keepAwake: true,
+        meta: {},
+      },
+    };
+  }
 
-  state.goalMinutes = loadGoalMinutes();
-  saveGoalMinutes(state.goalMinutes);
+  for (let i = 0; i < hydrated.warnings.length; i += 1) {
+    addStorageWarning(hydrated.warnings[i]);
+  }
+
+  state.themePreference = Core.normalizeThemePreference(hydrated.data.theme);
+  if (state.themePreference === "light" || state.themePreference === "dark") {
+    document.documentElement.setAttribute("data-theme", state.themePreference);
+  } else {
+    document.documentElement.removeAttribute("data-theme");
+  }
+  updateThemeColorMeta();
+
+  state.keepAwake = hydrated.data.keepAwake;
+  state.labels = hydrated.data.labels;
+  state.goalMinutes = hydrated.data.goalMinutes;
   elements.goalInput.value = String(state.goalMinutes);
 
-  state.sessions = loadSessions();
-  state.activeSession = loadActiveSession();
+  state.sessions = hydrated.data.sessions;
+  state.activeSession = hydrated.data.activeSession;
   state.selectedLabel = state.activeSession !== null ? state.activeSession.label : state.labels[0];
 
   const todayStats = getTodaySecondsWithLive();
@@ -2477,4 +2129,6 @@ function init() {
   }
 }
 
-init();
+init().catch(function (error) {
+  console.warn("App initialization failed:", error);
+});
