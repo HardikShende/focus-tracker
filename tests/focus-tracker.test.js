@@ -969,4 +969,91 @@ describe("Onboarding, General default labels & Study Block custom duration", () 
     expect(core.normalizeStudyBlockMinutes("").valid).toBe(false);
     expect(core.normalizeStudyBlockMinutes("abc").valid).toBe(false);
   });
+
+  it("controls onboarding Step 4 and Settings install visibility from install state", () => {
+    // Installed / standalone: 3-step onboarding, Settings install section completely hidden
+    expect(core.getOnboardingStepCount(true)).toBe(3);
+    expect(
+      core.getInstallUiState({
+        isInstalled: true,
+        hasDeferredPrompt: true,
+        installDismissed: false,
+        isIosSafari: false,
+        iosHintDismissed: false,
+      })
+    ).toEqual({
+      showOnboardingInstallStep: false,
+      onboardingStepCount: 3,
+      showSettingsSection: false,
+      showSettingsPromptRow: false,
+      showSettingsIosRow: false,
+      onboardingStep4Mode: "hidden",
+    });
+
+    // Browser mode with deferred beforeinstallprompt: 4 steps, prompt button shown in Step 4 and Settings
+    expect(core.getOnboardingStepCount(false)).toBe(4);
+    expect(
+      core.getInstallUiState({
+        isInstalled: false,
+        hasDeferredPrompt: true,
+        installDismissed: false,
+        isIosSafari: false,
+        iosHintDismissed: false,
+      })
+    ).toEqual({
+      showOnboardingInstallStep: true,
+      onboardingStepCount: 4,
+      showSettingsSection: true,
+      showSettingsPromptRow: true,
+      showSettingsIosRow: false,
+      onboardingStep4Mode: "prompt",
+    });
+
+    // iOS Safari (no beforeinstallprompt): 4 steps, iOS guide in Step 4 and Settings
+    expect(
+      core.getInstallUiState({
+        isInstalled: false,
+        hasDeferredPrompt: false,
+        installDismissed: false,
+        isIosSafari: true,
+        iosHintDismissed: false,
+      })
+    ).toEqual({
+      showOnboardingInstallStep: true,
+      onboardingStepCount: 4,
+      showSettingsSection: true,
+      showSettingsPromptRow: false,
+      showSettingsIosRow: true,
+      onboardingStep4Mode: "ios",
+    });
+
+    // Non-iOS browser with no deferred prompt: 4 steps with manual tip, Settings wrapper hidden
+    expect(
+      core.getInstallUiState({
+        isInstalled: false,
+        hasDeferredPrompt: false,
+        installDismissed: false,
+        isIosSafari: false,
+        iosHintDismissed: false,
+      })
+    ).toEqual({
+      showOnboardingInstallStep: true,
+      onboardingStepCount: 4,
+      showSettingsSection: false,
+      showSettingsPromptRow: false,
+      showSettingsIosRow: false,
+      onboardingStep4Mode: "manual",
+    });
+
+    // Dismissed in Settings: hides Settings install wrapper cleanly
+    expect(
+      core.getInstallUiState({
+        isInstalled: false,
+        hasDeferredPrompt: true,
+        installDismissed: true,
+        isIosSafari: false,
+        iosHintDismissed: false,
+      }).showSettingsSection
+    ).toBe(false);
+  });
 });

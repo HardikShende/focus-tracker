@@ -2803,6 +2803,58 @@ body.is-onboarding .tab-bar {
   min-height: 40px;
 }
 
+.ob-header-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ob-subtitle {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.ob-install-block {
+  display: flex;
+  flex-direction: column;
+}
+
+.ob-install-primary-btn {
+  width: 100%;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.ob-install-ios-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background-color: var(--bg);
+}
+
+.ob-install-step-line {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.ob-install-tip {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background-color: var(--bg);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
 .dialog-header {
   display: flex;
   align-items: center;

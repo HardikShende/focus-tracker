@@ -149,7 +149,14 @@ const elements = {
     1: document.getElementById("ob-step-1"),
     2: document.getElementById("ob-step-2"),
     3: document.getElementById("ob-step-3"),
+    4: document.getElementById("ob-step-4"),
   },
+  obInstallPromptWrap: document.getElementById("ob-install-prompt-wrap"),
+  obInstallAppButton: document.getElementById("ob-install-app-button"),
+  obInstallIosCard: document.getElementById("ob-install-ios-card"),
+  obInstallManualTip: document.getElementById("ob-install-manual-tip"),
+  obStep4Back: document.getElementById("ob-step-4-back"),
+  obContinueBrowserButton: document.getElementById("ob-continue-browser-button"),
   obThemeButtons: document.querySelectorAll("[data-ob-theme]"),
   obStep1Next: document.getElementById("ob-step-1-next"),
   obExamGrid: document.getElementById("ob-exam-grid"),
@@ -377,11 +384,74 @@ function updateThemeColorMeta() {
   }
 }
 
-function isStandaloneMode() {
-  return (
+function isAppInstalled() {
+  if (
     (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
     window.navigator.standalone === true
-  );
+  ) {
+    return true;
+  }
+  try {
+    return window.localStorage.getItem(STORAGE_KEYS.APP_INSTALLED) === "1";
+  } catch (error) {
+    return false;
+  }
+}
+
+function markAppInstalled() {
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.APP_INSTALLED, "1");
+  } catch (error) {
+    // Ignore storage quota/access errors.
+  }
+  state.deferredInstallPrompt = null;
+  renderInstallSection();
+}
+
+function isStandaloneMode() {
+  return isAppInstalled();
+}
+
+// Capture PWA install lifecycle events as early as possible so prompts fired
+// before IndexedDB finishes initializing are never missed.
+window.addEventListener("beforeinstallprompt", function (event) {
+  event.preventDefault();
+  if (isAppInstalled()) {
+    return;
+  }
+  state.deferredInstallPrompt = event;
+  state.installDismissed = false;
+  renderInstallSection();
+  if (
+    elements.onboardingBackdrop &&
+    !elements.onboardingBackdrop.hidden &&
+    state.onboarding.step === 4
+  ) {
+    renderOnboardingInstallStep();
+  }
+});
+
+window.addEventListener("appinstalled", function () {
+  markAppInstalled();
+  if (
+    elements.onboardingBackdrop &&
+    !elements.onboardingBackdrop.hidden &&
+    state.onboarding.step === 4
+  ) {
+    renderOnboardingInstallStep();
+  }
+});
+
+if (window.matchMedia) {
+  const standaloneQuery = window.matchMedia("(display-mode: standalone)");
+  if (typeof standaloneQuery.addEventListener === "function") {
+    standaloneQuery.addEventListener("change", function (event) {
+      if (event.matches) {
+        markAppInstalled();
+      }
+      renderInstallSection();
+    });
+  }
 }
 
 function isIosSafari() {
@@ -1461,24 +1531,47 @@ function renderOnboardingGoalControls() {
   }
 }
 
+function renderOnboardingInstallStep() {
+  const ui = Core.getInstallUiState({
+    isInstalled: isAppInstalled(),
+    hasDeferredPrompt: state.deferredInstallPrompt !== null,
+    installDismissed: state.installDismissed,
+    isIosSafari: isIosSafari(),
+    iosHintDismissed: state.iosHintDismissed,
+  });
+
+  elements.obInstallPromptWrap.hidden = ui.onboardingStep4Mode !== "prompt";
+  elements.obInstallIosCard.hidden = ui.onboardingStep4Mode !== "ios";
+  elements.obInstallManualTip.hidden = ui.onboardingStep4Mode !== "manual";
+}
+
 function setOnboardingStep(stepNumber) {
-  state.onboarding.step = stepNumber;
-  for (let i = 1; i <= 3; i += 1) {
-    elements.obSteps[i].hidden = i !== stepNumber;
+  const stepCount = Core.getOnboardingStepCount(isAppInstalled());
+  const clampedStep = Math.min(stepCount, Math.max(1, stepNumber));
+  state.onboarding.step = clampedStep;
+
+  for (let i = 1; i <= 4; i += 1) {
+    elements.obSteps[i].hidden = i !== clampedStep;
   }
   for (let i = 0; i < elements.onboardingSegments.length; i += 1) {
     const segNum = Number(elements.onboardingSegments[i].getAttribute("data-ob-seg"));
-    elements.onboardingSegments[i].classList.toggle("is-active", segNum <= stepNumber);
+    elements.onboardingSegments[i].hidden = segNum > stepCount;
+    elements.onboardingSegments[i].classList.toggle("is-active", segNum <= clampedStep);
   }
-  if (stepNumber === 1) {
+
+  elements.obFinishButton.textContent = stepCount === 3 ? "Start Focusing" : "Continue";
+
+  if (clampedStep === 1) {
     renderOnboardingThemeTiles();
-  } else if (stepNumber === 2) {
+  } else if (clampedStep === 2) {
     renderOnboardingExamGrid();
     elements.obCustomExamInput.value = state.onboarding.customExamName;
     elements.obExamDateInput.value = state.onboarding.examDate;
-  } else if (stepNumber === 3) {
+  } else if (clampedStep === 3) {
     renderOnboardingSubjects();
     renderOnboardingGoalControls();
+  } else if (clampedStep === 4) {
+    renderOnboardingInstallStep();
   }
   elements.onboardingBackdrop.scrollTop = 0;
 }
@@ -1521,11 +1614,11 @@ function skipOnboarding() {
   renderAll();
 }
 
-function finishOnboarding() {
+function saveOnboardingPreferences() {
   const chosenSubjects = state.onboarding.selectedSubjects.slice();
   if (chosenSubjects.length === 0) {
     setFeedback(elements.obStep3Feedback, "Select at least one subject.", "error");
-    return;
+    return false;
   }
 
   let nextGoalMinutes = 240;
@@ -1536,7 +1629,7 @@ function finishOnboarding() {
     );
     if (!parsedGoal.valid) {
       setFeedback(elements.obStep3Feedback, parsedGoal.error, "error");
-      return;
+      return false;
     }
     nextGoalMinutes = parsedGoal.totalMinutes;
   } else {
@@ -1563,20 +1656,36 @@ function finishOnboarding() {
   state.labelTargets = preset
     ? Core.normalizeLabelTargets(preset.labelTargets, chosenSubjects)
     : {};
-  state.onboardingCompleted = true;
 
   saveLabels(state.labels);
   saveGoalMinutes(state.goalMinutes);
   saveExam(state.exam);
   saveLabelTargets(state.labelTargets);
-  saveOnboardingCompleted(true);
 
   elements.examNameInput.value = state.exam ? state.exam.name : "";
   elements.examDateInput.value = state.exam ? state.exam.date : "";
   syncGoalPickerInputs();
+  renderAll();
+  return true;
+}
+
+function completeOnboardingToFocus() {
+  state.onboardingCompleted = true;
+  saveOnboardingCompleted(true);
   closeOnboarding();
   switchView("focus");
   renderAll();
+}
+
+function finishOnboarding() {
+  if (!saveOnboardingPreferences()) {
+    return;
+  }
+  if (isAppInstalled()) {
+    completeOnboardingToFocus();
+  } else {
+    setOnboardingStep(4);
+  }
 }
 
 function renderPresetsGrid() {
@@ -1792,17 +1901,17 @@ function renderKeepAwakeToggle() {
 }
 
 function renderInstallSection() {
-  if (isStandaloneMode()) {
-    elements.installSection.hidden = true;
-    return;
-  }
+  const ui = Core.getInstallUiState({
+    isInstalled: isAppInstalled(),
+    hasDeferredPrompt: state.deferredInstallPrompt !== null,
+    installDismissed: state.installDismissed,
+    isIosSafari: isIosSafari(),
+    iosHintDismissed: state.iosHintDismissed,
+  });
 
-  const showPrompt = state.deferredInstallPrompt !== null && !state.installDismissed;
-  const showIos = !showPrompt && isIosSafari() && !state.iosHintDismissed;
-
-  elements.installPromptRow.hidden = !showPrompt;
-  elements.iosInstallHint.hidden = !showIos;
-  elements.installSection.hidden = !(showPrompt || showIos);
+  elements.installPromptRow.hidden = !ui.showSettingsPromptRow;
+  elements.iosInstallHint.hidden = !ui.showSettingsIosRow;
+  elements.installSection.hidden = !ui.showSettingsSection;
 }
 
 function renderExamCountdown() {
@@ -2938,6 +3047,32 @@ function setupEventListeners() {
     setOnboardingStep(2);
   });
   elements.obFinishButton.addEventListener("click", finishOnboarding);
+  elements.obStep4Back.addEventListener("click", function () {
+    setOnboardingStep(3);
+  });
+  elements.obContinueBrowserButton.addEventListener("click", completeOnboardingToFocus);
+  elements.obInstallAppButton.addEventListener("click", function () {
+    if (!state.deferredInstallPrompt) {
+      return;
+    }
+    const promptEvent = state.deferredInstallPrompt;
+    state.deferredInstallPrompt = null;
+    promptEvent.prompt();
+    Promise.resolve(promptEvent.userChoice)
+      .then(function (choiceResult) {
+        if (choiceResult && choiceResult.outcome === "accepted") {
+          markAppInstalled();
+          completeOnboardingToFocus();
+        } else {
+          renderInstallSection();
+          renderOnboardingInstallStep();
+        }
+      })
+      .catch(function () {
+        renderInstallSection();
+        renderOnboardingInstallStep();
+      });
+  });
 
   // Primary, Finish, and Discard timer controls
   elements.primaryTimerButton.addEventListener("click", toggleStartPauseResume);
@@ -3060,19 +3195,7 @@ function setupEventListeners() {
     }
   });
 
-  // Install prompt & iOS hint
-  window.addEventListener("beforeinstallprompt", function (event) {
-    event.preventDefault();
-    state.deferredInstallPrompt = event;
-    state.installDismissed = false;
-    renderInstallSection();
-  });
-
-  window.addEventListener("appinstalled", function () {
-    state.deferredInstallPrompt = null;
-    renderInstallSection();
-  });
-
+  // Settings install button & dismiss controls
   elements.installAppButton.addEventListener("click", function () {
     if (!state.deferredInstallPrompt) {
       return;
@@ -3080,7 +3203,14 @@ function setupEventListeners() {
     const promptEvent = state.deferredInstallPrompt;
     state.deferredInstallPrompt = null;
     promptEvent.prompt();
-    promptEvent.userChoice.finally(renderInstallSection);
+    Promise.resolve(promptEvent.userChoice)
+      .then(function (choiceResult) {
+        if (choiceResult && choiceResult.outcome === "accepted") {
+          markAppInstalled();
+        }
+      })
+      .catch(function () {})
+      .finally(renderInstallSection);
   });
 
   elements.dismissInstallButton.addEventListener("click", function () {

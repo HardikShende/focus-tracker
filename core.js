@@ -24,6 +24,7 @@
     GOAL_MINUTES: "dft_goal_minutes",
     THEME: "dft_theme",
     KEEP_AWAKE: "dft_keep_awake",
+    APP_INSTALLED: "dft_app_installed",
   };
 
   const DEFAULT_LABELS = ["General"];
@@ -297,6 +298,42 @@
       return false;
     }
     return true;
+  }
+
+  function getOnboardingStepCount(isInstalled) {
+    return isInstalled === true ? 3 : 4;
+  }
+
+  function getInstallUiState(options) {
+    const opts = options || {};
+    if (opts.isInstalled === true) {
+      return {
+        showOnboardingInstallStep: false,
+        onboardingStepCount: 3,
+        showSettingsSection: false,
+        showSettingsPromptRow: false,
+        showSettingsIosRow: false,
+        onboardingStep4Mode: "hidden",
+      };
+    }
+
+    const showSettingsPromptRow = Boolean(opts.hasDeferredPrompt) && !opts.installDismissed;
+    const showSettingsIosRow =
+      !showSettingsPromptRow && Boolean(opts.isIosSafari) && !opts.iosHintDismissed;
+    const onboardingStep4Mode = opts.hasDeferredPrompt
+      ? "prompt"
+      : opts.isIosSafari
+        ? "ios"
+        : "manual";
+
+    return {
+      showOnboardingInstallStep: true,
+      onboardingStepCount: 4,
+      showSettingsSection: showSettingsPromptRow || showSettingsIosRow,
+      showSettingsPromptRow: showSettingsPromptRow,
+      showSettingsIosRow: showSettingsIosRow,
+      onboardingStep4Mode: onboardingStep4Mode,
+    };
   }
 
   function normalizeCountdownMinutes(rawMinutes) {
@@ -1859,6 +1896,8 @@
     hasLegacyUserData: hasLegacyUserData,
     normalizeOnboardingCompleted: normalizeOnboardingCompleted,
     shouldShowOnboarding: shouldShowOnboarding,
+    getOnboardingStepCount: getOnboardingStepCount,
+    getInstallUiState: getInstallUiState,
     minutesToHoursMinutes: minutesToHoursMinutes,
     hoursMinutesToMinutes: hoursMinutesToMinutes,
     fmtHourValue: fmtHourValue,

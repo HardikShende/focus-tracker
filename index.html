@@ -750,6 +750,7 @@
           <span class="onboarding-segment is-active" data-ob-seg="1"></span>
           <span class="onboarding-segment" data-ob-seg="2"></span>
           <span class="onboarding-segment" data-ob-seg="3"></span>
+          <span class="onboarding-segment" data-ob-seg="4"></span>
         </div>
         <button type="button" id="onboarding-skip-button" class="onboarding-skip-btn">Skip</button>
       </div>
@@ -892,7 +893,35 @@
         <p id="ob-step-3-feedback" class="feedback-line" aria-live="polite"></p>
         <div class="ob-actions">
           <button type="button" id="ob-step-3-back" class="btn btn-quiet ob-btn">Back</button>
-          <button type="button" id="ob-finish-button" class="btn btn-primary ob-btn">Start Focusing</button>
+          <button type="button" id="ob-finish-button" class="btn btn-primary ob-btn">Continue</button>
+        </div>
+      </div>
+
+      <!-- Step 4: Install App (shown only when not already installed) -->
+      <div id="ob-step-4" class="ob-step" hidden>
+        <div class="ob-header-copy">
+          <h2 class="ob-title">Install for offline focus</h2>
+          <p class="ob-subtitle">Open full-screen from your home screen with zero browser clutter.</p>
+        </div>
+
+        <div id="ob-install-prompt-wrap" class="ob-install-block" hidden>
+          <button type="button" id="ob-install-app-button" class="btn btn-primary ob-btn ob-install-primary-btn">
+            Install App
+          </button>
+        </div>
+
+        <div id="ob-install-ios-card" class="ob-install-ios-card" hidden>
+          <div class="ob-install-step-line">1. Tap Share in Safari</div>
+          <div class="ob-install-step-line">2. Select &ldquo;Add to Home Screen&rdquo;</div>
+        </div>
+
+        <p id="ob-install-manual-tip" class="ob-install-tip" hidden>
+          Use your browser menu to install or add to home screen.
+        </p>
+
+        <div class="ob-actions">
+          <button type="button" id="ob-step-4-back" class="btn btn-quiet ob-btn">Back</button>
+          <button type="button" id="ob-continue-browser-button" class="btn btn-secondary ob-btn">Continue in browser</button>
         </div>
       </div>
     </div>
