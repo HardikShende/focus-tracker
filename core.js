@@ -26,6 +26,7 @@
     KEEP_AWAKE: "dft_keep_awake",
     SOUND_ENABLED: "dft_sound_enabled",
     APP_INSTALLED: "dft_app_installed",
+    INSTALL_DISMISSED: "dft_install_dismissed",
   };
 
   const DEFAULT_LABELS = ["General"];
@@ -281,72 +282,6 @@
     const hasSessionsKey = snap.sessions !== null && snap.sessions !== undefined;
     const hasLabelsKey = snap.labels !== null && snap.labels !== undefined;
     return hasSessionsKey || hasLabelsKey;
-  }
-
-  function normalizeOnboardingCompleted(rawValue) {
-    return rawValue === true;
-  }
-
-  function shouldShowOnboarding(options) {
-    const opts = options || {};
-    if (opts.onboardingCompleted === true) {
-      return false;
-    }
-    if (opts.hasLegacyData === true) {
-      return false;
-    }
-    if (Array.isArray(opts.sessions) && opts.sessions.length > 0) {
-      return false;
-    }
-    return true;
-  }
-
-  function detectInstallPlatform(userAgent, maxTouchPoints) {
-    const ua = typeof userAgent === "string" ? userAgent : "";
-    const touchPoints = typeof maxTouchPoints === "number" ? maxTouchPoints : 0;
-    if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && touchPoints > 1)) {
-      return "ios";
-    }
-    if (/Android/i.test(ua)) {
-      return "android";
-    }
-    return "desktop";
-  }
-
-  function getOnboardingStepCount(isInstalled) {
-    return isInstalled === true ? 3 : 4;
-  }
-
-  function getInstallUiState(options) {
-    const opts = options || {};
-    if (opts.isInstalled === true) {
-      return {
-        showOnboardingInstallStep: false,
-        onboardingStepCount: 3,
-        showSettingsSection: false,
-        showSettingsPromptRow: false,
-        showSettingsIosRow: false,
-        onboardingStep4Mode: "hidden",
-      };
-    }
-
-    const showSettingsPromptRow = Boolean(opts.hasDeferredPrompt) && !opts.installDismissed;
-    const showSettingsIosRow =
-      !showSettingsPromptRow && Boolean(opts.isIosSafari) && !opts.iosHintDismissed;
-    const onboardingStep4Mode = opts.hasDeferredPrompt
-      ? "prompt"
-      : opts.isIosSafari
-        ? "ios"
-        : "manual";
-
-    return {
-      showOnboardingInstallStep: true,
-      onboardingStepCount: 4,
-      showSettingsSection: showSettingsPromptRow || showSettingsIosRow,
-      showSettingsPromptRow: showSettingsPromptRow,
-      showSettingsIosRow: showSettingsIosRow,
-      onboardingStep4Mode: onboardingStep4Mode,
-    };
   }
 
   function normalizeCountdownMinutes(rawMinutes) {
@@ -974,8 +909,13 @@
       }
     }
 
-    // Theme (stored as raw string "light" or "dark" in localStorage)
-    const theme = normalizeThemePreference(snap.theme);
+    // Theme (stored as a raw string in localStorage). New users start in Dark.
+    const theme = snap.theme === null || snap.theme === undefined
+      ? "dark"
+      : normalizeThemePreference(snap.theme);
+    const installDismissedParsed = parseJsonSnapshotField(snap.installDismissed);
+    const installDismissed =
+      installDismissedParsed.status === "ok" && installDismissedParsed.value === true;
 
     // Keep awake
     const keepAwakeParsed = parseJsonSnapshotField(snap.keepAwake);
@@ -988,6 +928,7 @@
       sessions: sessions,
       activeSession: activeSession,
       theme: theme,
+      installDismissed: installDismissed,
       keepAwake: keepAwake,
       exam: null,
       labelTargets: {},
@@ -1956,11 +1897,6 @@
     normalizeCountdownMinutes: normalizeCountdownMinutes,
     normalizeStudyBlockMinutes: normalizeStudyBlockMinutes,
     hasLegacyUserData: hasLegacyUserData,
-    normalizeOnboardingCompleted: normalizeOnboardingCompleted,
-    shouldShowOnboarding: shouldShowOnboarding,
-    detectInstallPlatform: detectInstallPlatform,
-    getOnboardingStepCount: getOnboardingStepCount,
-    getInstallUiState: getInstallUiState,
     minutesToHoursMinutes: minutesToHoursMinutes,
     hoursMinutesToMinutes: hoursMinutesToMinutes,
     fmtHourValue: fmtHourValue,

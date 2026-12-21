@@ -154,6 +154,7 @@
         activeSession: safeGet(keys.ACTIVE_SESSION),
         theme: safeGet(keys.THEME),
         keepAwake: safeGet(keys.KEEP_AWAKE),
+        installDismissed: safeGet(keys.INSTALL_DISMISSED),
       },
       warnings: warnings,
     };
@@ -164,11 +165,7 @@
       return false;
     }
     try {
-      if (preference === "light" || preference === "dark") {
-        localStorageObj.setItem(DFTCore.STORAGE_KEYS.THEME, preference);
-      } else {
-        localStorageObj.removeItem(DFTCore.STORAGE_KEYS.THEME);
-      }
+      localStorageObj.setItem(DFTCore.STORAGE_KEYS.THEME, DFTCore.normalizeThemePreference(preference));
       return true;
     } catch (error) {
       return false;
@@ -325,26 +322,15 @@
         : DFTCore.DEFAULT_LABELS.slice();
 
       const goalMinutes = DFTCore.normalizeGoalMinutes(settingsMap.goalMinutes).goalMinutes;
-      const theme = DFTCore.normalizeThemePreference(settingsMap.theme);
+      const theme = settingsMap.theme === undefined
+        ? "dark"
+        : DFTCore.normalizeThemePreference(settingsMap.theme);
       const keepAwake = DFTCore.normalizeKeepAwake(settingsMap.keepAwake);
       const soundEnabled = DFTCore.normalizeSoundEnabled(settingsMap.soundEnabled);
       const exam = DFTCore.normalizeExam(settingsMap.exam);
       const labelTargets = DFTCore.normalizeLabelTargets(settingsMap.labelTargets, labels);
       const timerMode = DFTCore.normalizeTimerMode(settingsMap.timerMode);
       const countdownMinutes = DFTCore.normalizeCountdownMinutes(settingsMap.countdownMinutes);
-      // Infer completed onboarding for existing DBs that predate the flag and already have user data.
-      let onboardingCompleted = false;
-      if (settingsMap.onboardingCompleted === true) {
-        onboardingCompleted = true;
-      } else if (settingsMap.onboardingCompleted === false) {
-        onboardingCompleted = false;
-      } else {
-        const isOnlyDefaultGeneral =
-          labels.length === 1 && labels[0].toLowerCase() === "general";
-        if (cleanSessions.length > 0 || exam !== null || !isOnlyDefaultGeneral) {
-          onboardingCompleted = true;
-        }
-      }
       const activeSession = activeRecord
         ? DFTCore.normalizeActiveSession(activeRecord.value)
         : null;
@@ -355,13 +341,13 @@
         sessions: cleanSessions,
         activeSession: activeSession,
         theme: theme,
+        installDismissed: settingsMap.installDismissed === true,
         keepAwake: keepAwake,
         soundEnabled: soundEnabled,
         exam: exam,
         labelTargets: labelTargets,
         timerMode: timerMode,
         countdownMinutes: countdownMinutes,
-        onboardingCompleted: onboardingCompleted,
         hasLegacyData: false,
         meta: metaMap,
       };
@@ -396,8 +382,8 @@
         value: DFTCore.normalizeLabelTargets(migratedData.labelTargets, migratedData.labels),
       });
       settingsStore.put({
-        key: "onboardingCompleted",
-        value: hasLegacyData,
+        key: "installDismissed",
+        value: Boolean(migratedData.installDismissed),
       });
 
       tx.objectStore(STORES.ACTIVE_SESSION).put({
@@ -433,17 +419,6 @@
             warnings.push(mergedWarnings[i]);
           }
         }
-        let fallbackOnboarding = false;
-        try {
-          if (localStorageObj && localStorageObj.getItem("dft_onboarding_completed") === "true") {
-            fallbackOnboarding = true;
-          }
-        } catch (err) {
-          // Ignore storage error.
-        }
-        if (fallbackData.hasLegacyData || fallbackData.sessions.length > 0) {
-          fallbackOnboarding = true;
-        }
         let fallbackSoundEnabled = true;
         try {
           if (localStorageObj && localStorageObj.getItem(DFTCore.STORAGE_KEYS.SOUND_ENABLED) === "false") {
@@ -462,13 +437,13 @@
             sessions: fallbackData.sessions,
             activeSession: fallbackData.activeSession,
             theme: fallbackData.theme,
+            installDismissed: fallbackData.installDismissed,
             keepAwake: fallbackData.keepAwake,
             soundEnabled: fallbackSoundEnabled,
             exam: null,
             labelTargets: {},
             timerMode: "stopwatch",
             countdownMinutes: DFTCore.DEFAULT_COUNTDOWN_MINUTES,
-            onboardingCompleted: fallbackOnboarding,
             hasLegacyData: Boolean(fallbackData.hasLegacyData),
             meta: {
               schemaVersion: DFTCore.SCHEMA_VERSION,
@@ -510,13 +485,13 @@
             sessions: migratedData.sessions,
             activeSession: migratedData.activeSession,
             theme: migratedData.theme,
+            installDismissed: migratedData.installDismissed,
             keepAwake: migratedData.keepAwake,
             soundEnabled: true,
             exam: null,
             labelTargets: {},
             timerMode: "stopwatch",
             countdownMinutes: DFTCore.DEFAULT_COUNTDOWN_MINUTES,
-            onboardingCompleted: hasLegacyData,
             hasLegacyData: hasLegacyData,
             meta: {
               schemaVersion: DFTCore.SCHEMA_VERSION,
@@ -634,14 +609,14 @@
         }
         return {
           goalMinutes: DFTCore.normalizeGoalMinutes(map.goalMinutes).goalMinutes,
-          theme: DFTCore.normalizeThemePreference(map.theme),
+          theme: map.theme === undefined ? "dark" : DFTCore.normalizeThemePreference(map.theme),
           keepAwake: DFTCore.normalizeKeepAwake(map.keepAwake),
           soundEnabled: DFTCore.normalizeSoundEnabled(map.soundEnabled),
           exam: DFTCore.normalizeExam(map.exam),
           labelTargets: DFTCore.normalizeLabelTargets(map.labelTargets),
           timerMode: DFTCore.normalizeTimerMode(map.timerMode),
           countdownMinutes: DFTCore.normalizeCountdownMinutes(map.countdownMinutes),
-          onboardingCompleted: DFTCore.normalizeOnboardingCompleted(map.onboardingCompleted),
+          installDismissed: map.installDismissed === true,
         };
       }
       const legacyRead = readLegacyLocalStorageSnapshot(localStorageObj);
@@ -657,13 +632,16 @@
         labelTargets: {},
         timerMode: "stopwatch",
         countdownMinutes: DFTCore.DEFAULT_COUNTDOWN_MINUTES,
-        onboardingCompleted: Boolean(data.hasLegacyData) || data.sessions.length > 0,
+        installDismissed: Boolean(data.installDismissed),
       };
     }
 
     async function saveSetting(key, value) {
       if (key === "theme") {
         mirrorThemeToLocalStorage(localStorageObj, value);
+      }
+      if (key === "installDismissed") {
+        safeWriteLocalJson(DFTCore.STORAGE_KEYS.INSTALL_DISMISSED, Boolean(value));
       }
 
       if (backend === "indexeddb" && db) {
@@ -699,8 +677,8 @@
       if (key === "countdownMinutes") {
         return safeWriteLocalJson("dft_countdown_minutes", DFTCore.normalizeCountdownMinutes(value));
       }
-      if (key === "onboardingCompleted") {
-        return safeWriteLocalJson("dft_onboarding_completed", Boolean(value));
+      if (key === "installDismissed") {
+        return safeWriteLocalJson(DFTCore.STORAGE_KEYS.INSTALL_DISMISSED, Boolean(value));
       }
       if (key === "theme") {
         return true;
@@ -770,10 +748,6 @@
           key: "goalMinutes",
           value: payload.goalMinutes,
         });
-        settingsStore.put({
-          key: "onboardingCompleted",
-          value: true,
-        });
         if (payload.exam !== undefined) {
           settingsStore.put({
             key: "exam",
@@ -794,7 +768,6 @@
       const okLabels = safeWriteLocalJson(DFTCore.STORAGE_KEYS.LABELS, payload.labels);
       const okGoal = safeWriteLocalJson(DFTCore.STORAGE_KEYS.GOAL_MINUTES, payload.goalMinutes);
       const okSessions = safeWriteLocalJson(DFTCore.STORAGE_KEYS.SESSIONS, payload.sessions);
-      safeWriteLocalJson("dft_onboarding_completed", true);
       if (payload.exam !== undefined) {
         const normalizedExam = DFTCore.normalizeExam(payload.exam);
         if (normalizedExam === null) {

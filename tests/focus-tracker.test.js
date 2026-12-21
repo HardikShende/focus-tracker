@@ -262,7 +262,7 @@ describe("IndexedDB storage, migration, idempotency & fallback", () => {
     expect(await client2.getSessions()).toEqual([]);
 
     await client2.saveSetting("theme", "system");
-    expect(ls.getItem("dft_theme")).toBeNull();
+    expect(ls.getItem("dft_theme")).toBe("system");
     client2.close();
   });
 
@@ -901,62 +901,50 @@ describe("Exam OS upgrade: ring overtime, decimal formatting, heatmap, countdown
   });
 });
 
-describe("Onboarding, General default labels & Study Block custom duration", () => {
-  it("uses ['General'] as the fresh-install default and never seeds generic Coding/Study/Editing/Other", async () => {
+describe("Fresh start, General default labels, install dismissal & Study Block custom duration", () => {
+  it("starts fresh storage in Dark with a ready General subject", async () => {
     expect(core.DEFAULT_LABELS).toEqual(["General"]);
     expect(core.normalizeLabels(null).labels).toEqual(["General"]);
     expect(core.normalizeLabels([]).labels).toEqual(["General"]);
+    expect(core.migrateLegacyLocalStorageSnapshot({}).theme).toBe("dark");
 
     const idb = new IDBFactory();
     const ls = createMemoryLocalStorage();
     const client = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
-    const res = await client.init();
-    expect(res.data.labels).toEqual(["General"]);
-    expect(res.data.onboardingCompleted).toBe(false);
-    expect(res.data.hasLegacyData).toBe(false);
-    expect(
-      core.shouldShowOnboarding({
-        onboardingCompleted: res.data.onboardingCompleted,
-        sessions: res.data.sessions,
-        hasLegacyData: res.data.hasLegacyData,
-      })
-    ).toBe(true);
+    const result = await client.init();
+    expect(result.data.labels).toEqual(["General"]);
+    expect(result.data.theme).toBe("dark");
+    expect(result.data.installDismissed).toBe(false);
+    expect(result.data.hasLegacyData).toBe(false);
     client.close();
   });
 
-  it("gates onboarding off for returning users, legacy migrations, and backup imports", async () => {
-    expect(core.shouldShowOnboarding({ onboardingCompleted: true, sessions: [], hasLegacyData: false })).toBe(false);
-    expect(core.shouldShowOnboarding({ onboardingCompleted: false, sessions: [{ id: "1" }], hasLegacyData: false })).toBe(false);
-    expect(core.shouldShowOnboarding({ onboardingCompleted: false, sessions: [], hasLegacyData: true })).toBe(false);
-    expect(core.shouldShowOnboarding({ onboardingCompleted: false, sessions: [], hasLegacyData: false })).toBe(true);
+  it("persists install prompt dismissal through IndexedDB and its localStorage mirror", async () => {
+    const idb = new IDBFactory();
+    const ls = createMemoryLocalStorage();
+    const client = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    await client.init();
+    await client.saveSetting("installDismissed", true);
+    expect(JSON.parse(ls.getItem(core.STORAGE_KEYS.INSTALL_DISMISSED))).toBe(true);
+    client.close();
 
-    // Legacy localStorage migration marks onboardingCompleted = true and preserves legacy labels
-    const idbLegacy = new IDBFactory();
-    const lsLegacy = createMemoryLocalStorage({
-      dft_labels: JSON.stringify(["Polity", "Economy"]),
-    });
-    const clientLegacy = storage.createStorageClient({ indexedDB: idbLegacy, localStorage: lsLegacy });
-    const migrated = await clientLegacy.init();
-    expect(migrated.data.labels).toEqual(["Polity", "Economy"]);
-    expect(migrated.data.onboardingCompleted).toBe(true);
-    expect(migrated.data.hasLegacyData).toBe(true);
-    clientLegacy.close();
+    const reloadedClient = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    const reloaded = await reloadedClient.init();
+    expect(reloaded.data.installDismissed).toBe(true);
+    reloadedClient.close();
+  });
 
-    // Backup import on a fresh DB automatically marks onboardingCompleted = true
-    const idbFresh = new IDBFactory();
-    const lsFresh = createMemoryLocalStorage();
-    const clientFresh = storage.createStorageClient({ indexedDB: idbFresh, localStorage: lsFresh });
-    await clientFresh.init();
-    await clientFresh.importData({
-      labels: ["Physics", "Math"],
-      goalMinutes: 240,
-      sessions: [],
-      exam: null,
-      labelTargets: {},
-    });
-    const afterImport = await clientFresh.getSettings();
-    expect(afterImport.onboardingCompleted).toBe(true);
-    clientFresh.close();
+  it("persists install prompt dismissal in localStorage fallback mode", async () => {
+    const ls = createMemoryLocalStorage();
+    const client = storage.createStorageClient({ indexedDB: null, localStorage: ls });
+    await client.init();
+    await client.saveSetting("installDismissed", true);
+    client.close();
+
+    const reloadedClient = storage.createStorageClient({ indexedDB: null, localStorage: ls });
+    const reloaded = await reloadedClient.init();
+    expect(reloaded.data.installDismissed).toBe(true);
+    reloadedClient.close();
   });
 
   it("validates custom Study Block duration updates (1..240 minutes)", () => {
@@ -969,129 +957,7 @@ describe("Onboarding, General default labels & Study Block custom duration", () 
     expect(core.normalizeStudyBlockMinutes("").valid).toBe(false);
     expect(core.normalizeStudyBlockMinutes("abc").valid).toBe(false);
   });
-
-  it("controls onboarding Step 4 and Settings install visibility from install state", () => {
-    // Installed / standalone: 3-step onboarding, Settings install section completely hidden
-    expect(core.getOnboardingStepCount(true)).toBe(3);
-    expect(
-      core.getInstallUiState({
-        isInstalled: true,
-        hasDeferredPrompt: true,
-        installDismissed: false,
-        isIosSafari: false,
-        iosHintDismissed: false,
-      })
-    ).toEqual({
-      showOnboardingInstallStep: false,
-      onboardingStepCount: 3,
-      showSettingsSection: false,
-      showSettingsPromptRow: false,
-      showSettingsIosRow: false,
-      onboardingStep4Mode: "hidden",
-    });
-
-    // Browser mode with deferred beforeinstallprompt: 4 steps, prompt button shown in Step 4 and Settings
-    expect(core.getOnboardingStepCount(false)).toBe(4);
-    expect(
-      core.getInstallUiState({
-        isInstalled: false,
-        hasDeferredPrompt: true,
-        installDismissed: false,
-        isIosSafari: false,
-        iosHintDismissed: false,
-      })
-    ).toEqual({
-      showOnboardingInstallStep: true,
-      onboardingStepCount: 4,
-      showSettingsSection: true,
-      showSettingsPromptRow: true,
-      showSettingsIosRow: false,
-      onboardingStep4Mode: "prompt",
-    });
-
-    // iOS Safari (no beforeinstallprompt): 4 steps, iOS guide in Step 4 and Settings
-    expect(
-      core.getInstallUiState({
-        isInstalled: false,
-        hasDeferredPrompt: false,
-        installDismissed: false,
-        isIosSafari: true,
-        iosHintDismissed: false,
-      })
-    ).toEqual({
-      showOnboardingInstallStep: true,
-      onboardingStepCount: 4,
-      showSettingsSection: true,
-      showSettingsPromptRow: false,
-      showSettingsIosRow: true,
-      onboardingStep4Mode: "ios",
-    });
-
-    // Non-iOS browser with no deferred prompt: 4 steps with manual tip, Settings wrapper hidden
-    expect(
-      core.getInstallUiState({
-        isInstalled: false,
-        hasDeferredPrompt: false,
-        installDismissed: false,
-        isIosSafari: false,
-        iosHintDismissed: false,
-      })
-    ).toEqual({
-      showOnboardingInstallStep: true,
-      onboardingStepCount: 4,
-      showSettingsSection: false,
-      showSettingsPromptRow: false,
-      showSettingsIosRow: false,
-      onboardingStep4Mode: "manual",
-    });
-
-    // Dismissed in Settings: hides Settings install wrapper cleanly
-    expect(
-      core.getInstallUiState({
-        isInstalled: false,
-        hasDeferredPrompt: true,
-        installDismissed: true,
-        isIosSafari: false,
-        iosHintDismissed: false,
-      }).showSettingsSection
-    ).toBe(false);
-  });
-
-  it("detects install platform accurately for iOS (incl. iPadOS desktop UA), Android, and Desktop", () => {
-    expect(
-      core.detectInstallPlatform(
-        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1",
-        5
-      )
-    ).toBe("ios");
-    expect(
-      core.detectInstallPlatform(
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15",
-        5
-      )
-    ).toBe("ios");
-    expect(
-      core.detectInstallPlatform(
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15",
-        0
-      )
-    ).toBe("desktop");
-    expect(
-      core.detectInstallPlatform(
-        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/128.0.0.0 Mobile Safari/537.36",
-        5
-      )
-    ).toBe("android");
-    expect(
-      core.detectInstallPlatform(
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/128.0.0.0 Safari/537.36",
-        0
-      )
-    ).toBe("desktop");
-    expect(core.detectInstallPlatform("", 0)).toBe("desktop");
-  });
 });
-
 describe("Block Complete, Break Countdown & Completion Sound", () => {
   it("recommends break minutes based on Study Block duration", () => {
     expect(core.getRecommendedBreakMinutes(25)).toBe(5);

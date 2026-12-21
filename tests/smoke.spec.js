@@ -1,19 +1,6 @@
 const { test, expect } = require("@playwright/test");
 
-async function dismissOnboarding(page) {
-  const skipButton = page.locator("#onboarding-skip-button");
-  const primaryButton = page.locator("#primary-timer-button");
-  await expect
-    .poll(async () => (await skipButton.isVisible()) || (await primaryButton.isVisible()))
-    .toBe(true);
-  if (await skipButton.isVisible()) {
-    await skipButton.click();
-  }
-  await expect(primaryButton).toBeVisible();
-}
-
 async function startAndSaveSession(page) {
-  await dismissOnboarding(page);
   await page.locator("#primary-timer-button").click();
   await expect(page.locator("#finish-timer-button")).toBeVisible();
   await page.waitForTimeout(10_200);
@@ -39,12 +26,44 @@ async function startAndSaveSession(page) {
     .toBe(1);
 }
 
+test("first visit opens the Focus timer immediately in Dark mode", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#onboarding-backdrop")).toHaveCount(0);
+  await expect(page.locator("#focus-heading")).toBeVisible();
+  await expect(page.locator("#primary-timer-button")).toBeEnabled();
+  await expect(page.locator("#label-chips")).toContainText("General");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+});
+
+test("install banner dismissal persists across reloads", async ({ page }) => {
+  async function dispatchInstallPrompt() {
+    await page.evaluate(() => {
+      const promptEvent = new Event("beforeinstallprompt", { cancelable: true });
+      promptEvent.prompt = () => {};
+      promptEvent.userChoice = Promise.resolve({ outcome: "dismissed" });
+      window.dispatchEvent(promptEvent);
+    });
+  }
+
+  await page.goto("/");
+  await dispatchInstallPrompt();
+  await expect(page.locator("#install-banner")).toBeVisible();
+  await page.getByRole("button", { name: "Not now" }).click();
+  await expect(page.locator("#install-banner")).toBeHidden();
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem("dft_install_dismissed")))
+    .toBe("true");
+
+  await page.reload();
+  await dispatchInstallPrompt();
+  await expect(page.locator("#install-banner")).toBeHidden();
+});
+
 test("timer session is saved to the study log and survives reload", async ({ page }) => {
   await page.goto("/");
   await startAndSaveSession(page);
   await expect(page.locator("#study-log-groups")).toContainText("General");
   await page.reload();
-  await dismissOnboarding(page);
   await expect(page.locator("#study-log-count")).toContainText("1 session");
   await expect(page.locator("#study-log-groups")).toContainText("General");
 });
@@ -62,7 +81,6 @@ test("JSON backup restores a saved session into an empty browser context", async
   const cleanContext = await browser.newContext();
   const cleanPage = await cleanContext.newPage();
   await cleanPage.goto("/");
-  await dismissOnboarding(cleanPage);
   await cleanPage.locator('[data-nav="settings"]').first().click();
   await cleanPage.locator("#import-file-input").setInputFiles(backupPath);
   await expect(cleanPage.locator("#confirm-backdrop")).toBeVisible();
@@ -76,7 +94,6 @@ test("JSON backup restores a saved session into an empty browser context", async
 
 test("service worker controls the page and app shell loads offline", async ({ page, context }) => {
   await page.goto("/");
-  await dismissOnboarding(page);
   await page.evaluate(async function () {
     await navigator.serviceWorker.ready;
   });
