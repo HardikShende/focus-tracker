@@ -83,7 +83,6 @@ const elements = {
 
   // Insights view
   insightsExamCountdown: document.getElementById("insights-exam-countdown"),
-  openPresetsButtonInsights: document.getElementById("open-presets-button-insights"),
   kpiExamValue: document.getElementById("kpi-exam-value"),
   kpiExamSub: document.getElementById("kpi-exam-sub"),
   statWeekTotal: document.getElementById("stat-week-total"),
@@ -3456,10 +3455,9 @@ function setupEventListeners() {
     });
   }
 
-  // Clickable exam countdown pills + Switch Exam / Exam Presets buttons
+  // Clickable exam countdown pills + Exam Presets button
   elements.focusExamCountdown.addEventListener("click", openPresetsDialog);
   elements.insightsExamCountdown.addEventListener("click", openPresetsDialog);
-  elements.openPresetsButtonInsights.addEventListener("click", openPresetsDialog);
   elements.openPresetsButtonSettings.addEventListener("click", openPresetsDialog);
 
   // Desktop Today rail links

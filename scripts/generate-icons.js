@@ -1,4 +1,4 @@
-// Generate SVG and PNG PWA/favicon icons for the Cadence Metronome mark using sharp.
+// Generate SVG and PNG PWA/favicon icons for the Cadence C-clock mark using sharp.
 // Run: node scripts/generate-icons.js
 const path = require("path");
 const fs = require("fs");
@@ -7,40 +7,36 @@ const sharp = require("sharp");
 const ROOT_DIR = path.join(__dirname, "..");
 const ICONS_DIR = path.join(ROOT_DIR, "icons");
 
-// Canonical Cadence Metronome geometry in 64x64 viewBox (flat solid foreground).
-// Uses a mask cutout around the tilted pendulum rod and circular weight so the
-// negative-space gap stays truly transparent on every background.
-const METRONOME_GEOMETRY_SVG = (maskId, fillColor) => `
-    <mask id="${maskId}" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
-      <rect width="64" height="64" fill="#FFFFFF"/>
-      <line x1="32" y1="41.5" x2="49.5" y2="12.5" stroke="#000000" stroke-width="8.5" stroke-linecap="round"/>
-      <circle cx="42.2" cy="24.4" r="6.7" fill="#000000"/>
-    </mask>
-    <path d="M 26 14.5 L 38 14.5 L 45.5 48.5 L 18.5 48.5 Z" fill="none" stroke="${fillColor}" stroke-width="5" stroke-linejoin="round" mask="url(#${maskId})"/>
-    <path d="M 19.8 42.5 L 44.2 42.5 L 45.5 48.5 L 18.5 48.5 Z" fill="${fillColor}" stroke="${fillColor}" stroke-width="5" stroke-linejoin="round"/>
-    <line x1="32" y1="41.5" x2="48.5" y2="14" stroke="${fillColor}" stroke-width="4" stroke-linecap="round"/>
-    <circle cx="42.2" cy="24.4" r="4.3" fill="${fillColor}"/>`;
+// Canonical Cadence 2-hand Swiss-geometric C-clock geometry in 64x64 viewBox.
+// Centered at (32, 32): r=19, stroke=8 (outer=23, inner=15), symmetrical 75°
+// opening centered at 3 o'clock (from 1:45 / -37.5° to 4:15 / +37.5°) with flat
+// radial cut ends (stroke-linecap="butt").
+// Hands: stroke=2.6 (32.5% of C stroke), flat-ended; minute hand points to
+// 12 o'clock (length 11.5), hour hand points to 2 o'clock (length 8.6),
+// crisp circular pivot dot (r=2.3) at exact center (32, 32).
+const C_CLOCK_GEOMETRY_SVG = (fillColor) => `
+    <path d="M 47.07 20.43 A 19 19 0 1 0 47.07 43.57" fill="none" stroke="${fillColor}" stroke-width="8" stroke-linecap="butt"/>
+    <line x1="32" y1="32" x2="32" y2="20.5" stroke="${fillColor}" stroke-width="2.6" stroke-linecap="butt"/>
+    <line x1="32" y1="32" x2="39.45" y2="27.7" stroke="${fillColor}" stroke-width="2.6" stroke-linecap="butt"/>
+    <circle cx="32" cy="32" r="2.3" fill="${fillColor}"/>`;
 
-// 1) Squircle icon (favicon.svg, icons/icon.svg, sidebar mark)
+// 1) Squircle icon (favicon.svg, icons/icon.svg, icons/favicon-32.png, sidebar mark)
 const SQUIRCLE_SVG_CONTENT = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <rect width="64" height="64" rx="16" fill="#161618"/>
-  <g transform="translate(32 32) scale(0.95) translate(-32 -32)">${METRONOME_GEOMETRY_SVG("cadence-cut-sq", "#EB6334")}
-  </g>
+  <rect width="64" height="64" rx="16" fill="#E85D2E"/>${C_CLOCK_GEOMETRY_SVG("#FAFAFA")}
 </svg>
 `;
 
-// 2) Full-bleed maskable & Apple Touch icon (flat dark tile, no border; mark safely centered inside maskable zone)
+// 2) Full-bleed maskable & Apple Touch icon (flat terracotta tile, mark safely centered inside maskable zone)
 const MASKABLE_SVG_CONTENT = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <rect width="64" height="64" fill="#161618"/>
-  <g transform="translate(32 32) scale(0.9) translate(-32 -32)">${METRONOME_GEOMETRY_SVG("cadence-cut-mk", "#EB6334")}
+  <rect width="64" height="64" fill="#E85D2E"/>
+  <g transform="translate(32 32) scale(0.86) translate(-32 -32)">${C_CLOCK_GEOMETRY_SVG("#FAFAFA")}
   </g>
 </svg>
 `;
 
-// 3) Transparent-background flat terracotta Metronome mark for Android splash screen (purpose: "any")
-//    Uses the same cutout mask so the negative-space gap and exterior stay truly transparent on #0A0A0B.
+// 3) Transparent-background flat terracotta C-clock mark for Android splash screen (purpose: "any")
 const TRANSPARENT_SVG_CONTENT = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <g transform="translate(32 32) scale(1.1) translate(-32 -32)">${METRONOME_GEOMETRY_SVG("cadence-cut-tr", "#EB6334")}
+  <g transform="translate(32 32) scale(1.12) translate(-32 -32)">${C_CLOCK_GEOMETRY_SVG("#E85D2E")}
   </g>
 </svg>
 `;

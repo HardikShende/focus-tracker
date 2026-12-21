@@ -1,6 +1,6 @@
 // Service Worker for Cadence
 // Bump CACHE_NAME whenever any app-shell asset changes so old caches are removed.
-const CACHE_NAME = "dft-shell-v16";
+const CACHE_NAME = "dft-shell-v17";
 
 const APP_SHELL_CORE = [
   "/",
