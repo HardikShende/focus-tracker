@@ -38,12 +38,12 @@
   --accent-ink: #0A0A0B;
   --break-ring: #52525B;
 
-  /* Study Consistency Heatmap — Warm Terracotta (light-to-deep, no dark brown) */
-  --heat-0: #1c1c20;
-  --heat-1: #ffd8c7;
-  --heat-2: #fba886;
-  --heat-3: #f26b3a;
-  --heat-4: #c2461a;
+  /* Study Consistency Heatmap — Dark-mode orange progression (GitHub style) */
+  --heat-0: #1c1c1e;
+  --heat-1: #3d1e12;
+  --heat-2: #7c3217;
+  --heat-3: #c2491b;
+  --heat-4: #f06432;
 
   --backdrop: rgba(0, 0, 0, 0.72);
   --danger-text: #E57368;
@@ -312,9 +312,9 @@ button,
 .exam-countdown-pill {
   appearance: none;
   -webkit-appearance: none;
-  display: inline-flex;
-  align-items: center;
-  min-height: 26px;
+  /* Inline-block (not inline-flex) so text-overflow: ellipsis truncates properly */
+  display: inline-block;
+  height: 26px;
   padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-pill);
@@ -323,11 +323,13 @@ button,
   font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 500;
-  line-height: 1;
+  line-height: 24px;
   white-space: nowrap;
+  min-width: 0;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
+  vertical-align: middle;
   cursor: pointer;
   transition: color var(--duration-fast) var(--ease-out),
     border-color var(--duration-fast) var(--ease-out),
@@ -699,13 +701,52 @@ button,
 
 .focus-view-header {
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 12px;
   min-width: 0;
   max-width: 100%;
 }
 
+/* Stack exam pill cleanly below "Focus" on narrow viewports (mobile & narrow 3-col desktop) */
+.focus-title-cluster {
+  flex-direction: column;
+  align-items: flex-start;
+  flex-wrap: nowrap;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.focus-title-cluster .view-title {
+  flex-shrink: 0;
+}
+
+.focus-title-cluster .exam-countdown-pill {
+  display: block;
+  max-width: min(200px, 100%);
+}
+
 .timer-mode-toggle {
+  flex-shrink: 0;
   transition: opacity var(--duration-base) var(--ease-out);
+}
+
+/* Keep title + exam pill on one row when the Focus column has comfortable width */
+@media (min-width: 600px) and (max-width: 1023px), (min-width: 1200px) {
+  .focus-view-header {
+    align-items: center;
+  }
+
+  .focus-title-cluster {
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .focus-title-cluster .exam-countdown-pill {
+    display: inline-block;
+  }
 }
 
 /* Subject pills row */
@@ -1342,7 +1383,7 @@ button,
   text-overflow: ellipsis;
 }
 
-/* Study Consistency Heatmap — Fixed 16x16px squares, 4px gap */
+/* Study Consistency Heatmap — Responsive full-width grid (16px min cells, 4px gap) */
 .heatmap-panel-header {
   display: flex;
   align-items: baseline;
@@ -1366,7 +1407,7 @@ button,
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
   -ms-overflow-style: none;
-  padding: 0 4px 2px 0;
+  padding: 0 0 2px 0;
 }
 
 .heatmap-scroll::-webkit-scrollbar {
@@ -1374,57 +1415,73 @@ button,
 }
 
 .heatmap-container {
-  display: inline-block;
-  min-width: max-content;
-  padding-right: 12px;
+  display: block;
+  width: 100%;
+  min-width: 0;
 }
 
+/* Unified CSS Grid locks month labels to columns and M/W/F labels to rows at every width */
 .heatmap-layout {
-  display: flex;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: 16px auto;
+  row-gap: 6px;
+  width: 100%;
   min-width: max-content;
+}
+
+/* Sticky top-left corner keeps day column background solid during horizontal scroll */
+.heatmap-day-spacer {
+  grid-column: 1;
+  grid-row: 1;
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background-color: var(--surface);
 }
 
 /* Sticky left weekday column keeps M / W / F visible when horizontally scrolled */
 .heatmap-day-col {
+  grid-column: 1;
+  grid-row: 2;
   position: sticky;
   left: 0;
   z-index: 2;
   display: grid;
-  grid-template-rows: repeat(7, 16px);
+  grid-template-rows: repeat(7, 1fr);
   row-gap: 4px;
-  flex: 0 0 auto;
-  padding-top: 22px;
   padding-right: 8px;
   padding-left: 2px;
   background-color: var(--surface);
 }
 
 .heatmap-day-label {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
   font-size: 10px;
-  line-height: 16px;
+  line-height: 1;
   color: var(--muted);
-  text-align: right;
   user-select: none;
   min-width: 12px;
-}
-
-.heatmap-grid-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-right: 8px;
+  min-height: 16px;
 }
 
 .heatmap-months-row {
-  position: relative;
+  grid-column: 2;
+  grid-row: 1;
+  display: grid;
+  grid-template-columns: repeat(var(--heatmap-weeks, 38), minmax(16px, 1fr));
+  column-gap: 4px;
   height: 16px;
-  min-width: 100%;
+  align-items: end;
 }
 
+/* Zero width prevents long month names from widening their week column track */
 .heatmap-month-label {
-  position: absolute;
-  top: 0;
+  grid-row: 1;
+  width: 0;
+  overflow: visible;
   font-size: 11px;
   color: var(--muted);
   line-height: 16px;
@@ -1432,13 +1489,16 @@ button,
 }
 
 .heatmap-grid {
-  display: flex;
-  gap: 4px;
+  grid-column: 2;
+  grid-row: 2;
+  display: grid;
+  grid-template-columns: repeat(var(--heatmap-weeks, 38), minmax(16px, 1fr));
+  column-gap: 4px;
 }
 
 .heatmap-week {
   display: grid;
-  grid-template-rows: repeat(7, 16px);
+  grid-template-rows: repeat(7, auto);
   row-gap: 4px;
 }
 
@@ -1461,17 +1521,18 @@ button,
 }
 
 .heat-legend-swatch {
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
   display: inline-block;
 }
 
 .heat-cell {
   appearance: none;
   -webkit-appearance: none;
-  width: 16px;
-  height: 16px;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1 / 1;
   min-width: 16px;
   min-height: 16px;
   padding: 0;

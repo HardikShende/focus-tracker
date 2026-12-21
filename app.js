@@ -18,7 +18,7 @@ const NOTE_SAVE_DEBOUNCE_MS = 300;
 const SVG_NS = "http://www.w3.org/2000/svg";
 const RING_RADIUS = 158;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
-const HEATMAP_CELL_STEP_PX = 20; // 16px square + 4px gap
+const HEATMAP_DISPLAY_WEEKS = 38; // Fills the 880px Insights card cleanly with ~17.5px squares
 
 const elements = {
   storageWarning: document.getElementById("storage-warning"),
@@ -2341,15 +2341,19 @@ function renderExamCountdown() {
 
   if (countdown) {
     elements.focusExamCountdown.textContent = pillText;
+    elements.focusExamCountdown.title = pillText;
     elements.focusExamCountdown.hidden = false;
     elements.focusExamCountdown.classList.remove("is-unset");
     elements.insightsExamCountdown.textContent = pillText;
+    elements.insightsExamCountdown.title = pillText;
     elements.insightsExamCountdown.hidden = false;
   } else {
     elements.focusExamCountdown.textContent = "Set exam";
+    elements.focusExamCountdown.removeAttribute("title");
     elements.focusExamCountdown.hidden = false;
     elements.focusExamCountdown.classList.add("is-unset");
     elements.insightsExamCountdown.textContent = "";
+    elements.insightsExamCountdown.removeAttribute("title");
     elements.insightsExamCountdown.hidden = true;
   }
 }
@@ -2918,7 +2922,7 @@ function renderKpiCards() {
 }
 
 function renderHeatmap() {
-  const gridData = Core.buildHeatmapGrid(state.sessions, new Date(), Core.HEATMAP_WEEKS);
+  const gridData = Core.buildHeatmapGrid(state.sessions, new Date(), HEATMAP_DISPLAY_WEEKS);
   elements.heatmapContainer.textContent = "";
 
   // Find today's readout as quiet default.
@@ -2932,9 +2936,14 @@ function renderHeatmap() {
   }
   elements.heatmapReadout.textContent = state.heatmapPinnedReadout || state.heatmapDefaultReadout;
 
-  // Sticky left day column so M / W / F stay visible during horizontal mobile scroll.
+  // Unified CSS Grid aligns month labels to week columns and M / W / F to weekday rows.
   const layout = document.createElement("div");
   layout.className = "heatmap-layout";
+  layout.style.setProperty("--heatmap-weeks", String(gridData.weeks.length));
+
+  const daySpacer = document.createElement("div");
+  daySpacer.className = "heatmap-day-spacer";
+  daySpacer.setAttribute("aria-hidden", "true");
 
   const dayCol = document.createElement("div");
   dayCol.className = "heatmap-day-col";
@@ -2946,25 +2955,26 @@ function renderHeatmap() {
     dayCol.appendChild(dl);
   }
 
-  const gridWrap = document.createElement("div");
-  gridWrap.className = "heatmap-grid-wrap";
-
-  // Month labels row aligned exactly to 20px column step (16px cell + 4px gap).
+  // Month labels row shares the exact column tracks as .heatmap-grid.
   const monthsRow = document.createElement("div");
   monthsRow.className = "heatmap-months-row";
   for (let i = 0; i < gridData.monthLabels.length; i += 1) {
     const ml = gridData.monthLabels[i];
+    // Skip a label starting on the final column so it does not clip off the right edge.
+    if (ml.col >= gridData.weeks.length - 1) {
+      continue;
+    }
     const span = document.createElement("span");
     span.className = "heatmap-month-label";
     span.textContent = ml.text;
-    span.style.left = ml.col * HEATMAP_CELL_STEP_PX + "px";
+    span.style.gridColumn = String(ml.col + 1);
     monthsRow.appendChild(span);
   }
 
   const grid = document.createElement("div");
   grid.className = "heatmap-grid";
   grid.setAttribute("role", "grid");
-  grid.setAttribute("aria-label", "20-week study consistency heatmap");
+  grid.setAttribute("aria-label", gridData.weeks.length + "-week study consistency heatmap");
 
   for (let w = 0; w < gridData.weeks.length; w += 1) {
     const weekCol = document.createElement("div");
@@ -3014,10 +3024,10 @@ function renderHeatmap() {
     grid.appendChild(weekCol);
   }
 
-  gridWrap.appendChild(monthsRow);
-  gridWrap.appendChild(grid);
+  layout.appendChild(daySpacer);
+  layout.appendChild(monthsRow);
   layout.appendChild(dayCol);
-  layout.appendChild(gridWrap);
+  layout.appendChild(grid);
   elements.heatmapContainer.appendChild(layout);
 
   // Scroll to newest weeks on narrow viewports so Today is visible immediately.
