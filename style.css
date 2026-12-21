@@ -1014,15 +1014,11 @@ button,
 .timer-display.is-editable {
   pointer-events: auto;
   cursor: pointer;
-  border-bottom: 1.5px dashed var(--muted);
-  border-bottom-left-radius: 0;
-  border-bottom-right-radius: 0;
 }
 
 .timer-display.is-editable:hover,
 .timer-display.is-editable:focus-visible {
   background-color: var(--surface-2);
-  border-bottom-color: var(--accent);
 }
 
 .timer-display.is-long {
