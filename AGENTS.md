@@ -11,6 +11,9 @@ Cadence is a vanilla JavaScript focus timer and session tracker. Keep the app de
 - `storage.js`: IndexedDB storage, one-time legacy localStorage migration, and localStorage fallback.
 - `sw.js`: hosted app-shell and static-asset caching.
 - `tests/focus-tracker.test.js`: Vitest coverage for core logic and storage.
+- `tests/smoke.spec.js`: Playwright browser smoke coverage for timer, backup, and offline PWA flows.
+- `tests/e2e-server.js`: tiny local HTTP server used by Playwright.
+- `playwright.config.js`: Playwright test and local server configuration.
 
 Use plain, descriptive JavaScript and short focused functions. Keep user-provided text out of `innerHTML`; build elements and assign `textContent` instead. Preserve existing features unless the task asks to change them.
 
@@ -21,4 +24,4 @@ IndexedDB is the primary persistent store. `storage.js` migrates legacy `dft_*` 
 The app is intended to be hosted at the site root over HTTP(S). Service workers do not run from `file://`; opening `index.html` directly can show the app but does not provide PWA caching. The manifest and service worker use root-absolute URLs and root scope, so root hosting is required. When changing app-shell assets, update the service worker cache version in `sw.js`.
 
 ## Tests
-Run the existing suite with `npm test` (equivalent to `npx vitest run`). Add or update tests in `tests/focus-tracker.test.js` for pure core logic and storage behavior. The suite does not replace browser checks for UI, install, or offline behavior.
+Run unit and storage tests with `npm test` (Vitest only). Run browser smoke tests with `npm run test:e2e`; the Playwright config starts the local HTTP server automatically. Install the browser once with `npx playwright install chromium`. Add core logic and storage tests in `tests/focus-tracker.test.js`, and browser flow tests in `tests/smoke.spec.js`.
