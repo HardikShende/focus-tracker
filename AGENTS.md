@@ -1,35 +1,24 @@
 # AGENTS.md — Daily Focus Tracker
 
-## Project Goal
-Build "Daily Focus Tracker", a simple, reliable web app for timing and logging daily work sessions. The owner is a complete beginner learning from this codebase.
+## Project
+Cadence is a vanilla JavaScript focus timer and session tracker. Keep the app dependency-free: no frameworks, runtime packages, build step, CDNs, or ES modules. Write app code only in the existing project files; do not add or remove files without asking.
 
-## Hard Technical Constraints
-- Use ONLY plain HTML, CSS, and vanilla JavaScript.
-- NEVER add frameworks, npm packages, build tools, CDNs, or external libraries (including chart or icon libraries).
-- The app must work by opening `index.html` directly in a browser (`file://` protocol). Do NOT use ES modules (`type="module"`), `fetch()` for local files, or anything requiring a web server.
-- Keep all code inside these three files: `index.html`, `style.css`, and `app.js`.
-- Store all persistent data in `localStorage` using these exact keys:
-  - `dft_sessions`: array of `{ id, date, label, durationSeconds, createdAt }`
-  - `dft_labels`: array of strings (default `["Coding", "Study", "Editing", "Other"]`)
-  - `dft_goal_minutes`: positive integer (default `60`)
-  - `dft_active_session`: `null` or `{ label, status, startedAt, elapsedBeforePauseMs }`
-- Always compute elapsed timer time using `Date.now()` timestamps, never by counting `setInterval` ticks.
-- Always format dates using the user's local calendar date (`YYYY-MM-DD`), never UTC (`toISOString()`).
-- Use a clean, accessible dark theme that works well on both desktop and mobile phone screens.
+## Main files
+- `index.html`: app structure, dialogs, and script loading.
+- `style.css`: responsive dark/light theme and layout.
+- `app.js`: UI state, rendering, browser events, timer interaction, and app startup.
+- `core.js`: reusable timer, date, validation, statistics, and backup logic.
+- `storage.js`: IndexedDB storage, one-time legacy localStorage migration, and localStorage fallback.
+- `sw.js`: hosted app-shell and static-asset caching.
+- `tests/focus-tracker.test.js`: Vitest coverage for core logic and storage.
 
-## Beginner-Friendly Coding Style
-- Write clear, descriptive variable and function names (for example, `calculateStreakDays` instead of `calcStrk`).
-- Keep functions short and focused on one job.
-- Prefer straightforward `if/else` blocks and `for` loops or simple `.filter()` / `.reduce()` calls over clever one-liners or nested ternaries.
-- Add brief comments explaining *why* non-obvious logic exists (especially timestamp math, date formatting, and `localStorage` safety checks).
-- Never use `innerHTML` with untrusted user text (like custom labels); use `textContent` and `document.createElement()` to stay safe and clean.
-- Group `app.js` into clearly labeled sections (Constants, State, Storage Helpers, Timer Logic, Rendering, Event Listeners, Init).
+Use plain, descriptive JavaScript and short focused functions. Keep user-provided text out of `innerHTML`; build elements and assign `textContent` instead. Preserve existing features unless the task asks to change them.
 
-## Working Rules
-- Work on ONLY ONE phase at a time, implementing strictly what the current prompt asks for.
-- Do NOT rewrite or remove working features from earlier phases unless explicitly asked.
-- Ask for permission before deleting or renaming any file.
-- NEVER read, create, modify, or touch any files outside this project folder.
-- After finishing each phase, briefly explain in plain, beginner-friendly English:
-  1. What files you changed and what you added (without jargon).
-  2. Step-by-step instructions for how to test the new features in the browser.
+## Data and time
+IndexedDB is the primary persistent store. `storage.js` migrates legacy `dft_*` localStorage data and falls back to localStorage when IndexedDB is unavailable. Route persistence through the storage client; do not add parallel storage paths. Timer elapsed time must come from `Date.now()` timestamps, not interval tick counts. Format session dates using the user's local calendar date, not UTC.
+
+## Hosting and PWA
+The app is intended to be hosted at the site root over HTTP(S). Service workers do not run from `file://`; opening `index.html` directly can show the app but does not provide PWA caching. The manifest and service worker use root-absolute URLs and root scope, so root hosting is required. When changing app-shell assets, update the service worker cache version in `sw.js`.
+
+## Tests
+Run the existing suite with `npm test` (equivalent to `npx vitest run`). Add or update tests in `tests/focus-tracker.test.js` for pure core logic and storage behavior. The suite does not replace browser checks for UI, install, or offline behavior.
