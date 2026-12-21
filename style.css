@@ -732,12 +732,41 @@ button,
 
 /* Subject pills row */
 .label-strip-wrapper {
+  position: relative;
   width: 100%;
   min-width: 0;
   max-width: 100%;
   min-height: 36px;
   display: flex;
   align-items: center;
+}
+
+.label-strip-wrapper::before,
+.label-strip-wrapper::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  width: 20px;
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-fast) var(--ease-out);
+}
+
+.label-strip-wrapper::before {
+  left: 0;
+  background: linear-gradient(to right, var(--bg), transparent);
+}
+
+.label-strip-wrapper::after {
+  right: 0;
+  background: linear-gradient(to left, var(--bg), transparent);
+}
+
+.label-strip-wrapper[data-overflow-start="true"]::before,
+.label-strip-wrapper[data-overflow-end="true"]::after {
+  opacity: 1;
 }
 
 .label-chips-scroll {
@@ -2505,6 +2534,30 @@ button,
   background-color: var(--accent);
   border-color: var(--accent);
   color: var(--accent-ink);
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .chip {
+    height: 44px;
+  }
+
+  .chip-add {
+    width: 44px;
+    height: 44px;
+  }
+
+  .duration-preset-btn {
+    height: 44px;
+  }
+
+  .session-delete-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .settings-header-action {
+    min-height: 44px;
+  }
 }
 
 .custom-duration-form {

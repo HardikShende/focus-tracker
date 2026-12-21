@@ -21,6 +21,8 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 const HEATMAP_DISPLAY_WEEKS = 38; // Fills the 880px Insights card cleanly with ~17.5px squares
 
 const elements = {
+  appShell: document.querySelector(".app-shell"),
+  tabBar: document.querySelector(".tab-bar"),
   storageWarning: document.getElementById("storage-warning"),
   navButtons: document.querySelectorAll("[data-nav]"),
   views: {
@@ -1625,6 +1627,83 @@ function isAnyDialogOpen() {
   );
 }
 
+function getOpenDialogElement() {
+  if (!elements.confirmBackdrop.hidden) {
+    return elements.confirmBackdrop.querySelector('[role="dialog"]');
+  }
+  if (!elements.shortcutsBackdrop.hidden) {
+    return elements.shortcutsBackdrop.querySelector('[role="dialog"]');
+  }
+  if (!elements.presetsBackdrop.hidden) {
+    return elements.presetsBackdrop.querySelector('[role="dialog"]');
+  }
+  if (!elements.durationBackdrop.hidden) {
+    return elements.durationBackdrop.querySelector('[role="dialog"]');
+  }
+  if (!elements.onboardingBackdrop.hidden) {
+    return elements.onboardingBackdrop.querySelector('[role="dialog"]');
+  }
+  return null;
+}
+
+function setModalBackgroundInert(isInert) {
+  elements.appShell.inert = isInert;
+  elements.tabBar.inert = isInert;
+  elements.toast.inert = isInert;
+}
+
+function finishClosingDialog() {
+  if (!isAnyDialogOpen()) {
+    setModalBackgroundInert(false);
+  }
+
+  const lastFocusedElement = state.dialogLastFocus;
+  state.dialogLastFocus = null;
+  if (lastFocusedElement && typeof lastFocusedElement.focus === "function") {
+    lastFocusedElement.focus();
+  }
+}
+
+function trapTabInOpenDialog(event) {
+  if (event.key !== "Tab") {
+    return;
+  }
+
+  const dialog = getOpenDialogElement();
+  if (!dialog) {
+    return;
+  }
+
+  const focusableElements = Array.from(
+    dialog.querySelectorAll(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    )
+  ).filter(function (element) {
+    return !element.hidden && element.tabIndex >= 0 && element.getClientRects().length > 0;
+  });
+
+  if (focusableElements.length === 0) {
+    event.preventDefault();
+    dialog.focus();
+    return;
+  }
+
+  const firstElement = focusableElements[0];
+  const lastElement = focusableElements[focusableElements.length - 1];
+  const activeElement = document.activeElement;
+
+  if (!dialog.contains(activeElement)) {
+    event.preventDefault();
+    (event.shiftKey ? lastElement : firstElement).focus();
+  } else if (event.shiftKey && activeElement === firstElement) {
+    event.preventDefault();
+    lastElement.focus();
+  } else if (!event.shiftKey && activeElement === lastElement) {
+    event.preventDefault();
+    firstElement.focus();
+  }
+}
+
 function openDurationDialog() {
   if (state.activeSession !== null || getActiveTimerMode() !== "countdown") {
     return;
@@ -1634,6 +1713,7 @@ function openDurationDialog() {
   setFeedback(elements.customDurationFeedback, "", "");
   renderTimerModeControls();
   elements.durationBackdrop.hidden = false;
+  setModalBackgroundInert(true);
   elements.timerDisplay.setAttribute("aria-expanded", "true");
   elements.customBlockMinutes.focus();
   elements.customBlockMinutes.select();
@@ -1645,10 +1725,7 @@ function closeDurationDialog() {
   }
   elements.durationBackdrop.hidden = true;
   elements.timerDisplay.setAttribute("aria-expanded", "false");
-  if (state.dialogLastFocus && typeof state.dialogLastFocus.focus === "function") {
-    state.dialogLastFocus.focus();
-  }
-  state.dialogLastFocus = null;
+  finishClosingDialog();
 }
 
 // ==========================================================================
@@ -1997,6 +2074,7 @@ function setOnboardingStep(stepNumber) {
 }
 
 function openOnboarding() {
+  state.dialogLastFocus = document.activeElement;
   state.onboarding.step = 1;
   state.onboarding.theme = state.themePreference === "light" || state.themePreference === "system"
     ? state.themePreference
@@ -2013,12 +2091,15 @@ function openOnboarding() {
 
   document.body.classList.add("is-onboarding");
   elements.onboardingBackdrop.hidden = false;
+  setModalBackgroundInert(true);
   setOnboardingStep(1);
+  elements.onboardingSkipButton.focus();
 }
 
 function closeOnboarding() {
   elements.onboardingBackdrop.hidden = true;
   document.body.classList.remove("is-onboarding");
+  finishClosingDialog();
 }
 
 function skipOnboarding() {
@@ -2183,6 +2264,7 @@ function openPresetsDialog() {
   elements.presetsGrid.hidden = false;
   elements.customPresetForm.hidden = true;
   elements.presetsBackdrop.hidden = false;
+  setModalBackgroundInert(true);
   elements.presetsCloseButton.focus();
 }
 
@@ -2191,10 +2273,7 @@ function closePresetsDialog() {
     return;
   }
   elements.presetsBackdrop.hidden = true;
-  if (state.dialogLastFocus && typeof state.dialogLastFocus.focus === "function") {
-    state.dialogLastFocus.focus();
-  }
-  state.dialogLastFocus = null;
+  finishClosingDialog();
 }
 
 function openShortcutsDialog() {
@@ -2203,6 +2282,7 @@ function openShortcutsDialog() {
   }
   state.dialogLastFocus = document.activeElement;
   elements.shortcutsBackdrop.hidden = false;
+  setModalBackgroundInert(true);
   elements.shortcutsCloseButton.focus();
 }
 
@@ -2211,10 +2291,7 @@ function closeShortcutsDialog() {
     return;
   }
   elements.shortcutsBackdrop.hidden = true;
-  if (state.dialogLastFocus && typeof state.dialogLastFocus.focus === "function") {
-    state.dialogLastFocus.focus();
-  }
-  state.dialogLastFocus = null;
+  finishClosingDialog();
 }
 
 function openConfirmDialog(options) {
@@ -2227,16 +2304,14 @@ function openConfirmDialog(options) {
     ? "btn btn-danger-solid"
     : "btn btn-primary";
   elements.confirmBackdrop.hidden = false;
+  setModalBackgroundInert(true);
   elements.confirmCancelButton.focus();
 }
 
 function closeConfirmDialog() {
   elements.confirmBackdrop.hidden = true;
   state.dialogOnConfirm = null;
-  if (state.dialogLastFocus && typeof state.dialogLastFocus.focus === "function") {
-    state.dialogLastFocus.focus();
-  }
-  state.dialogLastFocus = null;
+  finishClosingDialog();
 }
 
 // ==========================================================================
@@ -2417,6 +2492,18 @@ function renderModeSelector() {
   }
 }
 
+function updateLabelScrollAffordance() {
+  const scrollElement = elements.labelChipsScroll;
+  const hasHorizontalOverflow = scrollElement.scrollWidth > scrollElement.clientWidth + 1;
+  const canScrollLeft = hasHorizontalOverflow && scrollElement.scrollLeft > 1;
+  const canScrollRight =
+    hasHorizontalOverflow &&
+    scrollElement.scrollLeft + scrollElement.clientWidth < scrollElement.scrollWidth - 1;
+
+  elements.labelStripWrapper.dataset.overflowStart = canScrollLeft ? "true" : "false";
+  elements.labelStripWrapper.dataset.overflowEnd = canScrollRight ? "true" : "false";
+}
+
 function renderLabels() {
   const isLocked =
     state.activeSession !== null ||
@@ -2437,15 +2524,35 @@ function renderLabels() {
       chip.className = isSelected ? "chip is-selected" : "chip";
       chip.setAttribute("role", "radio");
       chip.setAttribute("aria-checked", isSelected ? "true" : "false");
+      chip.tabIndex = isSelected ? 0 : -1;
       chip.textContent = labelText;
       chip.addEventListener("click", function () {
         state.selectedLabel = labelText;
         renderLabels();
         renderTimerLive(Date.now());
       });
+      chip.addEventListener("keydown", function (event) {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
+          return;
+        }
+
+        event.preventDefault();
+        const currentIndex = state.labels.indexOf(labelText);
+        const direction = event.key === "ArrowRight" ? 1 : -1;
+        const nextIndex = (currentIndex + direction + state.labels.length) % state.labels.length;
+        state.selectedLabel = state.labels[nextIndex];
+        renderLabels();
+
+        const selectedChip = elements.labelChips.querySelector('[aria-checked="true"]');
+        if (selectedChip) {
+          selectedChip.focus();
+        }
+        renderTimerLive(Date.now());
+      });
       elements.labelChips.appendChild(chip);
     }
   }
+  window.requestAnimationFrame(updateLabelScrollAffordance);
 
   // Settings subject rows (ONLY subject name, numeric target box, delete button)
   elements.settingsLabelsList.textContent = "";
@@ -3465,6 +3572,10 @@ function isTypingInFormField(target) {
 }
 
 function setupEventListeners() {
+  elements.labelChipsScroll.addEventListener("scroll", updateLabelScrollAffordance, {
+    passive: true,
+  });
+
   // Navigation
   for (let i = 0; i < elements.navButtons.length; i += 1) {
     elements.navButtons[i].addEventListener("click", function () {
@@ -3870,6 +3981,11 @@ function setupEventListeners() {
   document.addEventListener("keydown", function (event) {
     resetImmersiveTimer();
 
+    trapTabInOpenDialog(event);
+    if (event.defaultPrevented && event.key === "Tab") {
+      return;
+    }
+
     if (event.key === "Escape") {
       if (!elements.onboardingBackdrop.hidden) {
         return;
@@ -3954,6 +4070,7 @@ function setupEventListeners() {
   });
 
   window.addEventListener("resize", function () {
+    updateLabelScrollAffordance();
     if (state.currentView !== "insights") {
       return;
     }
