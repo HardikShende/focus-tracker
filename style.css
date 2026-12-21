@@ -724,6 +724,16 @@ button,
   white-space: nowrap;
 }
 
+.pro-trigger {
+  min-height: 30px;
+  padding: 0 12px;
+  border-color: var(--border);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
 .timer-mode-toggle {
   flex-shrink: 0;
   align-self: center;
@@ -2497,6 +2507,42 @@ button,
 
 .dialog-compact {
   max-width: 300px;
+}
+
+.pro-waitlist-dialog {
+  max-width: 440px;
+}
+
+.pro-waitlist-dialog .dialog-header {
+  margin-bottom: 18px;
+}
+
+.pro-waitlist-dialog .dialog-title {
+  font-size: 18px;
+}
+
+.pro-feature-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0 0 22px;
+  padding-left: 20px;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.pro-feature-list li::marker {
+  color: var(--accent);
+}
+
+.pro-waitlist-cta {
+  width: 100%;
+  min-height: 44px;
+  text-align: center;
+  text-decoration: none;
+  white-space: normal;
+  line-height: 1.25;
 }
 
 /* Study Block Duration Picker */

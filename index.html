@@ -429,6 +429,12 @@
         <div class="view-inner view-inner-narrow">
           <header class="view-header">
             <h1 id="settings-heading" class="view-title">Settings</h1>
+            <button
+              type="button"
+              id="open-pro-waitlist-button"
+              class="btn btn-quiet btn-compact pro-trigger"
+              aria-label="Learn about Cadence Pro, coming soon"
+            >Pro</button>
           </header>
 
           <!-- General -->
@@ -1078,6 +1084,40 @@
         <button type="button" id="confirm-cancel-button" class="btn btn-quiet">Cancel</button>
         <button type="button" id="confirm-ok-button" class="btn btn-primary">Confirm</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Cadence Pro waitlist dialog -->
+  <div id="pro-waitlist-backdrop" class="dialog-backdrop" hidden>
+    <div
+      id="pro-waitlist-dialog"
+      class="dialog pro-waitlist-dialog"
+      role="dialog"
+      aria-modal="true"
+      tabindex="-1"
+      aria-labelledby="pro-waitlist-title"
+      aria-describedby="pro-waitlist-features"
+    >
+      <div class="dialog-header">
+        <h2 id="pro-waitlist-title" class="dialog-title">Cadence Pro — Coming Soon</h2>
+        <button type="button" id="pro-waitlist-close-button" class="icon-btn icon-btn-sm" aria-label="Close Cadence Pro waitlist">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <ul id="pro-waitlist-features" class="pro-feature-list">
+        <li>Cross-device Cloud Sync (laptop &amp; phone)</li>
+        <li>Live Exam Study Rooms &amp; Leaderboards</li>
+        <li>Advanced Subject Analytics &amp; Exports</li>
+      </ul>
+      <a
+        class="btn btn-primary pro-waitlist-cta"
+        href="https://tally.so/r/2jkqp9"
+        target="_blank"
+        rel="noopener noreferrer"
+      >Join Waitlist (50% off at launch)</a>
     </div>
   </div>
 </body>

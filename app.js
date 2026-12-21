@@ -112,6 +112,7 @@ const elements = {
   studyLogGroups: document.getElementById("study-log-groups"),
 
   // Settings view
+  openProWaitlistButton: document.getElementById("open-pro-waitlist-button"),
   goalHoursInput: document.getElementById("goal-hours-input"),
   goalMinutesInput: document.getElementById("goal-minutes-input"),
   goalFeedback: document.getElementById("goal-feedback"),
@@ -206,6 +207,10 @@ const elements = {
   openShortcutsButton: document.getElementById("open-shortcuts-button"),
   shortcutsBackdrop: document.getElementById("shortcuts-backdrop"),
   shortcutsCloseButton: document.getElementById("shortcuts-close-button"),
+
+  // Cadence Pro waitlist dialog
+  proWaitlistBackdrop: document.getElementById("pro-waitlist-backdrop"),
+  proWaitlistCloseButton: document.getElementById("pro-waitlist-close-button"),
 
   // Confirm dialog
   confirmBackdrop: document.getElementById("confirm-backdrop"),
@@ -1620,6 +1625,7 @@ function resetImmersiveTimer() {
 function isAnyDialogOpen() {
   return (
     !elements.confirmBackdrop.hidden ||
+    !elements.proWaitlistBackdrop.hidden ||
     !elements.shortcutsBackdrop.hidden ||
     !elements.presetsBackdrop.hidden ||
     !elements.durationBackdrop.hidden ||
@@ -1630,6 +1636,9 @@ function isAnyDialogOpen() {
 function getOpenDialogElement() {
   if (!elements.confirmBackdrop.hidden) {
     return elements.confirmBackdrop.querySelector('[role="dialog"]');
+  }
+  if (!elements.proWaitlistBackdrop.hidden) {
+    return elements.proWaitlistBackdrop.querySelector('[role="dialog"]');
   }
   if (!elements.shortcutsBackdrop.hidden) {
     return elements.shortcutsBackdrop.querySelector('[role="dialog"]');
@@ -2291,6 +2300,24 @@ function closeShortcutsDialog() {
     return;
   }
   elements.shortcutsBackdrop.hidden = true;
+  finishClosingDialog();
+}
+
+function openProWaitlistDialog() {
+  if (!elements.proWaitlistBackdrop.hidden) {
+    return;
+  }
+  state.dialogLastFocus = document.activeElement;
+  elements.proWaitlistBackdrop.hidden = false;
+  setModalBackgroundInert(true);
+  elements.proWaitlistCloseButton.focus();
+}
+
+function closeProWaitlistDialog() {
+  if (elements.proWaitlistBackdrop.hidden) {
+    return;
+  }
+  elements.proWaitlistBackdrop.hidden = true;
   finishClosingDialog();
 }
 
@@ -3962,6 +3989,15 @@ function setupEventListeners() {
     }
   });
 
+  // Cadence Pro waitlist dialog
+  elements.openProWaitlistButton.addEventListener("click", openProWaitlistDialog);
+  elements.proWaitlistCloseButton.addEventListener("click", closeProWaitlistDialog);
+  elements.proWaitlistBackdrop.addEventListener("click", function (event) {
+    if (event.target === elements.proWaitlistBackdrop) {
+      closeProWaitlistDialog();
+    }
+  });
+
   // Confirm dialog
   elements.confirmCancelButton.addEventListener("click", closeConfirmDialog);
   elements.confirmOkButton.addEventListener("click", function () {
@@ -3998,6 +4034,11 @@ function setupEventListeners() {
       if (!elements.presetsBackdrop.hidden) {
         event.preventDefault();
         closePresetsDialog();
+        return;
+      }
+      if (!elements.proWaitlistBackdrop.hidden) {
+        event.preventDefault();
+        closeProWaitlistDialog();
         return;
       }
       if (!elements.shortcutsBackdrop.hidden) {
