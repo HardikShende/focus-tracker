@@ -36,11 +36,11 @@ const elements = {
 
   // Focus view
   focusExamCountdown: document.getElementById("focus-exam-countdown"),
+  timerModeToggle: document.getElementById("timer-mode-toggle"),
   timerModeButtons: document.querySelectorAll("[data-timer-mode]"),
   labelStripWrapper: document.getElementById("label-strip-wrapper"),
   labelChipsScroll: document.getElementById("label-chips-scroll"),
   labelChips: document.getElementById("label-chips"),
-  activeSessionLabel: document.getElementById("active-session-label"),
   openAddLabelButton: document.getElementById("open-add-label-button"),
   inlineAddLabelForm: document.getElementById("inline-add-label-form"),
   inlineLabelInput: document.getElementById("inline-label-input"),
@@ -57,6 +57,7 @@ const elements = {
   sessionNoteInput: document.getElementById("session-note-input"),
   modeSelector: document.getElementById("mode-selector"),
   sessionNoteWrap: document.querySelector(".session-note-wrap"),
+  activeSessionNote: document.getElementById("active-session-note"),
   timerActions: document.getElementById("timer-actions"),
   primaryTimerButton: document.getElementById("primary-timer-button"),
   finishTimerButton: document.getElementById("finish-timer-button"),
@@ -1007,6 +1008,8 @@ function resumeSession() {
     return;
   }
 
+  // Save any note edits made while paused before hiding the input field.
+  persistActiveNoteNow();
   state.activeSession = Core.resumePausedSession(state.activeSession, Date.now());
   state.isFinishingCountdown = false;
   saveActiveSession(state.activeSession);
@@ -2383,6 +2386,9 @@ function renderTimerModeControls() {
     state.blockComplete !== null;
   const canEditDuration = activeMode === "countdown" && !isLocked;
 
+  // Hide the Stopwatch | Study Block toggle while a session, break, or block summary is active.
+  elements.timerModeToggle.hidden = isLocked;
+
   for (let i = 0; i < elements.timerModeButtons.length; i += 1) {
     const btn = elements.timerModeButtons[i];
     const mode = btn.getAttribute("data-timer-mode");
@@ -2417,19 +2423,10 @@ function renderLabels() {
     state.breakSession !== null ||
     state.blockComplete !== null;
   elements.labelStripWrapper.hidden = isLocked;
-  elements.activeSessionLabel.hidden = !isLocked;
 
   if (isLocked) {
     closeInlineAddLabel();
-    if (state.breakSession !== null) {
-      elements.activeSessionLabel.textContent = "Break";
-    } else if (state.blockComplete !== null) {
-      elements.activeSessionLabel.textContent = state.blockComplete.label;
-    } else {
-      elements.activeSessionLabel.textContent = state.activeSession.label;
-    }
   } else {
-    elements.activeSessionLabel.textContent = "";
     elements.labelChips.textContent = "";
     for (let i = 0; i < state.labels.length; i += 1) {
       const labelText = state.labels[i];
@@ -2746,11 +2743,22 @@ function renderTimerLive(nowMs) {
 
 function renderTimerControls() {
   const session = state.activeSession;
+  const isRunning = session !== null && session.status === "running";
   const isBreak = state.breakSession !== null;
   const isComplete = state.blockComplete !== null;
 
-  elements.modeSelector.hidden = isBreak || isComplete;
-  elements.sessionNoteWrap.hidden = isBreak || isComplete;
+  // Collapse mode pills and note input while actively running so there is no awkward gap.
+  // They reappear when paused so the user can still edit the mode or note.
+  elements.modeSelector.hidden = isBreak || isComplete || isRunning;
+  elements.sessionNoteWrap.hidden = isBreak || isComplete || isRunning;
+
+  const trimmedNote =
+    isRunning && session !== null
+      ? String(elements.sessionNoteInput.value || session.note || "").trim()
+      : "";
+  elements.activeSessionNote.textContent = trimmedNote;
+  elements.activeSessionNote.hidden = !isRunning || trimmedNote.length === 0;
+
   elements.timerActions.hidden = isBreak || isComplete;
   elements.breakActions.hidden = !isBreak;
   elements.blockCompletePanel.hidden = !isComplete;
@@ -2769,19 +2777,18 @@ function renderTimerControls() {
     return;
   }
 
+  elements.timerActions.classList.toggle("has-secondary", session !== null);
+
   if (session === null) {
     elements.primaryTimerButton.textContent = "Start";
-    elements.primaryTimerButton.classList.remove("is-pause");
     elements.finishTimerButton.hidden = true;
     elements.discardTimerButton.hidden = true;
   } else if (session.status === "running") {
     elements.primaryTimerButton.textContent = "Pause";
-    elements.primaryTimerButton.classList.add("is-pause");
     elements.finishTimerButton.hidden = false;
     elements.discardTimerButton.hidden = false;
   } else {
     elements.primaryTimerButton.textContent = "Resume";
-    elements.primaryTimerButton.classList.remove("is-pause");
     elements.finishTimerButton.hidden = false;
     elements.discardTimerButton.hidden = false;
   }

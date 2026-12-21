@@ -106,50 +106,42 @@
         <div class="view-inner view-inner-focus">
           <div class="focus-header-group">
             <header class="view-header focus-view-header">
-              <div class="focus-title-cluster">
-                <h1 id="focus-heading" class="view-title">Focus</h1>
-                <button
-                  type="button"
-                  id="focus-exam-countdown"
-                  class="exam-countdown-pill exam-countdown-line tabular-nums"
-                >Set exam</button>
-              </div>
-
-              <div id="timer-mode-toggle" class="segmented segmented-compact timer-mode-toggle" role="group" aria-label="Timer mode">
-                <button type="button" class="segmented-btn" data-timer-mode="stopwatch" aria-pressed="true">Stopwatch</button>
-                <button type="button" class="segmented-btn" data-timer-mode="countdown" aria-pressed="false">Study Block</button>
-              </div>
+              <h1 id="focus-heading" class="view-title">Focus</h1>
+              <button
+                type="button"
+                id="focus-exam-countdown"
+                class="exam-countdown-pill exam-countdown-line tabular-nums"
+              >Set exam</button>
             </header>
 
-            <!-- Horizontally scrollable subject pills (replaced by static subject while running or paused) -->
+            <!-- Horizontally scrollable subject pills (hidden while a session, break, or block summary is active) -->
             <div id="label-strip-wrapper" class="label-strip-wrapper">
               <div id="label-chips-scroll" class="label-chips-scroll">
-                <div
-                  id="label-chips"
-                  class="label-chips"
-                  role="radiogroup"
-                  aria-label="Subject"
-                >
-                  <!-- Populated by app.js -->
+                <div class="label-chips-inner">
+                  <div
+                    id="label-chips"
+                    class="label-chips"
+                    role="radiogroup"
+                    aria-label="Subject"
+                  >
+                    <!-- Populated by app.js -->
+                  </div>
+                  <button
+                    type="button"
+                    id="open-add-label-button"
+                    class="chip chip-add"
+                    aria-label="Add subject"
+                    aria-expanded="false"
+                    aria-controls="inline-add-label-form"
+                  >
+                    <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <line x1="12" y1="5" x2="12" y2="19"></line>
+                      <line x1="5" y1="12" x2="19" y2="12"></line>
+                    </svg>
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  id="open-add-label-button"
-                  class="chip chip-add"
-                  aria-label="Add subject"
-                  aria-expanded="false"
-                  aria-controls="inline-add-label-form"
-                >
-                  <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <line x1="12" y1="5" x2="12" y2="19"></line>
-                    <line x1="5" y1="12" x2="19" y2="12"></line>
-                  </svg>
-                </button>
               </div>
             </div>
-
-            <!-- Static active session subject (same slot while running or paused) -->
-            <p id="active-session-label" class="active-session-label" hidden></p>
 
             <form id="inline-add-label-form" class="inline-add-label" hidden novalidate>
               <label for="inline-label-input" class="visually-hidden">New subject name</label>
@@ -173,6 +165,12 @@
           </div>
 
           <div class="focus-stage">
+            <!-- Segmented toggle centered directly above the timer circle (hidden when a session is active) -->
+            <div id="timer-mode-toggle" class="segmented segmented-compact timer-mode-toggle" role="group" aria-label="Timer mode">
+              <button type="button" class="segmented-btn" data-timer-mode="stopwatch" aria-pressed="true">Stopwatch</button>
+              <button type="button" class="segmented-btn" data-timer-mode="countdown" aria-pressed="false">Study Block</button>
+            </div>
+
             <!-- Larger Circular Progress Ring with Overtime Arc -->
             <div id="timer-ring-shell" class="timer-ring-shell" data-state="idle">
               <div class="timer-ring-frame">
@@ -257,15 +255,20 @@
                 >
               </div>
 
-              <!-- Primary Action Row -->
+              <!-- Subtle centered note shown only while actively running with a saved note -->
+              <p id="active-session-note" class="active-session-note" hidden></p>
+
+              <!-- Primary Action Row + Centered Discard Underneath -->
               <div id="timer-actions" class="timer-actions" role="group" aria-label="Timer controls">
-                <button type="button" id="primary-timer-button" class="btn btn-primary btn-timer-primary">
-                  Start
-                </button>
-                <button type="button" id="finish-timer-button" class="btn btn-secondary btn-timer-secondary" hidden>
-                  Finish
-                </button>
-                <button type="button" id="discard-timer-button" class="btn btn-text-quiet btn-text-danger" hidden>
+                <div class="timer-actions-row">
+                  <button type="button" id="primary-timer-button" class="btn btn-primary btn-timer-primary">
+                    Start
+                  </button>
+                  <button type="button" id="finish-timer-button" class="btn btn-secondary btn-timer-secondary" hidden>
+                    Finish
+                  </button>
+                </div>
+                <button type="button" id="discard-timer-button" class="btn btn-text-quiet btn-text-danger btn-timer-discard" hidden>
                   Discard
                 </button>
               </div>
