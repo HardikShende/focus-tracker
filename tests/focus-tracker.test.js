@@ -510,6 +510,8 @@ describe("Phase 2: Exam countdown, weekly subject targets, and session modes", (
     expect(core.getExamCountdown(null, refLocal)).toBeNull();
     expect(core.getExamCountdown({ name: "   ", date: "2026-12-25" }, refLocal)).toBeNull();
     expect(core.getExamCountdown({ name: "Exam", date: "2026-02-30" }, refLocal)).toBeNull();
+    expect(core.normalizeExam({ name: "GATE CS", date: "" })).toEqual({ name: "GATE CS", date: "" });
+    expect(core.getExamCountdown({ name: "GATE CS", date: "" }, refLocal)).toBeNull();
   });
 
   it("parses/formats weekly target hours and keeps labelTargets synced on delete/rename", () => {
@@ -1257,19 +1259,42 @@ describe("Block Complete, Break Countdown & Completion Sound", () => {
 });
 
 describe("v2-redesign fixes: presets, fallback parity, startedAtOriginal, midnight rollover & break persistence", () => {
-  it("includes GATE CS preset alongside UPSC, JEE, NEET, CAT, and USMLE with targets", () => {
+  it("includes GATE CS preset alongside UPSC, JEE, NEET, CAT, and USMLE with reconciled targets and no fabricated dates", () => {
     const ids = core.EXAM_PRESETS.map((p) => p.id);
     expect(ids).toEqual(expect.arrayContaining(["upsc", "jee", "neet", "cat", "usmle", "gate"]));
+
+    for (const preset of core.EXAM_PRESETS) {
+      expect(preset.daysAhead).toBeUndefined();
+      const targetSum = preset.subjects.reduce((sum, subject) => {
+        expect(preset.labelTargets[subject]).toBeGreaterThan(0);
+        return sum + preset.labelTargets[subject];
+      }, 0);
+      expect(targetSum).toBe(preset.goalMinutes * 7);
+    }
 
     const gate = core.EXAM_PRESETS.find((p) => p.id === "gate");
     expect(gate.shortName).toBe("GATE");
     expect(gate.name).toBe("GATE CS");
-    expect(gate.daysAhead).toBeGreaterThan(0);
     expect(gate.goalMinutes).toBe(360);
     expect(gate.subjects.length).toBeGreaterThanOrEqual(6);
-    for (const subject of gate.subjects) {
-      expect(gate.labelTargets[subject]).toBeGreaterThan(0);
-    }
+
+    const freshPlan = core.planExamPresetSwitch(
+      { exam: null, labels: ["General"], labelTargets: {}, goalMinutes: 60, sessions: [] },
+      { name: gate.name, goalMinutes: gate.goalMinutes, subjects: gate.subjects, labelTargets: gate.labelTargets }
+    );
+    expect(freshPlan.exam).toEqual({ name: "GATE CS", date: "" });
+
+    const preservedDatePlan = core.planExamPresetSwitch(
+      {
+        exam: { name: "UPSC Prelims", date: "2027-02-07" },
+        labels: ["Polity"],
+        labelTargets: { Polity: 600 },
+        goalMinutes: 480,
+        sessions: [],
+      },
+      { name: gate.name, goalMinutes: gate.goalMinutes, subjects: gate.subjects, labelTargets: gate.labelTargets }
+    );
+    expect(preservedDatePlan.exam).toEqual({ name: "GATE CS", date: "2027-02-07" });
   });
 
   it("replaces labels and labelTargets on preset switch without stacking and preserves history", () => {
@@ -1603,7 +1628,7 @@ describe("Stage 4B: distinct active inks, Day-1 behind suppression, Exam Pace, m
     expect(core.SUBJECT_INKS.some((ink) => ink.id === core.getSubjectInk("S9", tenSubjects).id)).toBe(true);
   });
 
-  it("suppresses isBehind badges when total 7-day logged time is 0", () => {
+  it("suppresses isBehind badges when total 7-day logged time is 0 or during the first week (<3 days and <7d elapsed)", () => {
     const windowDates = [
       "2026-12-17",
       "2026-12-18",
@@ -1613,44 +1638,156 @@ describe("Stage 4B: distinct active inks, Day-1 behind suppression, Exam Pace, m
       "2026-12-22",
       "2026-12-23",
     ];
+    const refDate = new Date(2026, 11, 23, 12, 0, 0, 0);
+
     const zeroWeek = core.calculateSubjectBreakdown(
       [{ id: "old", date: "2026-12-01", label: "Polity", durationSeconds: 3600, createdAt: 1 }],
       ["Polity", "Economy"],
       { Polity: 600, Economy: 480 },
-      windowDates
+      windowDates,
+      refDate
     );
     expect(zeroWeek.every((row) => row.isBehind === false)).toBe(true);
 
-    const activeWeek = core.calculateSubjectBreakdown(
-      [{ id: "now", date: "2026-12-23", label: "Polity", durationSeconds: 3600, createdAt: 2 }],
+    // Day 1: 1 active day, 0 days elapsed -> neutral progress bars only.
+    const dayOne = core.calculateSubjectBreakdown(
+      [{ id: "d1", date: "2026-12-23", label: "Polity", durationSeconds: 3600, createdAt: 2 }],
       ["Polity", "Economy"],
       { Polity: 600, Economy: 480 },
-      windowDates
+      windowDates,
+      refDate
     );
-    expect(activeWeek.find((row) => row.label === "Economy").isBehind).toBe(true);
+    expect(dayOne.every((row) => row.isBehind === false)).toBe(true);
+
+    // Day 2: 2 active days, 1 day elapsed -> still suppressed.
+    const dayTwo = core.calculateSubjectBreakdown(
+      [
+        { id: "d1", date: "2026-12-22", label: "Polity", durationSeconds: 3600, createdAt: 1 },
+        { id: "d2", date: "2026-12-23", label: "Polity", durationSeconds: 3600, createdAt: 2 },
+      ],
+      ["Polity", "Economy"],
+      { Polity: 600, Economy: 480 },
+      windowDates,
+      refDate
+    );
+    expect(dayTwo.every((row) => row.isBehind === false)).toBe(true);
+
+    // 3 distinct active days -> unlocked.
+    const threeDays = core.calculateSubjectBreakdown(
+      [
+        { id: "d1", date: "2026-12-21", label: "Polity", durationSeconds: 3600, createdAt: 1 },
+        { id: "d2", date: "2026-12-22", label: "Polity", durationSeconds: 3600, createdAt: 2 },
+        { id: "d3", date: "2026-12-23", label: "Polity", durationSeconds: 3600, createdAt: 3 },
+      ],
+      ["Polity", "Economy"],
+      { Polity: 600, Economy: 480 },
+      windowDates,
+      refDate
+    );
+    expect(threeDays.find((row) => row.label === "Economy").isBehind).toBe(true);
+
+    // 7+ days since first logged session (with only 2 total sessions) -> unlocked.
+    const weekElapsed = core.calculateSubjectBreakdown(
+      [
+        { id: "old", date: "2026-12-16", label: "Polity", durationSeconds: 3600, createdAt: 1 },
+        { id: "now", date: "2026-12-23", label: "Polity", durationSeconds: 3600, createdAt: 2 },
+      ],
+      ["Polity", "Economy"],
+      { Polity: 600, Economy: 480 },
+      windowDates,
+      refDate
+    );
+    expect(weekElapsed.find((row) => row.label === "Economy").isBehind).toBe(true);
   });
 
-  it("calculates Exam Pace projection from 7-day rolling daily average", () => {
+  it("gates Exam Pace until >= 3 active days and >= 1.0h, then projects unambiguous study hours", () => {
     const refDate = new Date(2026, 11, 23, 12, 0, 0, 0);
     const exam = { name: "UPSC Prelims", date: core.getPresetExamDate(142, refDate) };
+    const gateExam = { name: "GATE CS", date: core.getPresetExamDate(150, refDate) };
 
-    // 4.2h/day over 7 days = 29.4h total = 105,840s -> 4.2 * 142 = 596.4 -> ~596h
+    // Day 1 with 0.3h -> gated (never "At 0h/day pace: ~5h").
+    const dayOneGated = core.calculateExamPaceProjection(
+      [{ id: "g1", date: "2026-12-23", label: "Math", durationSeconds: 1080, createdAt: 1 }],
+      gateExam,
+      refDate
+    );
+    expect(dayOneGated).not.toBeNull();
+    expect(dayOneGated.gated).toBe(true);
+    expect(dayOneGated.text).toBe("Log 3 active days to project total study hours before GATE CS");
+
+    // 2 active days with 4h total -> still gated.
+    const twoDaysGated = core.calculateExamPaceProjection(
+      [
+        { id: "g1", date: "2026-12-22", label: "Math", durationSeconds: 7200, createdAt: 1 },
+        { id: "g2", date: "2026-12-23", label: "DBMS", durationSeconds: 7200, createdAt: 2 },
+      ],
+      gateExam,
+      refDate
+    );
+    expect(twoDaysGated.gated).toBe(true);
+
+    // 3 active days with 0.75h (< 1.0h) -> still gated.
+    const underOneHourGated = core.calculateExamPaceProjection(
+      [
+        { id: "g1", date: "2026-12-21", label: "Math", durationSeconds: 900, createdAt: 1 },
+        { id: "g2", date: "2026-12-22", label: "DBMS", durationSeconds: 900, createdAt: 2 },
+        { id: "g3", date: "2026-12-23", label: "OS", durationSeconds: 900, createdAt: 3 },
+      ],
+      gateExam,
+      refDate
+    );
+    expect(underOneHourGated.gated).toBe(true);
+    expect(underOneHourGated.text).toContain("at least 1h");
+
+    // Established user: 4.2h/day over full 7-day rolling window = 29.4h total = 105,840s -> 4.2 * 142 = 596.4 -> ~596 study hours
     const sessions = [
-      { id: "p1", date: "2026-12-20", label: "Polity", durationSeconds: 50_000, createdAt: 1 },
-      { id: "p2", date: "2026-12-23", label: "Economy", durationSeconds: 55_840, createdAt: 2 },
+      { id: "p0", date: "2026-12-17", label: "History", durationSeconds: 10_000, createdAt: 1 },
+      { id: "p1", date: "2026-12-20", label: "Polity", durationSeconds: 40_000, createdAt: 2 },
+      { id: "p2", date: "2026-12-23", label: "Economy", durationSeconds: 55_840, createdAt: 3 },
       // Ignored: outside 7-day window
       { id: "old", date: "2026-12-10", label: "History", durationSeconds: 36_000, createdAt: 0 },
     ];
 
     const projection = core.calculateExamPaceProjection(sessions, exam, refDate);
     expect(projection).not.toBeNull();
+    expect(projection.gated).toBe(false);
     expect(projection.daysRemaining).toBe(142);
     expect(projection.paceLabel).toBe("4.2h/day");
     expect(projection.projectedHours).toBe(596);
-    expect(projection.text).toBe("At 4.2h/day pace: ~596h before UPSC Prelims");
+    expect(projection.text).toBe("At 4.2h/day avg: ~596 study hours before UPSC Prelims");
+
+    // New user on Day 3 logging 2h/day across 3 consecutive days -> elapsed window is 3 days (not diluted by 7).
+    const dayThreePace = core.calculateExamPaceProjection(
+      [
+        { id: "n1", date: "2026-12-21", label: "Math", durationSeconds: 7200, createdAt: 1 },
+        { id: "n2", date: "2026-12-22", label: "DBMS", durationSeconds: 7200, createdAt: 2 },
+        { id: "n3", date: "2026-12-23", label: "OS", durationSeconds: 7200, createdAt: 3 },
+      ],
+      gateExam,
+      refDate
+    );
+    expect(dayThreePace.gated).toBe(false);
+    expect(dayThreePace.elapsedWindowDays).toBe(3);
+    expect(dayThreePace.paceLabel).toBe("2h/day");
+    expect(dayThreePace.projectedHours).toBe(300);
+    expect(dayThreePace.text).toBe("At 2h/day avg: ~300 study hours before GATE CS");
+
+    // Minimal unlocked pace (1.0h across 7 days) never rounds down to 0h/day.
+    const minPace = core.calculateExamPaceProjection(
+      [
+        { id: "m0", date: "2026-12-17", label: "Math", durationSeconds: 1200, createdAt: 1 },
+        { id: "m1", date: "2026-12-20", label: "DBMS", durationSeconds: 1200, createdAt: 2 },
+        { id: "m2", date: "2026-12-23", label: "OS", durationSeconds: 1200, createdAt: 3 },
+      ],
+      gateExam,
+      refDate
+    );
+    expect(minPace.gated).toBe(false);
+    expect(minPace.paceLabel).toBe("0.1h/day");
 
     expect(core.calculateExamPaceProjection([], exam, refDate)).toBeNull();
     expect(core.calculateExamPaceProjection(sessions, null, refDate)).toBeNull();
+    expect(core.calculateExamPaceProjection(sessions, { name: "GATE CS", date: "" }, refDate)).toBeNull();
     expect(core.calculateExamPaceProjection(sessions, { name: "Today Exam", date: "2026-12-23" }, refDate)).toBeNull();
     expect(core.calculateExamPaceProjection(sessions, { name: "Past Exam", date: "2026-12-20" }, refDate)).toBeNull();
   });
@@ -2104,6 +2241,10 @@ describe("Pass 2: Mock tests, Revision queue, CSV export, audio prefs & v3->v4 b
     expect(hydrated.data.audioPrefs).toEqual({ mode: "brown", volume: 0.6, autoPause: false });
     expect(hydrated.data.mockTests).toEqual([mock]);
     expect(hydrated.data.revisionQueue).toEqual([rev]);
+    const idbSettings = await c2.getSettings();
+    expect(idbSettings.audioPrefs).toEqual({ mode: "brown", volume: 0.6, autoPause: false });
+    expect(idbSettings.mockTests).toEqual([mock]);
+    expect(idbSettings.revisionQueue).toEqual([rev]);
     c2.close();
 
     // localStorage fallback persistence
@@ -2119,6 +2260,10 @@ describe("Pass 2: Mock tests, Revision queue, CSV export, audio prefs & v3->v4 b
     expect(fbHydrated.data.audioPrefs).toEqual({ mode: "library", volume: 0.3, autoPause: true });
     expect(fbHydrated.data.mockTests).toEqual([mock]);
     expect(fbHydrated.data.revisionQueue).toEqual([rev]);
+    const fbSettings = await fb2.getSettings();
+    expect(fbSettings.audioPrefs).toEqual({ mode: "library", volume: 0.3, autoPause: true });
+    expect(fbSettings.mockTests).toEqual([mock]);
+    expect(fbSettings.revisionQueue).toEqual([rev]);
   });
 });
 

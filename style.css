@@ -942,8 +942,18 @@ button,
   transition: opacity var(--duration-base) var(--ease-out);
 }
 
+/* Avoid flashing fallback Focus defaults while async storage hydrates */
+body[data-hydrated="pending"] #focus-exam-countdown,
+body[data-hydrated="pending"] #label-strip-wrapper,
+body[data-hydrated="pending"] #timer-ring-meta,
+body[data-hydrated="pending"] #panel-goal-ratio-button,
+body[data-hydrated="pending"] #panel-today-total {
+  visibility: hidden;
+}
+
 /* Subject pills row */
 .label-strip-wrapper {
+  position: relative;
   width: 100%;
   min-width: 0;
   max-width: 100%;
@@ -961,6 +971,7 @@ button,
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
+  scroll-behavior: smooth;
   -webkit-overflow-scrolling: touch;
 }
 
@@ -981,6 +992,85 @@ button,
   align-items: center;
   gap: 6px;
   flex: 0 0 auto;
+}
+
+/* Mobile horizontal scroll edge fade cues */
+@media (max-width: 767px) {
+  .label-strip-wrapper::after,
+  .label-strip-wrapper::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 32px;
+    pointer-events: none;
+    z-index: 2;
+    opacity: 0;
+    transition: opacity var(--duration-fast) var(--ease-out);
+  }
+
+  .label-strip-wrapper::before {
+    left: 0;
+    background: linear-gradient(to right, var(--bg), transparent);
+  }
+
+  .label-strip-wrapper::after {
+    right: 0;
+    background: linear-gradient(to left, var(--bg), transparent);
+  }
+
+  .label-strip-wrapper.has-overflow-left::before {
+    opacity: 1;
+  }
+
+  .label-strip-wrapper.has-overflow-right::after {
+    opacity: 1;
+  }
+}
+
+/* Desktop: wrap subject chips neatly with compact spacing so Start stays comfortably inside 900px */
+@media (min-width: 768px) {
+  .label-chips-scroll {
+    overflow-x: visible;
+    overflow-y: visible;
+    justify-content: center;
+  }
+
+  .label-chips-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 5px 6px;
+    width: 100%;
+    max-width: 100%;
+    margin: 0 auto;
+  }
+
+  .label-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 5px 6px;
+    flex: 0 1 auto;
+    max-width: 100%;
+  }
+
+  .label-strip-wrapper .chip {
+    height: 30px;
+    padding: 0 11px;
+  }
+
+  .label-strip-wrapper .chip-add {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+  }
+
+  .focus-header-group {
+    gap: 8px;
+  }
 }
 
 .chip {
@@ -4183,7 +4273,7 @@ body.is-onboarding .tab-bar {
   .view-inner-focus {
     max-width: none;
     min-height: calc(100vh - 56px);
-    gap: 14px;
+    gap: 10px;
   }
 
   .view-inner-wide {

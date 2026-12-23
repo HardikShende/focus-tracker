@@ -476,11 +476,17 @@ async function reloadStateFromStorage() {
     state.goalMinutes = Core.normalizeGoalMinutes(remoteSettings.goalMinutes).goalMinutes;
     state.keepAwake = Core.normalizeKeepAwake(remoteSettings.keepAwake);
     state.soundEnabled = Core.normalizeSoundEnabled(remoteSettings.soundEnabled);
-    state.audioPrefs = Core.normalizeAudioPrefs(remoteSettings.audioPrefs);
+    if (Object.prototype.hasOwnProperty.call(remoteSettings, "audioPrefs")) {
+      state.audioPrefs = Core.normalizeAudioPrefs(remoteSettings.audioPrefs);
+    }
     state.exam = Core.normalizeExam(remoteSettings.exam);
     state.labelTargets = Core.normalizeLabelTargets(remoteSettings.labelTargets, state.labels);
-    state.mockTests = Array.isArray(remoteSettings.mockTests) ? remoteSettings.mockTests : [];
-    state.revisionQueue = Array.isArray(remoteSettings.revisionQueue) ? remoteSettings.revisionQueue : [];
+    if (Array.isArray(remoteSettings.mockTests)) {
+      state.mockTests = remoteSettings.mockTests;
+    }
+    if (Array.isArray(remoteSettings.revisionQueue)) {
+      state.revisionQueue = remoteSettings.revisionQueue;
+    }
     state.installBannerDismissed = Core.normalizeInstallBannerDismissed(
       remoteSettings.installBannerDismissed
     );
@@ -516,6 +522,7 @@ async function reloadStateFromStorage() {
 
     elements.examNameInput.value = state.exam ? state.exam.name : "";
     elements.examDateInput.value = state.exam ? state.exam.date : "";
+    state.lastRenderedMetaText = "";
     syncGoalPickerInputs();
     renderAll();
   } catch (error) {
@@ -2270,8 +2277,8 @@ function updateExamFromInputs() {
   elements.examClearButton.hidden = !(hasAnyValue || state.exam !== null);
   renderExamReadableDate();
 
-  // Never wipe a saved exam while one field is momentarily cleared during editing.
-  if (rawName.length === 0 || rawDate.length === 0) {
+  // Never wipe a saved exam while the name is momentarily cleared during editing.
+  if (rawName.length === 0) {
     setFeedback(elements.examFeedback, "", "");
     return;
   }
@@ -2298,7 +2305,7 @@ function handleExamInputsBlur() {
     return;
   }
 
-  if (rawName.length > 0 && rawDate.length > 0) {
+  if (rawName.length > 0) {
     updateExamFromInputs();
   }
 }
@@ -2350,6 +2357,7 @@ function commitExamPreset(plan) {
 function applyExamPreset(presetConfig) {
   const plan = Core.planExamPresetSwitch(
     {
+      exam: state.exam,
       labels: state.labels,
       labelTargets: state.labelTargets,
       goalMinutes: state.goalMinutes,
@@ -3045,8 +3053,8 @@ function saveOnboardingPreferences() {
       : "";
   const examDate = state.onboarding.examDate.trim();
   const nextExam =
-    examName.length > 0 && Core.isValidDateString(examDate)
-      ? { name: examName, date: examDate }
+    examName.length > 0
+      ? { name: examName, date: Core.isValidDateString(examDate) ? examDate : "" }
       : null;
 
   state.labels = chosenSubjects;
@@ -3114,7 +3122,6 @@ function renderPresetsGrid() {
     card.addEventListener("click", function () {
       applyExamPreset({
         name: preset.name,
-        date: Core.getPresetExamDate(preset.daysAhead),
         goalMinutes: preset.goalMinutes,
         subjects: preset.subjects,
         labelTargets: preset.labelTargets,
@@ -3144,7 +3151,7 @@ function renderPresetsGrid() {
     elements.presetsGrid.hidden = true;
     elements.customPresetForm.hidden = false;
     elements.customExamName.value = state.exam ? state.exam.name : "";
-    elements.customExamDate.value = state.exam ? state.exam.date : Core.getPresetExamDate(90);
+    elements.customExamDate.value = state.exam ? state.exam.date : "";
     const currentHours = Math.round((state.goalMinutes / 60) * 10) / 10;
     elements.customExamGoal.value = String(currentHours);
     elements.customExamSubjects.value = state.labels.join(", ");
@@ -3986,6 +3993,14 @@ function renderExamCountdown() {
     elements.insightsExamCountdown.textContent = fullText;
     elements.insightsExamCountdown.title = fullText;
     elements.insightsExamCountdown.hidden = false;
+  } else if (state.exam && state.exam.name) {
+    elements.focusExamCountdown.textContent = state.exam.name;
+    elements.focusExamCountdown.title = state.exam.name + " · Add target date";
+    elements.focusExamCountdown.hidden = false;
+    elements.focusExamCountdown.classList.remove("is-unset");
+    elements.insightsExamCountdown.textContent = state.exam.name;
+    elements.insightsExamCountdown.title = state.exam.name + " · Add target date";
+    elements.insightsExamCountdown.hidden = false;
   } else {
     elements.focusExamCountdown.textContent = "Set exam";
     elements.focusExamCountdown.removeAttribute("title");
@@ -4070,12 +4085,24 @@ function renderModeSelector() {
   }
 }
 
+function updateLabelStripScrollCue() {
+  if (!elements.labelStripWrapper || !elements.labelChipsScroll) {
+    return;
+  }
+  const scroller = elements.labelChipsScroll;
+  const maxScroll = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+  const hasOverflow = maxScroll > 2;
+  elements.labelStripWrapper.classList.toggle("has-overflow-left", hasOverflow && scroller.scrollLeft > 2);
+  elements.labelStripWrapper.classList.toggle("has-overflow-right", hasOverflow && scroller.scrollLeft < maxScroll - 2);
+}
+
 function scrollActiveSubjectPillIntoView(options) {
   if (!elements.labelChipsScroll || !elements.labelChips || elements.labelStripWrapper.hidden) {
     return;
   }
   const activeChip = elements.labelChips.querySelector(".chip.is-selected");
   if (!activeChip) {
+    updateLabelStripScrollCue();
     return;
   }
   const scroller = elements.labelChipsScroll;
@@ -4083,10 +4110,14 @@ function scrollActiveSubjectPillIntoView(options) {
   if (scrollerRect.width === 0) {
     return;
   }
+  const maxScrollLeft = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+  if (maxScrollLeft <= 2) {
+    updateLabelStripScrollCue();
+    return;
+  }
   const chipRect = activeChip.getBoundingClientRect();
   const targetScrollLeft =
     scroller.scrollLeft + (chipRect.left - scrollerRect.left) - (scroller.clientWidth - chipRect.width) / 2;
-  const maxScrollLeft = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
   const clamped = Math.max(0, Math.min(maxScrollLeft, targetScrollLeft));
   const opts = options || {};
   if (typeof scroller.scrollTo === "function") {
@@ -4097,6 +4128,7 @@ function scrollActiveSubjectPillIntoView(options) {
   } else {
     scroller.scrollLeft = clamped;
   }
+  updateLabelStripScrollCue();
 }
 
 function createSubjectDot(subjectName) {
@@ -4176,6 +4208,7 @@ function renderLabels() {
       });
       elements.labelChips.appendChild(chip);
     }
+    window.requestAnimationFrame(updateLabelStripScrollCue);
   }
 
   // Settings subject rows (Subject Ink dot + inline rename, weekly target input, delete button)
@@ -5105,6 +5138,9 @@ function renderKpiCards() {
       elements.kpiExamValue.textContent = "Done";
     }
     elements.kpiExamSub.textContent = formatTargetDateReadable(countdown.date);
+  } else if (state.exam && state.exam.name) {
+    elements.kpiExamValue.textContent = "—";
+    elements.kpiExamSub.textContent = state.exam.name;
   } else {
     elements.kpiExamValue.textContent = "—";
     elements.kpiExamSub.textContent = "No exam set";
@@ -5258,7 +5294,8 @@ function renderSubjectBreakdown() {
     state.sessions,
     state.labels,
     state.labelTargets,
-    dateStrings
+    dateStrings,
+    new Date()
   );
 
   if (rows.length === 0) {
@@ -6762,7 +6799,7 @@ function setupEventListeners() {
       setFeedback(elements.customPresetFeedback, "Enter an exam name.", "error");
       return;
     }
-    if (!Core.isValidDateString(date)) {
+    if (date.length > 0 && !Core.isValidDateString(date)) {
       setFeedback(elements.customPresetFeedback, "Choose a valid target date.", "error");
       return;
     }
@@ -6976,7 +7013,21 @@ function setupEventListeners() {
     }
   });
 
+  if (elements.labelChipsScroll) {
+    elements.labelChipsScroll.addEventListener("scroll", updateLabelStripScrollCue, { passive: true });
+  }
+
+  window.addEventListener("pageshow", function (event) {
+    if (event.persisted) {
+      reloadStateFromStorage();
+    }
+  });
+
   window.addEventListener("resize", function () {
+    if (state.currentView === "focus") {
+      updateLabelStripScrollCue();
+      return;
+    }
     if (state.currentView !== "insights") {
       return;
     }
@@ -7122,7 +7173,21 @@ async function init() {
   setupEventListeners();
   initCrossTabSync();
   renderStorageWarning();
+
+  // Force clean paint of hydrated Focus values (never stick on pre-hydration defaults).
+  state.lastRenderedClockText = "";
+  state.lastRenderedMetaText = "";
+  state.lastRenderedStatusText = "";
+  state.lastRenderedStatusInk = "";
   renderAll();
+  document.body.setAttribute("data-hydrated", "ready");
+  if (state.currentView === "focus") {
+    window.requestAnimationFrame(function () {
+      scrollActiveSubjectPillIntoView({ instant: true });
+      updateLabelStripScrollCue();
+    });
+  }
+
   registerServiceWorker();
   scheduleMidnightRefresh();
 
@@ -7147,4 +7212,5 @@ async function init() {
 
 init().catch(function (error) {
   console.warn("App initialization failed:", error);
+  document.body.setAttribute("data-hydrated", "ready");
 });

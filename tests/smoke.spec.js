@@ -105,3 +105,78 @@ test("service worker controls the page and app shell loads offline", async ({ pa
   await expect(page.locator("body")).toContainText("Cadence");
   await expect(page.locator("#primary-timer-button")).toHaveCount(1);
 });
+
+test("GATE CS preset hydrates on reload, leaves date empty, wraps on desktop, scrolls on mobile, and updates Settings CTA", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+
+  // Dismiss onboarding if shown on fresh visit
+  const skipBtn = page.locator("#onboarding-skip-button");
+  if (await skipBtn.isVisible().catch(() => false)) {
+    await skipBtn.click();
+  }
+
+  // Navigate to Settings, verify updated feedback CTA, and apply GATE CS preset
+  await page.locator('[data-nav="settings"]').first().click();
+  const ctaLink = page.locator("a.cloud-cta-btn");
+  await expect(ctaLink).toHaveText("Share Feedback & Early Access");
+  await expect(ctaLink).toHaveAttribute("href", "https://tally.so/r/2jkqp9");
+
+  await page.locator("#open-presets-button-settings").click();
+  await page.locator(".preset-card", { hasText: "GATE CS" }).click();
+
+  // Target date must NOT be auto-populated with a fabricated offset date
+  await expect(page.locator("#exam-name-input")).toHaveValue("GATE CS");
+  await expect(page.locator("#exam-date-input")).toHaveValue("");
+
+  // Go to Focus and hard-reload: saved exam, subjects, and 6h daily goal must hydrate immediately
+  await page.locator('[data-nav="focus"]').first().click();
+  await page.reload();
+  await expect(page.locator("body")).toHaveAttribute("data-hydrated", "ready");
+  await expect(page.locator("#focus-exam-countdown")).toHaveText("GATE CS");
+  await expect(page.locator("#timer-ring-meta")).toHaveText("0 / 6h");
+  await expect(page.locator("#label-chips .chip")).toHaveCount(8);
+
+  // Desktop (1440x900): every GATE CS chip is visible with zero horizontal clipping
+  const desktopBounds = await page.evaluate(() => {
+    const wrapper = document.getElementById("label-strip-wrapper").getBoundingClientRect();
+    const chips = Array.from(document.querySelectorAll("#label-chips .chip")).map((el) => {
+      const r = el.getBoundingClientRect();
+      return { text: el.textContent.trim(), left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+    });
+    const addBtn = document.getElementById("open-add-label-button").getBoundingClientRect();
+    return { wrapperLeft: wrapper.left, wrapperRight: wrapper.right, chips, addRight: addBtn.right };
+  });
+  for (const chip of desktopBounds.chips) {
+    expect(chip.left).toBeGreaterThanOrEqual(desktopBounds.wrapperLeft - 2);
+    expect(chip.right).toBeLessThanOrEqual(desktopBounds.wrapperRight + 2);
+  }
+  expect(desktopBounds.addRight).toBeLessThanOrEqual(desktopBounds.wrapperRight + 2);
+  // Wraps cleanly into at most 2 rows
+  const rowTops = new Set(desktopBounds.chips.map((c) => Math.round(c.top / 8)));
+  expect(rowTops.size).toBeLessThanOrEqual(2);
+
+  // Mobile (390x844): keeps horizontal scroll with right-edge fade cue and scrolls active chip into view
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => {
+    const scroller = document.getElementById("label-chips-scroll");
+    scroller.scrollLeft = 0;
+    scroller.dispatchEvent(new Event("scroll"));
+  });
+  await expect
+    .poll(() => page.evaluate(() => {
+      const scroller = document.getElementById("label-chips-scroll");
+      return scroller.scrollWidth > scroller.clientWidth;
+    }))
+    .toBe(true);
+  await expect(page.locator("#label-strip-wrapper")).toHaveClass(/has-overflow-right/);
+
+  await page.locator("#label-chips .chip", { hasText: "Aptitude" }).click();
+  await expect
+    .poll(() => page.evaluate(() => {
+      const scroller = document.getElementById("label-chips-scroll").getBoundingClientRect();
+      const active = document.querySelector("#label-chips .chip.is-selected").getBoundingClientRect();
+      return active.left >= scroller.left - 2 && active.right <= scroller.right + 2;
+    }))
+    .toBe(true);
+});

@@ -81,15 +81,14 @@
       shortName: "UPSC",
       name: "UPSC Prelims",
       goalMinutes: 480,
-      daysAhead: 142,
       subjects: ["Polity", "Economy", "History", "Geography", "Current Affairs", "CSAT"],
       labelTargets: {
-        Polity: 600,
-        Economy: 480,
-        History: 480,
-        Geography: 360,
-        "Current Affairs": 420,
-        CSAT: 300,
+        Polity: 720,
+        Economy: 600,
+        History: 600,
+        Geography: 480,
+        "Current Affairs": 540,
+        CSAT: 420,
       },
     },
     {
@@ -97,12 +96,11 @@
       shortName: "JEE",
       name: "JEE Advanced",
       goalMinutes: 420,
-      daysAhead: 120,
       subjects: ["Physics", "Chemistry", "Mathematics"],
       labelTargets: {
-        Physics: 840,
-        Chemistry: 720,
-        Mathematics: 840,
+        Physics: 1020,
+        Chemistry: 900,
+        Mathematics: 1020,
       },
     },
     {
@@ -110,12 +108,11 @@
       shortName: "NEET",
       name: "NEET UG",
       goalMinutes: 420,
-      daysAhead: 135,
       subjects: ["Biology", "Physics", "Chemistry"],
       labelTargets: {
-        Biology: 1080,
-        Physics: 600,
-        Chemistry: 600,
+        Biology: 1380,
+        Physics: 780,
+        Chemistry: 780,
       },
     },
     {
@@ -123,11 +120,10 @@
       shortName: "CAT",
       name: "CAT",
       goalMinutes: 240,
-      daysAhead: 180,
       subjects: ["VARC", "DILR", "Quant"],
       labelTargets: {
-        VARC: 480,
-        DILR: 480,
+        VARC: 540,
+        DILR: 540,
         Quant: 600,
       },
     },
@@ -136,14 +132,13 @@
       shortName: "USMLE",
       name: "USMLE Step 1",
       goalMinutes: 480,
-      daysAhead: 150,
       subjects: ["Pathology", "Pharmacology", "Physiology", "Microbiology", "Biochemistry"],
       labelTargets: {
-        Pathology: 720,
-        Pharmacology: 540,
-        Physiology: 480,
-        Microbiology: 420,
-        Biochemistry: 360,
+        Pathology: 960,
+        Pharmacology: 720,
+        Physiology: 660,
+        Microbiology: 540,
+        Biochemistry: 480,
       },
     },
     {
@@ -151,7 +146,6 @@
       shortName: "GATE",
       name: "GATE CS",
       goalMinutes: 360,
-      daysAhead: 150,
       subjects: [
         "Algorithms & DS",
         "Operating Systems",
@@ -163,14 +157,14 @@
         "Aptitude",
       ],
       labelTargets: {
-        "Algorithms & DS": 360,
-        "Operating Systems": 240,
-        DBMS: 240,
-        "Computer Networks": 240,
-        "TOC & Compilers": 240,
-        "COA & Digital": 240,
-        Math: 240,
-        Aptitude: 180,
+        "Algorithms & DS": 420,
+        "Operating Systems": 300,
+        DBMS: 300,
+        "Computer Networks": 300,
+        "TOC & Compilers": 300,
+        "COA & Digital": 300,
+        Math: 360,
+        Aptitude: 240,
       },
     },
   ];
@@ -669,7 +663,7 @@
     return countdown.name + " · Done";
   }
 
-  // Optional exam countdown: { name, date } where date is local YYYY-MM-DD.
+  // Optional exam countdown: { name, date } where date is optional local YYYY-MM-DD ("" when unset).
   function normalizeExam(rawExam) {
     if (rawExam === null || rawExam === undefined || typeof rawExam !== "object" || Array.isArray(rawExam)) {
       return null;
@@ -678,7 +672,10 @@
     const name = typeof rawExam.name === "string" ? rawExam.name.trim() : "";
     const date = typeof rawExam.date === "string" ? rawExam.date.trim() : "";
 
-    if (name.length === 0 || !isValidDateString(date)) {
+    if (name.length === 0) {
+      return null;
+    }
+    if (date.length > 0 && !isValidDateString(date)) {
       return null;
     }
 
@@ -688,7 +685,7 @@
   // Timezone-safe calendar day difference anchored at local noon so DST shifts never skew day counts.
   function getExamCountdown(rawExam, referenceDate) {
     const exam = normalizeExam(rawExam);
-    if (!exam) {
+    if (!exam || !isValidDateString(exam.date)) {
       return null;
     }
 
@@ -753,12 +750,19 @@
   }
 
   // Compute the next state for an Exam Preset switch (replacing labels and labelTargets, never stacking).
+  // Leaves targetDate empty unless explicitly provided, while preserving a user's existing valid date.
   function planExamPresetSwitch(currentState, presetConfig) {
     const current = currentState || {};
     const config = presetConfig || {};
+    const existingDate =
+      current.exam && typeof current.exam.date === "string" && isValidDateString(current.exam.date)
+        ? current.exam.date
+        : "";
+    const rawConfigDate = typeof config.date === "string" ? config.date.trim() : "";
+    const resolvedDate = rawConfigDate.length > 0 ? rawConfigDate : existingDate;
     const nextExam = normalizeExam({
       name: config.name,
-      date: config.date,
+      date: resolvedDate,
     });
     if (!nextExam) {
       return null;
@@ -1963,16 +1967,23 @@
   // 7-day subject breakdown: shows every label with logged time in the window
   // OR a weekly target set (even when 0m logged).
   // Sort: targeted labels first (lowest completion % first), then untargeted by logged time desc.
-  function calculateSubjectBreakdown(sessions, labels, labelTargets, dateStrings) {
+  function calculateSubjectBreakdown(sessions, labels, labelTargets, dateStrings, referenceDate) {
     const allowedDates = Object.create(null);
+    let maxWindowDate = "";
     if (Array.isArray(dateStrings)) {
       for (let i = 0; i < dateStrings.length; i += 1) {
-        allowedDates[dateStrings[i]] = true;
+        const d = dateStrings[i];
+        allowedDates[d] = true;
+        if (isValidDateString(d) && (maxWindowDate === "" || d > maxWindowDate)) {
+          maxWindowDate = d;
+        }
       }
     }
 
     const cleanTargets = normalizeLabelTargets(labelTargets, labels);
     const loggedByLabel = Object.create(null);
+    const activeDatesSet = Object.create(null);
+    let earliestSessionDate = "";
     const sessionList = Array.isArray(sessions) ? sessions : [];
     let totalWindowSeconds = 0;
 
@@ -1980,6 +1991,12 @@
       const session = sessionList[i];
       if (!session || typeof session.label !== "string" || typeof session.durationSeconds !== "number") {
         continue;
+      }
+      if (session.durationSeconds > 0 && isValidDateString(session.date)) {
+        activeDatesSet[session.date] = true;
+        if (earliestSessionDate === "" || session.date < earliestSessionDate) {
+          earliestSessionDate = session.date;
+        }
       }
       if (Array.isArray(dateStrings) && !allowedDates[session.date]) {
         continue;
@@ -1992,6 +2009,21 @@
         totalWindowSeconds += session.durationSeconds;
       }
     }
+
+    const distinctActiveDays = Object.keys(activeDatesSet).length;
+    const refDateStr = referenceDate
+      ? getLocalDateString(referenceDate)
+      : maxWindowDate || getLocalDateString(new Date());
+    const daysSinceFirstSession =
+      earliestSessionDate !== ""
+        ? Math.max(
+            0,
+            Math.round((getLocalNoonTimestamp(refDateStr) - getLocalNoonTimestamp(earliestSessionDate)) / MS_PER_DAY)
+          )
+        : 0;
+    const canShowBehind =
+      totalWindowSeconds > 0 &&
+      (daysSinceFirstSession >= 7 || distinctActiveDays >= 3);
 
     const seenLabels = Object.create(null);
     const orderedKeys = [];
@@ -2037,7 +2069,7 @@
         completionRatio: completionRatio,
         progressPercent: progressPercent,
         isComplete: hasTarget ? loggedSeconds >= targetSeconds : false,
-        isBehind: hasTarget && totalWindowSeconds > 0 ? completionRatio < 0.4 : false,
+        isBehind: hasTarget && canShowBehind ? completionRatio < 0.4 : false,
       });
     }
 
@@ -2165,38 +2197,85 @@
     return dates;
   }
 
-  // Exam Pace insight projection from 7-day rolling daily average.
+  // Exam Pace insight projection gated on >= 3 distinct active days AND >= 1.0 total hour.
   function calculateExamPaceProjection(sessions, exam, referenceDate) {
     const countdown = getExamCountdown(exam, referenceDate);
     if (!countdown || countdown.status !== "upcoming") {
       return null;
     }
 
+    const sessionList = Array.isArray(sessions) ? sessions : [];
     const windowDates = getLastNDaysDateStrings(7, referenceDate);
-    const totalsByDate = groupSecondsByDate(Array.isArray(sessions) ? sessions : []);
+    const totalsByDate = groupSecondsByDate(sessionList);
     let weekTotalSeconds = 0;
+    let activeDays = 0;
     for (let i = 0; i < windowDates.length; i += 1) {
-      weekTotalSeconds += totalsByDate[windowDates[i]] || 0;
+      const daySeconds = totalsByDate[windowDates[i]] || 0;
+      if (daySeconds > 0) {
+        activeDays += 1;
+        weekTotalSeconds += daySeconds;
+      }
     }
 
     if (weekTotalSeconds <= 0) {
       return null;
     }
 
-    const dailyAverageSeconds = weekTotalSeconds / 7;
+    if (activeDays < 3 || weekTotalSeconds < 3600) {
+      const gatedText =
+        activeDays < 3
+          ? "Log 3 active days to project total study hours before " + countdown.name
+          : "Log at least 1h across 3 active days to project total study hours before " + countdown.name;
+      return {
+        gated: true,
+        examName: countdown.name,
+        daysRemaining: countdown.daysRemaining,
+        activeDays: activeDays,
+        weekTotalSeconds: weekTotalSeconds,
+        dailyAverageSeconds: 0,
+        dailyAverageHours: 0,
+        projectedHours: null,
+        paceLabel: null,
+        text: gatedText,
+      };
+    }
+
+    // Use elapsed days since the user's first logged session (clamped 1..7) so brand-new
+    // users on Days 3–6 see their true daily average instead of a 7-day diluted number.
+    let earliestDate = "";
+    for (let i = 0; i < sessionList.length; i += 1) {
+      const s = sessionList[i];
+      if (s && s.durationSeconds > 0 && isValidDateString(s.date)) {
+        if (earliestDate === "" || s.date < earliestDate) {
+          earliestDate = s.date;
+        }
+      }
+    }
+    const refDateStr = windowDates[windowDates.length - 1];
+    const daysSinceFirst =
+      earliestDate !== ""
+        ? Math.floor((getLocalNoonTimestamp(refDateStr) - getLocalNoonTimestamp(earliestDate)) / MS_PER_DAY) + 1
+        : 7;
+    const elapsedWindowDays = Math.max(1, Math.min(7, daysSinceFirst));
+
+    const dailyAverageSeconds = weekTotalSeconds / elapsedWindowDays;
     const dailyAverageHours = dailyAverageSeconds / 3600;
     const projectedHours = Math.round(dailyAverageHours * countdown.daysRemaining);
-    const paceLabel = fmtHours(dailyAverageSeconds) + "/day";
+    const roundedPaceValue = fmtHourValue(dailyAverageSeconds);
+    const paceLabel = (roundedPaceValue === "0" && dailyAverageHours > 0 ? "<0.1h" : roundedPaceValue + "h") + "/day";
 
     return {
+      gated: false,
       examName: countdown.name,
       daysRemaining: countdown.daysRemaining,
+      activeDays: activeDays,
+      elapsedWindowDays: elapsedWindowDays,
       weekTotalSeconds: weekTotalSeconds,
       dailyAverageSeconds: dailyAverageSeconds,
       dailyAverageHours: dailyAverageHours,
       projectedHours: projectedHours,
       paceLabel: paceLabel,
-      text: "At " + paceLabel + " pace: ~" + projectedHours + "h before " + countdown.name,
+      text: "At " + paceLabel + " avg: ~" + projectedHours + " study hours before " + countdown.name,
     };
   }
 
