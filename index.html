@@ -8,8 +8,8 @@
 
   <!-- PWA & Mobile App Meta -->
   <link rel="manifest" href="manifest.webmanifest">
-  <meta name="theme-color" content="#0A0A0B" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#FAFAF8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#F4F1EA" media="(prefers-color-scheme: light)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -21,6 +21,7 @@
   <!-- Preload self-hosted variable fonts so the app renders offline with no fallback flash -->
   <link rel="preload" href="fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/geist-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/newsreader-latin.woff2" as="font" type="font/woff2" crossorigin>
 
   <!-- Apply saved theme override before CSS paints to avoid theme flash -->
   <script>
@@ -47,11 +48,11 @@
     <aside class="sidebar" aria-label="Primary navigation">
       <div class="sidebar-brand">
         <svg class="brand-mark" viewBox="0 0 64 64" width="24" height="24" aria-hidden="true">
-          <rect width="64" height="64" rx="16" fill="#1E1E22"></rect>
-          <path d="M 47.07 20.43 A 19 19 0 1 0 47.07 43.57" fill="none" stroke="#EB6334" stroke-width="8" stroke-linecap="butt"></path>
-          <line x1="32" y1="32" x2="32" y2="20.5" stroke="#EB6334" stroke-width="2.6" stroke-linecap="butt"></line>
-          <line x1="32" y1="32" x2="39.45" y2="27.7" stroke="#EB6334" stroke-width="2.6" stroke-linecap="butt"></line>
-          <circle cx="32" cy="32" r="2.3" fill="#EB6334"></circle>
+          <rect width="64" height="64" rx="16" fill="#181A1D"></rect>
+          <path d="M 47.07 20.43 A 19 19 0 1 0 47.07 43.57" fill="none" stroke="#E84A27" stroke-width="8" stroke-linecap="butt"></path>
+          <line x1="32" y1="32" x2="32" y2="20.5" stroke="#E84A27" stroke-width="2.6" stroke-linecap="butt"></line>
+          <line x1="32" y1="32" x2="39.45" y2="27.7" stroke="#E84A27" stroke-width="2.6" stroke-linecap="butt"></line>
+          <circle cx="32" cy="32" r="2.3" fill="#E84A27"></circle>
         </svg>
         <span class="brand-name">Cadence</span>
       </div>
@@ -171,7 +172,7 @@
               <button type="button" class="segmented-btn" data-timer-mode="countdown" aria-pressed="false">Study Block</button>
             </div>
 
-            <!-- Larger Circular Progress Ring with Overtime Arc -->
+            <!-- Chronograph Desk Instrument Dial with 60 radial ticks & overtime arc -->
             <div id="timer-ring-shell" class="timer-ring-shell" data-state="idle">
               <div class="timer-ring-frame">
                 <svg
@@ -180,13 +181,36 @@
                   aria-hidden="true"
                 >
                   <circle
+                    class="ring-dial-face"
+                    cx="168"
+                    cy="168"
+                    r="154"
+                  ></circle>
+                  <circle
+                    class="ring-groove"
+                    cx="168"
+                    cy="168"
+                    r="158"
+                    fill="none"
+                    stroke-width="7"
+                  ></circle>
+                  <circle
                     class="ring-track"
                     cx="168"
                     cy="168"
                     r="158"
                     fill="none"
-                    stroke-width="3"
+                    stroke-width="1.5"
                   ></circle>
+                  <circle
+                    class="ring-inner-bezel"
+                    cx="168"
+                    cy="168"
+                    r="149"
+                    fill="none"
+                    stroke-width="0.75"
+                  ></circle>
+                  <g id="ring-ticks" class="ring-ticks" aria-hidden="true"></g>
                   <circle
                     id="ring-progress-arc"
                     class="ring-progress"
@@ -194,7 +218,7 @@
                     cy="168"
                     r="158"
                     fill="none"
-                    stroke-width="3"
+                    stroke-width="3.5"
                     stroke-linecap="round"
                     transform="rotate(-90 168 168)"
                   ></circle>
@@ -211,13 +235,13 @@
                   ></circle>
                 </svg>
 
-                <!-- Traveling accent dot updated smoothly via requestAnimationFrame -->
+                <!-- Traveling indicator dot updated smoothly via requestAnimationFrame -->
                 <div id="timer-tick-dot-orbit" class="timer-tick-dot-orbit" aria-hidden="true">
                   <span class="timer-tick-dot"></span>
                 </div>
 
                 <div class="timer-ring-center">
-                  <span id="timer-status" class="timer-state-label" aria-live="polite"></span>
+                  <span id="timer-status" class="timer-state-label" aria-live="polite"><span id="timer-status-dot" class="subject-dot" aria-hidden="true" hidden></span><span id="timer-status-text"></span></span>
                   <button
                     type="button"
                     id="timer-display"
@@ -352,9 +376,11 @@
               <h2 id="heatmap-heading" class="panel-title">Study Consistency</h2>
               <span id="heatmap-readout" class="heatmap-readout tabular-nums" aria-live="polite"></span>
             </div>
-            <div id="heatmap-scroll" class="heatmap-scroll">
-              <div id="heatmap-container" class="heatmap-container">
-                <!-- Populated by app.js -->
+            <div class="heatmap-scroll-wrap">
+              <div id="heatmap-scroll" class="heatmap-scroll">
+                <div id="heatmap-container" class="heatmap-container">
+                  <!-- Populated by app.js -->
+                </div>
               </div>
             </div>
             <div class="heatmap-footer">
@@ -551,6 +577,7 @@
                 Clear
               </button>
             </div>
+            <p id="exam-date-readable" class="exam-date-readable tabular-nums" hidden></p>
             <p id="exam-feedback" class="feedback-line setting-feedback" aria-live="polite"></p>
           </div>
 

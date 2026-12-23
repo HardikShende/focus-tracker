@@ -48,6 +48,23 @@
   const HEATMAP_WEEKS = 20;
   const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
+  // 8 muted archival Subject Inks tuned for Night Desk (dark) and Archival Paper (light).
+  const SUBJECT_INKS = [
+    { id: "terracotta", name: "Terracotta", dark: "#D47254", light: "#B55033" },
+    { id: "cobalt", name: "Cobalt", dark: "#6B8FC4", light: "#3C6196" },
+    { id: "sage", name: "Sage", dark: "#6EA685", light: "#3D7556" },
+    { id: "ochre", name: "Ochre", dark: "#CFA04B", light: "#9E7120" },
+    { id: "plum", name: "Plum", dark: "#A97BA8", light: "#7A4F7A" },
+    { id: "teal", name: "Slate Teal", dark: "#5E9EA3", light: "#316E73" },
+    { id: "brick", name: "Brick", dark: "#C76767", light: "#993E3E" },
+    { id: "olive", name: "Olive", dark: "#97A362", light: "#687336" },
+  ];
+
+  const SHORT_MONTH_NAMES = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+  ];
+
   const EXAM_PRESETS = [
     {
       id: "upsc",
@@ -483,6 +500,30 @@
     base.setHours(12, 0, 0, 0);
     base.setDate(base.getDate() + (Number(daysAhead) || 120));
     return getLocalDateString(base);
+  }
+
+  // Deterministic FNV-1a mapping from any subject name to one of 8 archival inks.
+  function getSubjectInk(subjectName) {
+    const normalized =
+      typeof subjectName === "string" ? subjectName.trim().toLowerCase() : "";
+    let hash = 2166136261;
+    for (let i = 0; i < normalized.length; i += 1) {
+      hash ^= normalized.charCodeAt(i);
+      hash = Math.imul(hash, 16777619) >>> 0;
+    }
+    return SUBJECT_INKS[hash % SUBJECT_INKS.length];
+  }
+
+  // Locale-independent human-readable date (e.g. "14 May 2027").
+  function formatReadableDate(dateString) {
+    if (!isValidDateString(dateString)) {
+      return "";
+    }
+    const parts = dateString.split("-");
+    const year = Number(parts[0]);
+    const monthIndex = Number(parts[1]) - 1;
+    const day = Number(parts[2]);
+    return day + " " + SHORT_MONTH_NAMES[monthIndex] + " " + year;
   }
 
   function formatCountdownPillText(countdown) {
@@ -2160,11 +2201,14 @@
     COUNTDOWN_PRESETS_MINUTES: COUNTDOWN_PRESETS_MINUTES,
     DEFAULT_COUNTDOWN_MINUTES: DEFAULT_COUNTDOWN_MINUTES,
     HEATMAP_WEEKS: HEATMAP_WEEKS,
+    SUBJECT_INKS: SUBJECT_INKS,
     EXAM_PRESETS: EXAM_PRESETS,
     padTwoDigits: padTwoDigits,
     getLocalDateString: getLocalDateString,
     isValidDateString: isValidDateString,
     getMsUntilNextLocalMidnight: getMsUntilNextLocalMidnight,
+    formatReadableDate: formatReadableDate,
+    getSubjectInk: getSubjectInk,
     createUuid: createUuid,
     hasLabelCaseInsensitive: hasLabelCaseInsensitive,
     normalizeSessionMode: normalizeSessionMode,

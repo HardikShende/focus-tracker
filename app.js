@@ -47,10 +47,13 @@ const elements = {
   cancelAddLabelButton: document.getElementById("cancel-add-label-button"),
   inlineLabelFeedback: document.getElementById("inline-label-feedback"),
   timerRingShell: document.getElementById("timer-ring-shell"),
+  ringTicks: document.getElementById("ring-ticks"),
   ringProgressArc: document.getElementById("ring-progress-arc"),
   ringOvertimeArc: document.getElementById("ring-overtime-arc"),
   timerTickDotOrbit: document.getElementById("timer-tick-dot-orbit"),
   timerStatus: document.getElementById("timer-status"),
+  timerStatusDot: document.getElementById("timer-status-dot"),
+  timerStatusText: document.getElementById("timer-status-text"),
   timerDisplay: document.getElementById("timer-display"),
   timerRingMeta: document.getElementById("timer-ring-meta"),
   modeButtons: document.querySelectorAll("[data-mode]"),
@@ -118,6 +121,7 @@ const elements = {
   soundEnabledToggle: document.getElementById("sound-enabled-toggle"),
   examNameInput: document.getElementById("exam-name-input"),
   examDateInput: document.getElementById("exam-date-input"),
+  examDateReadable: document.getElementById("exam-date-readable"),
   examClearButton: document.getElementById("exam-clear-button"),
   openPresetsButtonSettings: document.getElementById("open-presets-button-settings"),
   examFeedback: document.getElementById("exam-feedback"),
@@ -277,6 +281,7 @@ const state = {
   lastRenderedClockText: "",
   lastRenderedMetaText: "",
   lastRenderedStatusText: "",
+  lastRenderedStatusInk: "",
   lastRenderedRingState: "",
   lastRenderedIsBreak: null,
   lastRenderedIsOvertime: null,
@@ -457,6 +462,46 @@ function playBreakCompleteChime() {
   }
 }
 
+// Ultra-subtle synthesized mechanical switch click for Start/Pause (respects soundEnabled).
+function playMechanicalClick(kind) {
+  if (!state.soundEnabled) {
+    return;
+  }
+  const ctx = unlockAudioContext();
+  if (!ctx) {
+    return;
+  }
+  try {
+    const isStart = kind === "start";
+    const now = ctx.currentTime;
+    const duration = 0.018;
+
+    const osc = ctx.createOscillator();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(isStart ? 1150 : 780, now);
+    osc.frequency.exponentialRampToValueAtTime(isStart ? 420 : 280, now + duration);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.setValueAtTime(isStart ? 1800 : 1200, now);
+    filter.Q.setValueAtTime(1.4, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(isStart ? 0.055 : 0.045, now + 0.0018);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.start(now);
+    osc.stop(now + duration + 0.008);
+  } catch (error) {
+    // Fail silently if Web Audio is unavailable or restricted.
+  }
+}
+
 function saveThemeSetting(preference) {
   return persistPromise(storageClient.saveSetting("theme", preference));
 }
@@ -520,12 +565,12 @@ function updateThemeColorMeta() {
 
   for (let i = 0; i < metaTags.length; i += 1) {
     if (state.themePreference === "light") {
-      metaTags[i].setAttribute("content", "#FAFAF8");
+      metaTags[i].setAttribute("content", "#F4F1EA");
     } else if (state.themePreference === "dark") {
-      metaTags[i].setAttribute("content", "#0A0A0B");
+      metaTags[i].setAttribute("content", "#111214");
     } else {
       const media = metaTags[i].getAttribute("media") || "";
-      metaTags[i].setAttribute("content", media.indexOf("light") !== -1 ? "#FAFAF8" : "#0A0A0B");
+      metaTags[i].setAttribute("content", media.indexOf("light") !== -1 ? "#F4F1EA" : "#111214");
     }
   }
 }
@@ -743,12 +788,7 @@ function formatFriendlyDate(date) {
 }
 
 function formatTargetDateReadable(dateString) {
-  if (!Core.isValidDateString(dateString)) {
-    return "";
-  }
-  const parts = dateString.split("-");
-  const localDate = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 12, 0, 0, 0);
-  return localDate.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
+  return Core.formatReadableDate(dateString);
 }
 
 function formatSessionStartTime(session) {
@@ -1032,6 +1072,7 @@ function startSession() {
 
   saveActiveSession(state.activeSession);
   saveBreakSession(null);
+  playMechanicalClick("start");
   if (document.hidden) {
     scheduleCompletionTimeout(Date.now());
   } else {
@@ -1119,6 +1160,7 @@ function keepGoingFromBlockComplete() {
   state.isFinishingCountdown = false;
 
   saveActiveSession(state.activeSession);
+  playMechanicalClick("start");
   if (document.hidden) {
     scheduleCompletionTimeout(Date.now());
   } else {
@@ -1158,6 +1200,7 @@ function pauseSession() {
   persistActiveNoteNow();
   state.activeSession = Core.pauseRunningSession(state.activeSession, Date.now());
   saveActiveSession(state.activeSession);
+  playMechanicalClick("pause");
   stopAnimationLoop();
   clearCompletionTimeout();
   releaseWakeLock();
@@ -1175,6 +1218,7 @@ function resumeSession() {
   state.activeSession = Core.resumePausedSession(state.activeSession, Date.now());
   state.isFinishingCountdown = false;
   saveActiveSession(state.activeSession);
+  playMechanicalClick("start");
   if (document.hidden) {
     scheduleCompletionTimeout(Date.now());
   } else {
@@ -1539,6 +1583,7 @@ function updateExamFromInputs() {
   const rawDate = elements.examDateInput.value.trim();
   const hasAnyValue = rawName.length > 0 || rawDate.length > 0;
   elements.examClearButton.hidden = !(hasAnyValue || state.exam !== null);
+  renderExamReadableDate();
 
   // Never wipe a saved exam while one field is momentarily cleared during editing.
   if (rawName.length === 0 || rawDate.length === 0) {
@@ -1580,6 +1625,7 @@ function clearExam() {
   state.exam = null;
   saveExam(null);
   setFeedback(elements.examFeedback, "", "");
+  renderExamReadableDate();
   renderExamCountdown();
   renderKpiCards();
 }
@@ -2608,12 +2654,14 @@ function renderExamCountdown() {
   const pillText = Core.formatCountdownPillText(countdown);
 
   if (countdown) {
+    const readableDate = Core.formatReadableDate(countdown.date);
+    const fullText = readableDate ? pillText + " · " + readableDate : pillText;
     elements.focusExamCountdown.textContent = pillText;
-    elements.focusExamCountdown.title = pillText;
+    elements.focusExamCountdown.title = fullText;
     elements.focusExamCountdown.hidden = false;
     elements.focusExamCountdown.classList.remove("is-unset");
-    elements.insightsExamCountdown.textContent = pillText;
-    elements.insightsExamCountdown.title = pillText;
+    elements.insightsExamCountdown.textContent = fullText;
+    elements.insightsExamCountdown.title = fullText;
     elements.insightsExamCountdown.hidden = false;
   } else {
     elements.focusExamCountdown.textContent = "Set exam";
@@ -2623,6 +2671,22 @@ function renderExamCountdown() {
     elements.insightsExamCountdown.textContent = "";
     elements.insightsExamCountdown.removeAttribute("title");
     elements.insightsExamCountdown.hidden = true;
+  }
+}
+
+function renderExamReadableDate() {
+  if (!elements.examDateReadable) {
+    return;
+  }
+  const candidate =
+    elements.examDateInput.value.trim() || (state.exam ? state.exam.date : "");
+  const readable = Core.formatReadableDate(candidate);
+  if (readable) {
+    elements.examDateReadable.textContent = "Target: " + readable;
+    elements.examDateReadable.hidden = false;
+  } else {
+    elements.examDateReadable.textContent = "";
+    elements.examDateReadable.hidden = true;
   }
 }
 
@@ -2641,6 +2705,7 @@ function renderExamSettings() {
       elements.examDateInput.value.trim().length > 0;
     elements.examClearButton.hidden = !hasPartial;
   }
+  renderExamReadableDate();
 }
 
 function renderTimerModeControls() {
@@ -2711,6 +2776,51 @@ function scrollActiveSubjectPillIntoView(options) {
   }
 }
 
+function createSubjectDot(subjectName) {
+  const ink = Core.getSubjectInk(subjectName);
+  const dot = document.createElement("span");
+  dot.className = "subject-dot";
+  dot.setAttribute("data-ink", ink.id);
+  dot.setAttribute("aria-hidden", "true");
+  return dot;
+}
+
+// Generate 60 radial minute tick marks around the chronograph dial perimeter (once on init).
+function renderChronographTicks() {
+  if (!elements.ringTicks) {
+    return;
+  }
+  elements.ringTicks.textContent = "";
+  const cx = 168;
+  const cy = 168;
+  const outerR = 149;
+
+  for (let i = 0; i < 60; i += 1) {
+    const isCardinal = i % 15 === 0;
+    const isMajor = !isCardinal && i % 5 === 0;
+    const innerR = isCardinal ? 139 : isMajor ? 142 : 144;
+    const angleRad = ((i * 6 - 90) * Math.PI) / 180;
+    const cos = Math.cos(angleRad);
+    const sin = Math.sin(angleRad);
+
+    const line = document.createElementNS(SVG_NS, "line");
+    line.setAttribute("x1", (cx + innerR * cos).toFixed(2));
+    line.setAttribute("y1", (cy + innerR * sin).toFixed(2));
+    line.setAttribute("x2", (cx + outerR * cos).toFixed(2));
+    line.setAttribute("y2", (cy + outerR * sin).toFixed(2));
+    line.setAttribute("stroke-width", isCardinal ? "2" : isMajor ? "1.25" : "1");
+    line.setAttribute(
+      "class",
+      isCardinal
+        ? "ring-tick ring-tick-cardinal"
+        : isMajor
+          ? "ring-tick ring-tick-major"
+          : "ring-tick"
+    );
+    elements.ringTicks.appendChild(line);
+  }
+}
+
 function renderLabels() {
   const isLocked =
     state.activeSession !== null ||
@@ -2731,7 +2841,8 @@ function renderLabels() {
       chip.className = isSelected ? "chip is-selected" : "chip";
       chip.setAttribute("role", "radio");
       chip.setAttribute("aria-checked", isSelected ? "true" : "false");
-      chip.textContent = labelText;
+      chip.appendChild(createSubjectDot(labelText));
+      chip.appendChild(document.createTextNode(labelText));
       chip.addEventListener("click", function () {
         state.selectedLabel = labelText;
         renderLabels();
@@ -2744,7 +2855,7 @@ function renderLabels() {
     }
   }
 
-  // Settings subject rows (subject name, weekly target box, rename, delete)
+  // Settings subject rows (subject name + dot, weekly target box, rename, delete)
   elements.settingsLabelsList.textContent = "";
   for (let i = 0; i < state.labels.length; i += 1) {
     const labelText = state.labels[i];
@@ -2753,7 +2864,10 @@ function renderLabels() {
 
     const nameSpan = document.createElement("span");
     nameSpan.className = "manage-label-name";
-    nameSpan.textContent = labelText;
+    nameSpan.appendChild(createSubjectDot(labelText));
+    const nameText = document.createElement("span");
+    nameText.textContent = labelText;
+    nameSpan.appendChild(nameText);
 
     const targetInput = document.createElement("input");
     targetInput.type = "number";
@@ -2992,6 +3106,24 @@ function setGoalBar(baseFraction, isOvertime, overtimeFraction) {
   }
 }
 
+function setTimerStatusDisplay(text, subjectNameForInk) {
+  if (state.lastRenderedStatusText !== text) {
+    elements.timerStatusText.textContent = text;
+    state.lastRenderedStatusText = text;
+  }
+  const inkId = subjectNameForInk ? Core.getSubjectInk(subjectNameForInk).id : "";
+  if (state.lastRenderedStatusInk !== inkId) {
+    if (inkId) {
+      elements.timerStatusDot.setAttribute("data-ink", inkId);
+      elements.timerStatusDot.hidden = false;
+    } else {
+      elements.timerStatusDot.hidden = true;
+      elements.timerStatusDot.removeAttribute("data-ink");
+    }
+    state.lastRenderedStatusInk = inkId;
+  }
+}
+
 // Smooth 60fps ring & traveling dot update (diffed to skip redundant DOM writes).
 function renderTimerLive(nowMs) {
   const referenceNow = typeof nowMs === "number" ? nowMs : Date.now();
@@ -3022,10 +3154,7 @@ function renderTimerLive(nowMs) {
     setDotTransform("rotate(" + (br.progressFraction * 360).toFixed(2) + "deg)");
 
     const breakClock = Core.formatClockDisplay(br.remainingMs);
-    if (state.lastRenderedStatusText !== "Break") {
-      elements.timerStatus.textContent = "Break";
-      state.lastRenderedStatusText = "Break";
-    }
+    setTimerStatusDisplay("Break", "");
     if (state.lastRenderedClockText !== breakClock.text) {
       elements.timerDisplay.textContent = breakClock.text;
       elements.timerDisplay.classList.toggle("is-long", breakClock.isLong);
@@ -3060,10 +3189,7 @@ function renderTimerLive(nowMs) {
     const doneContext = doneModeLabel
       ? state.blockComplete.label + " · " + doneModeLabel
       : state.blockComplete.label;
-    if (state.lastRenderedStatusText !== doneContext) {
-      elements.timerStatus.textContent = doneContext;
-      state.lastRenderedStatusText = doneContext;
-    }
+    setTimerStatusDisplay(doneContext, state.blockComplete.label);
     if (state.lastRenderedClockText !== "00:00") {
       elements.timerDisplay.textContent = "00:00";
       elements.timerDisplay.classList.remove("is-long");
@@ -3171,10 +3297,7 @@ function renderTimerLive(nowMs) {
     contextText = contextText ? contextText + " · Paused" : "Paused";
   }
 
-  if (state.lastRenderedStatusText !== contextText) {
-    elements.timerStatus.textContent = contextText;
-    state.lastRenderedStatusText = contextText;
-  }
+  setTimerStatusDisplay(contextText, activeSubject);
 
   if (state.lastRenderedClockText !== formattedClock.text) {
     elements.timerDisplay.textContent = formattedClock.text;
@@ -3257,6 +3380,8 @@ function createSessionRowElement(session) {
 
   const titleRow = document.createElement("div");
   titleRow.className = "session-title-row";
+
+  titleRow.appendChild(createSubjectDot(session.label));
 
   const labelEl = document.createElement("span");
   labelEl.className = "session-label";
@@ -3531,6 +3656,8 @@ function renderSubjectBreakdown() {
     const nameWrap = document.createElement("div");
     nameWrap.className = "subject-name-wrap";
 
+    nameWrap.appendChild(createSubjectDot(entry.label));
+
     const nameEl = document.createElement("span");
     nameEl.className = "subject-name";
     nameEl.textContent = entry.label;
@@ -3541,6 +3668,11 @@ function renderSubjectBreakdown() {
       behindEl.className = "subject-behind-tag";
       behindEl.textContent = "· Behind";
       nameWrap.appendChild(behindEl);
+    } else if (entry.isComplete) {
+      const doneEl = document.createElement("span");
+      doneEl.className = "subject-done-tag";
+      doneEl.textContent = "· Done";
+      nameWrap.appendChild(doneEl);
     }
 
     const valueEl = document.createElement("span");
@@ -3566,7 +3698,9 @@ function renderSubjectBreakdown() {
       ? entry.progressPercent
       : Math.max(2, Math.round((entry.loggedSeconds / maxUntargetedSeconds) * 100));
     fill.className = entry.hasTarget
-      ? "subject-fill is-targeted"
+      ? entry.isBehind
+        ? "subject-fill is-targeted is-behind"
+        : "subject-fill is-targeted"
       : "subject-fill is-untargeted";
     fill.style.width = (entry.loggedSeconds > 0 ? Math.max(2, widthPercent) : 0) + "%";
     track.appendChild(fill);
@@ -4553,6 +4687,7 @@ async function init() {
   const todayStats = getTodaySecondsWithLive(Date.now());
   state.wasGoalReached = todayStats.totalSeconds >= state.goalMinutes * 60;
 
+  renderChronographTicks();
   setupEventListeners();
   renderStorageWarning();
   renderAll();

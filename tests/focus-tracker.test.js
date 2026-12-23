@@ -1447,4 +1447,36 @@ describe("v2-redesign fixes: presets, fallback parity, startedAtOriginal, midnig
     expect(settings.breakSession).toBeNull();
     client2.close();
   });
+
+  it("maps subject names deterministically to 8 muted archival inks and formats readable dates", () => {
+    expect(core.SUBJECT_INKS).toHaveLength(8);
+    const ids = new Set(core.SUBJECT_INKS.map((ink) => ink.id));
+    expect(ids.size).toBe(8);
+    for (const ink of core.SUBJECT_INKS) {
+      expect(ink.dark).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(ink.light).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(ink.name.length).toBeGreaterThan(0);
+    }
+
+    const dbmsA = core.getSubjectInk("DBMS");
+    const dbmsB = core.getSubjectInk("  dbms ");
+    expect(dbmsA).toEqual(dbmsB);
+    expect(ids.has(dbmsA.id)).toBe(true);
+    expect(ids.has(core.getSubjectInk("").id)).toBe(true);
+    expect(ids.has(core.getSubjectInk(null).id)).toBe(true);
+
+    // Distinct names distribute across the archival palette.
+    const seen = new Set(
+      ["Algorithms & DS", "Operating Systems", "DBMS", "Computer Networks", "Polity", "Economy", "Physics", "Biology", "History", "VARC"].map(
+        (name) => core.getSubjectInk(name).id
+      )
+    );
+    expect(seen.size).toBeGreaterThanOrEqual(4);
+
+    // Readable dates format day-first without locale drift.
+    expect(core.formatReadableDate("2027-05-14")).toBe("14 May 2027");
+    expect(core.formatReadableDate("2026-01-05")).toBe("5 Jan 2026");
+    expect(core.formatReadableDate("2026-02-30")).toBe("");
+    expect(core.formatReadableDate("")).toBe("");
+  });
 });
