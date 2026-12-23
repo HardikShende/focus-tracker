@@ -401,16 +401,21 @@
 
               <!-- Physical Study Stamp Completion Debrief (Study Block & Stopwatch finish) -->
               <div id="block-complete-panel" class="block-complete-panel study-stamp" role="region" aria-label="Session logged" hidden>
-                <div class="stamp-frame">
-                  <div class="stamp-header">
-                    <span id="stamp-eyebrow" class="stamp-eyebrow">Session logged</span>
-                    <span id="stamp-streak" class="stamp-streak tabular-nums" hidden></span>
-                  </div>
+                <div class="stamp-header">
+                  <span id="stamp-eyebrow" class="stamp-eyebrow">Session logged</span>
+                  <button type="button" id="block-complete-undo-button" class="stamp-undo-btn">
+                    Undo
+                  </button>
+                </div>
 
-                  <div class="stamp-subject-row">
-                    <span id="stamp-subject-dot" class="subject-dot" aria-hidden="true"></span>
-                    <span id="stamp-subject-name" class="stamp-subject-name"></span>
-                    <span id="stamp-mode-badge" class="session-mode-tag stamp-mode-badge" hidden></span>
+                <div class="stamp-summary">
+                  <div class="stamp-subject-line">
+                    <div class="stamp-subject-row">
+                      <span id="stamp-subject-dot" class="subject-dot" aria-hidden="true"></span>
+                      <span id="stamp-subject-name" class="stamp-subject-name"></span>
+                      <span id="stamp-mode-badge" class="session-mode-tag stamp-mode-badge" hidden></span>
+                    </div>
+                    <span id="stamp-streak" class="stamp-streak tabular-nums" hidden></span>
                   </div>
 
                   <div id="stamp-duration" class="stamp-duration tabular-nums">0m</div>
@@ -426,6 +431,8 @@
                     </div>
                   </div>
                 </div>
+
+                <div class="stamp-divider" aria-hidden="true"></div>
 
                 <div class="stamp-break-group" role="group" aria-label="Take a break">
                   <span class="stamp-break-label">Take break</span>
@@ -452,14 +459,9 @@
                   <button type="button" id="keep-going-button" class="btn btn-secondary block-complete-secondary">
                     Keep going (+15m)
                   </button>
-                  <div class="stamp-footer-row">
-                    <button type="button" id="block-complete-undo-button" class="btn btn-text-quiet btn-text-danger stamp-footer-btn">
-                      Undo
-                    </button>
-                    <button type="button" id="block-complete-done-button" class="btn btn-text-quiet stamp-footer-btn">
-                      Done
-                    </button>
-                  </div>
+                  <button type="button" id="block-complete-done-button" class="btn btn-primary block-complete-done">
+                    Done
+                  </button>
                 </div>
               </div>
 

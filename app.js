@@ -4679,6 +4679,7 @@ function renderTimerControls() {
   elements.timerActions.hidden = isBreak || isComplete;
   elements.breakActions.hidden = !isBreak;
   elements.blockCompletePanel.hidden = !isComplete;
+  document.body.classList.toggle("is-block-complete", isComplete);
 
   if (isComplete) {
     const stamp = state.blockComplete;
