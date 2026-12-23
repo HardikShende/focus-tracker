@@ -119,6 +119,33 @@
         Biochemistry: 360,
       },
     },
+    {
+      id: "gate",
+      shortName: "GATE",
+      name: "GATE CS",
+      goalMinutes: 360,
+      daysAhead: 150,
+      subjects: [
+        "Algorithms & DS",
+        "Operating Systems",
+        "DBMS",
+        "Computer Networks",
+        "TOC & Compilers",
+        "COA & Digital",
+        "Math",
+        "Aptitude",
+      ],
+      labelTargets: {
+        "Algorithms & DS": 360,
+        "Operating Systems": 240,
+        DBMS: 240,
+        "Computer Networks": 240,
+        "TOC & Compilers": 240,
+        "COA & Digital": 240,
+        Math: 240,
+        Aptitude: 180,
+      },
+    },
   ];
 
   // ========================================================================
@@ -162,6 +189,21 @@
     const month = Number(parts[1]);
     const day = Number(parts[2]);
     return new Date(year, month - 1, day, 12, 0, 0, 0).getTime();
+  }
+
+  // DST-safe duration until the start of the next local calendar day (00:00:00.000).
+  function getMsUntilNextLocalMidnight(referenceDate) {
+    const now = referenceDate ? new Date(referenceDate.getTime()) : new Date();
+    const nextMidnight = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() + 1,
+      0,
+      0,
+      0,
+      0
+    );
+    return Math.max(0, nextMidnight.getTime() - now.getTime());
   }
 
   function formatUuidFromBytes(bytes) {
@@ -513,6 +555,80 @@
     };
   }
 
+  // Return unique subject names present in logged sessions that are absent from nextLabels.
+  function getUnmatchedSessionSubjects(sessions, nextLabels) {
+    const unmatched = [];
+    const sessionList = Array.isArray(sessions) ? sessions : [];
+    const targetLabels = Array.isArray(nextLabels) ? nextLabels : [];
+
+    for (let i = 0; i < sessionList.length; i += 1) {
+      const session = sessionList[i];
+      if (!session || typeof session.label !== "string") {
+        continue;
+      }
+      const trimmed = session.label.trim();
+      if (trimmed.length === 0) {
+        continue;
+      }
+      if (
+        !hasLabelCaseInsensitive(targetLabels, trimmed) &&
+        !hasLabelCaseInsensitive(unmatched, trimmed)
+      ) {
+        unmatched.push(trimmed);
+      }
+    }
+
+    return unmatched;
+  }
+
+  // Compute the next state for an Exam Preset switch (replacing labels and labelTargets, never stacking).
+  function planExamPresetSwitch(currentState, presetConfig) {
+    const current = currentState || {};
+    const config = presetConfig || {};
+    const nextExam = normalizeExam({
+      name: config.name,
+      date: config.date,
+    });
+    if (!nextExam) {
+      return null;
+    }
+
+    const currentLabels = Array.isArray(current.labels) && current.labels.length > 0
+      ? normalizeLabels(current.labels).labels
+      : DEFAULT_LABELS.slice();
+    const nextLabels =
+      Array.isArray(config.subjects) && config.subjects.length > 0
+        ? normalizeLabels(config.subjects).labels
+        : currentLabels.slice();
+
+    const hasExplicitTargets =
+      config.labelTargets !== null &&
+      config.labelTargets !== undefined &&
+      typeof config.labelTargets === "object" &&
+      !Array.isArray(config.labelTargets);
+
+    const nextLabelTargets = hasExplicitTargets
+      ? normalizeLabelTargets(config.labelTargets, nextLabels)
+      : normalizeLabelTargets(current.labelTargets, nextLabels);
+
+    const nextGoalMinutes =
+      typeof config.goalMinutes === "number" &&
+      Number.isFinite(config.goalMinutes) &&
+      config.goalMinutes >= 1
+        ? Math.round(config.goalMinutes)
+        : normalizeGoalMinutes(current.goalMinutes).goalMinutes;
+
+    const unmatchedSessionSubjects = getUnmatchedSessionSubjects(current.sessions, nextLabels);
+
+    return {
+      exam: nextExam,
+      goalMinutes: nextGoalMinutes,
+      labels: nextLabels,
+      labelTargets: nextLabelTargets,
+      unmatchedSessionSubjects: unmatchedSessionSubjects,
+    };
+  }
+
   // Weekly targets per label stored in minutes: Record<string, number>.
   function normalizeLabelTargets(rawTargets, validLabels) {
     const clean = Object.create(null);
@@ -655,6 +771,14 @@
       normalized.targetDurationMs = Math.round(rawSession.targetDurationMs);
     }
 
+    if (
+      typeof rawSession.startedAtOriginal === "number" &&
+      Number.isFinite(rawSession.startedAtOriginal) &&
+      rawSession.startedAtOriginal >= 0
+    ) {
+      normalized.startedAtOriginal = rawSession.startedAtOriginal;
+    }
+
     const cleanNote = normalizeSessionNote(rawSession.note);
     if (cleanNote.length > 0) {
       normalized.note = cleanNote;
@@ -782,6 +906,43 @@
     };
   }
 
+  function normalizeBreakSession(rawBreak) {
+    if (
+      rawBreak === null ||
+      rawBreak === undefined ||
+      typeof rawBreak !== "object" ||
+      Array.isArray(rawBreak)
+    ) {
+      return null;
+    }
+
+    if (
+      typeof rawBreak.targetDurationMs !== "number" ||
+      !Number.isFinite(rawBreak.targetDurationMs) ||
+      rawBreak.targetDurationMs <= 0 ||
+      typeof rawBreak.breakEndsAt !== "number" ||
+      !Number.isFinite(rawBreak.breakEndsAt) ||
+      rawBreak.breakEndsAt < 0
+    ) {
+      return null;
+    }
+
+    const targetDurationMs = Math.round(rawBreak.targetDurationMs);
+    const derivedMinutes = Math.max(1, Math.round(targetDurationMs / 60000));
+    const durationMinutes =
+      typeof rawBreak.durationMinutes === "number" &&
+      Number.isFinite(rawBreak.durationMinutes) &&
+      rawBreak.durationMinutes >= 1
+        ? Math.max(1, Math.round(rawBreak.durationMinutes))
+        : derivedMinutes;
+
+    return {
+      durationMinutes: durationMinutes,
+      targetDurationMs: targetDurationMs,
+      breakEndsAt: rawBreak.breakEndsAt,
+    };
+  }
+
   // Deterministic composite key used to deduplicate legacy sessions without an id.
   function getSessionFingerprint(session) {
     const labelPart = typeof session.label === "string" ? session.label.trim().toLowerCase() : "";
@@ -837,6 +998,14 @@
       mode: normalizeSessionMode(rawSession.mode),
       note: normalizeSessionNote(rawSession.note),
     };
+
+    if (
+      typeof rawSession.startedAtOriginal === "number" &&
+      Number.isFinite(rawSession.startedAtOriginal) &&
+      rawSession.startedAtOriginal >= 0
+    ) {
+      cleanSession.startedAtOriginal = rawSession.startedAtOriginal;
+    }
 
     return {
       valid: true,
@@ -1022,6 +1191,7 @@
       label: label,
       status: "running",
       startedAt: startTime,
+      startedAtOriginal: startTime,
       elapsedBeforePauseMs: 0,
       mode: normalizeSessionMode(mode),
     };
@@ -1047,6 +1217,14 @@
   function copyOptionalSessionFields(source, target) {
     if (
       source &&
+      typeof source.startedAtOriginal === "number" &&
+      Number.isFinite(source.startedAtOriginal) &&
+      source.startedAtOriginal >= 0
+    ) {
+      target.startedAtOriginal = source.startedAtOriginal;
+    }
+    if (
+      source &&
       normalizeTimerMode(source.timerMode) === "countdown" &&
       typeof source.targetDurationMs === "number" &&
       Number.isFinite(source.targetDurationMs) &&
@@ -1067,13 +1245,24 @@
       return session;
     }
 
-    return copyOptionalSessionFields(session, {
+    const paused = copyOptionalSessionFields(session, {
       label: session.label,
       status: "paused",
       startedAt: null,
       elapsedBeforePauseMs: getElapsedMilliseconds(session, nowMs),
       mode: normalizeSessionMode(session.mode),
     });
+
+    if (
+      paused.startedAtOriginal === undefined &&
+      typeof session.startedAt === "number" &&
+      Number.isFinite(session.startedAt) &&
+      session.startedAt >= 0
+    ) {
+      paused.startedAtOriginal = Math.max(0, session.startedAt - (session.elapsedBeforePauseMs || 0));
+    }
+
+    return paused;
   }
 
   function resumePausedSession(session, nowMs) {
@@ -1089,6 +1278,27 @@
       elapsedBeforePauseMs: session.elapsedBeforePauseMs,
       mode: normalizeSessionMode(session.mode),
     });
+  }
+
+  function resolveSessionStartTimestamp(session, referenceNow, elapsedMs) {
+    if (
+      session &&
+      typeof session.startedAtOriginal === "number" &&
+      Number.isFinite(session.startedAtOriginal) &&
+      session.startedAtOriginal >= 0
+    ) {
+      return session.startedAtOriginal;
+    }
+    if (
+      session &&
+      session.status === "running" &&
+      typeof session.startedAt === "number" &&
+      Number.isFinite(session.startedAt) &&
+      session.startedAt >= 0
+    ) {
+      return Math.max(0, session.startedAt - (session.elapsedBeforePauseMs || 0));
+    }
+    return Math.max(0, referenceNow - elapsedMs);
   }
 
   function computeFinishOutcome(activeSession, nowMs, options) {
@@ -1129,13 +1339,20 @@
 
     const rawNote = opts.note !== undefined ? opts.note : previousActiveSession.note;
     const cleanNote = normalizeSessionNote(rawNote).trim();
+    const sessionStartMs = resolveSessionStartTimestamp(
+      previousActiveSession,
+      referenceNow,
+      elapsedMs
+    );
 
+    // Attribute finished sessions to their local start date so overnight runs land on the day started.
     const savedSession = {
       id: createUuid(opts.crypto),
-      date: getLocalDateString(new Date(referenceNow)),
+      date: getLocalDateString(new Date(sessionStartMs)),
       label: previousActiveSession.label,
       durationSeconds: durationSeconds,
       createdAt: referenceNow,
+      startedAtOriginal: sessionStartMs,
       mode: previousActiveSession.mode,
       note: cleanNote,
     };
@@ -1947,6 +2164,7 @@
     padTwoDigits: padTwoDigits,
     getLocalDateString: getLocalDateString,
     isValidDateString: isValidDateString,
+    getMsUntilNextLocalMidnight: getMsUntilNextLocalMidnight,
     createUuid: createUuid,
     hasLabelCaseInsensitive: hasLabelCaseInsensitive,
     normalizeSessionMode: normalizeSessionMode,
@@ -1972,6 +2190,8 @@
     formatCountdownPillText: formatCountdownPillText,
     normalizeExam: normalizeExam,
     getExamCountdown: getExamCountdown,
+    getUnmatchedSessionSubjects: getUnmatchedSessionSubjects,
+    planExamPresetSwitch: planExamPresetSwitch,
     normalizeLabelTargets: normalizeLabelTargets,
     syncLabelTargetsOnDelete: syncLabelTargetsOnDelete,
     syncLabelTargetsOnRename: syncLabelTargetsOnRename,
@@ -1986,6 +2206,7 @@
     normalizeSoundEnabled: normalizeSoundEnabled,
     getRecommendedBreakMinutes: getRecommendedBreakMinutes,
     getBreakCountdownState: getBreakCountdownState,
+    normalizeBreakSession: normalizeBreakSession,
     getSessionFingerprint: getSessionFingerprint,
     normalizeSessionRecord: normalizeSessionRecord,
     isValidSession: isValidSession,

@@ -262,6 +262,13 @@ const state = {
   heatmapPinnedReadout: "",
   wakeLockSentinel: null,
   rafId: null,
+  completionTimeoutId: null,
+  midnightTimeoutId: null,
+  lastKnownDateKey: "",
+  todayLoggedCacheDate: "",
+  todayLoggedCacheSeconds: null,
+  pendingScrollActiveChip: false,
+  hasRequestedPersistentStorage: false,
   storageWarnings: [],
   wasGoalReached: false,
   goalPulseTimeoutId: null,
@@ -270,6 +277,15 @@ const state = {
   lastRenderedClockText: "",
   lastRenderedMetaText: "",
   lastRenderedStatusText: "",
+  lastRenderedRingState: "",
+  lastRenderedIsBreak: null,
+  lastRenderedIsOvertime: null,
+  lastRenderedProgressOffset: "",
+  lastRenderedOvertimeOffset: "",
+  lastRenderedDotTransform: "",
+  lastRenderedGoalFillWidth: "",
+  lastRenderedGoalOvertimeWidth: "",
+  lastRenderedGoalAriaValue: "",
   noteSaveTimeoutId: null,
   toastTimeoutId: null,
   toastOnUndo: null,
@@ -455,6 +471,18 @@ function saveLabelTargets(labelTargets) {
 
 function saveOnboardingCompleted(completed) {
   return persistPromise(storageClient.saveSetting("onboardingCompleted", Boolean(completed)));
+}
+
+function saveBreakSession(breakSession) {
+  return persistPromise(storageClient.saveSetting("breakSession", breakSession));
+}
+
+function maybeRequestPersistentStorage() {
+  if (state.hasRequestedPersistentStorage) {
+    return;
+  }
+  state.hasRequestedPersistentStorage = true;
+  Storage.requestPersistentStorage(window.navigator);
 }
 
 // ==========================================================================
@@ -724,7 +752,12 @@ function formatTargetDateReadable(dateString) {
 }
 
 function formatSessionStartTime(session) {
-  const startMs = Math.max(0, session.createdAt - session.durationSeconds * 1000);
+  const startMs =
+    typeof session.startedAtOriginal === "number" &&
+    Number.isFinite(session.startedAtOriginal) &&
+    session.startedAtOriginal >= 0
+      ? session.startedAtOriginal
+      : Math.max(0, session.createdAt - session.durationSeconds * 1000);
   return new Date(startMs).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
@@ -732,10 +765,30 @@ function formatSessionCount(count) {
   return count === 1 ? "1 session" : count + " sessions";
 }
 
+function invalidateTodayLoggedCache() {
+  state.todayLoggedCacheSeconds = null;
+  state.todayLoggedCacheDate = "";
+}
+
+function getTodayLoggedSeconds(todayString) {
+  if (state.todayLoggedCacheSeconds !== null && state.todayLoggedCacheDate === todayString) {
+    return state.todayLoggedCacheSeconds;
+  }
+  let sum = 0;
+  for (let i = 0; i < state.sessions.length; i += 1) {
+    if (state.sessions[i].date === todayString) {
+      sum += state.sessions[i].durationSeconds;
+    }
+  }
+  state.todayLoggedCacheDate = todayString;
+  state.todayLoggedCacheSeconds = sum;
+  return sum;
+}
+
 function getTodaySecondsWithLive(nowMs) {
   const referenceNow = typeof nowMs === "number" ? nowMs : Date.now();
   const todayString = getLocalDateString(new Date(referenceNow));
-  const loggedSeconds = Core.calculateTotalSeconds(getSessionsForDate(todayString));
+  const loggedSeconds = getTodayLoggedSeconds(todayString);
   let liveMs = 0;
 
   if (state.activeSession !== null) {
@@ -783,6 +836,97 @@ function startAnimationLoop() {
   };
 
   state.rafId = window.requestAnimationFrame(tick);
+}
+
+function clearCompletionTimeout() {
+  if (state.completionTimeoutId !== null) {
+    window.clearTimeout(state.completionTimeoutId);
+    state.completionTimeoutId = null;
+  }
+}
+
+// Schedule a wall-clock fallback timer while the tab is hidden so Study Block
+// and Break completions (plus chimes) fire on time without requestAnimationFrame.
+function scheduleCompletionTimeout(nowMs) {
+  clearCompletionTimeout();
+  if (!document.hidden) {
+    return;
+  }
+  const referenceNow = typeof nowMs === "number" ? nowMs : Date.now();
+
+  if (state.breakSession !== null) {
+    const br = Core.getBreakCountdownState(state.breakSession, referenceNow);
+    if (br.isComplete) {
+      finishBreak(true);
+      return;
+    }
+    state.completionTimeoutId = window.setTimeout(function () {
+      state.completionTimeoutId = null;
+      if (state.breakSession === null) {
+        return;
+      }
+      const check = Core.getBreakCountdownState(state.breakSession, Date.now());
+      if (check.isComplete) {
+        finishBreak(true);
+      } else {
+        scheduleCompletionTimeout(Date.now());
+      }
+    }, br.remainingMs + 25);
+    return;
+  }
+
+  if (
+    state.activeSession !== null &&
+    state.activeSession.status === "running" &&
+    state.activeSession.timerMode === "countdown" &&
+    !state.isFinishingCountdown
+  ) {
+    const fallbackMs = state.countdownMinutes * 60 * 1000;
+    const cd = Core.getCountdownState(state.activeSession, referenceNow, fallbackMs);
+    if (cd.isComplete) {
+      state.isFinishingCountdown = true;
+      finishSession({ completedBlock: true });
+      return;
+    }
+    state.completionTimeoutId = window.setTimeout(function () {
+      state.completionTimeoutId = null;
+      if (
+        state.activeSession === null ||
+        state.activeSession.status !== "running" ||
+        state.activeSession.timerMode !== "countdown" ||
+        state.isFinishingCountdown
+      ) {
+        return;
+      }
+      const check = Core.getCountdownState(state.activeSession, Date.now(), fallbackMs);
+      if (check.isComplete) {
+        state.isFinishingCountdown = true;
+        finishSession({ completedBlock: true });
+      } else {
+        scheduleCompletionTimeout(Date.now());
+      }
+    }, cd.remainingMs + 25);
+  }
+}
+
+function handleMidnightRollover() {
+  state.midnightTimeoutId = null;
+  const todayKey = getLocalDateString(new Date());
+  if (todayKey !== state.lastKnownDateKey) {
+    state.lastKnownDateKey = todayKey;
+    invalidateTodayLoggedCache();
+    renderAll();
+  }
+  scheduleMidnightRefresh();
+}
+
+function scheduleMidnightRefresh() {
+  if (state.midnightTimeoutId !== null) {
+    window.clearTimeout(state.midnightTimeoutId);
+    state.midnightTimeoutId = null;
+  }
+  const delayMs = Core.getMsUntilNextLocalMidnight(new Date()) + 1000;
+  state.midnightTimeoutId = window.setTimeout(handleMidnightRollover, delayMs);
 }
 
 function hideBreakCompleteCue() {
@@ -887,7 +1031,12 @@ function startSession() {
   state.isFinishingCountdown = false;
 
   saveActiveSession(state.activeSession);
-  startAnimationLoop();
+  saveBreakSession(null);
+  if (document.hidden) {
+    scheduleCompletionTimeout(Date.now());
+  } else {
+    startAnimationLoop();
+  }
   requestWakeLock();
   resetImmersiveTimer();
   renderAll();
@@ -910,10 +1059,16 @@ function startBreak(minutes) {
     breakEndsAt: nowMs + targetDurationMs,
   };
 
+  saveBreakSession(state.breakSession);
   stopAnimationLoop();
+  clearCompletionTimeout();
   releaseWakeLock();
   exitImmersiveMode();
-  startAnimationLoop();
+  if (document.hidden) {
+    scheduleCompletionTimeout(nowMs);
+  } else {
+    startAnimationLoop();
+  }
   renderAll();
 }
 
@@ -923,7 +1078,9 @@ function finishBreak(completedNaturally) {
   }
   state.breakSession = null;
   state.timerMode = "countdown";
+  saveBreakSession(null);
   stopAnimationLoop();
+  clearCompletionTimeout();
   renderAll();
 
   if (completedNaturally) {
@@ -962,7 +1119,11 @@ function keepGoingFromBlockComplete() {
   state.isFinishingCountdown = false;
 
   saveActiveSession(state.activeSession);
-  startAnimationLoop();
+  if (document.hidden) {
+    scheduleCompletionTimeout(Date.now());
+  } else {
+    startAnimationLoop();
+  }
   requestWakeLock();
   resetImmersiveTimer();
   renderAll();
@@ -998,6 +1159,7 @@ function pauseSession() {
   state.activeSession = Core.pauseRunningSession(state.activeSession, Date.now());
   saveActiveSession(state.activeSession);
   stopAnimationLoop();
+  clearCompletionTimeout();
   releaseWakeLock();
   exitImmersiveMode();
   renderAll();
@@ -1013,7 +1175,11 @@ function resumeSession() {
   state.activeSession = Core.resumePausedSession(state.activeSession, Date.now());
   state.isFinishingCountdown = false;
   saveActiveSession(state.activeSession);
-  startAnimationLoop();
+  if (document.hidden) {
+    scheduleCompletionTimeout(Date.now());
+  } else {
+    startAnimationLoop();
+  }
   requestWakeLock();
   resetImmersiveTimer();
   renderAll();
@@ -1062,6 +1228,7 @@ function finishSession(options) {
 
   saveActiveSession(null);
   stopAnimationLoop();
+  clearCompletionTimeout();
   releaseWakeLock();
   exitImmersiveMode();
 
@@ -1080,6 +1247,7 @@ function finishSession(options) {
     if (!alreadySaved) {
       state.lastCompletedBlockSessionId = savedSession.id;
       state.sessions.push(savedSession);
+      invalidateTodayLoggedCache();
       persistSessionPut(savedSession);
     }
 
@@ -1097,6 +1265,7 @@ function finishSession(options) {
     state.timerMode = "countdown";
     hideBreakCompleteCue();
     renderAll();
+    maybeRequestPersistentStorage();
     if (state.soundEnabled) {
       playBlockCompleteChime();
     }
@@ -1104,8 +1273,10 @@ function finishSession(options) {
   }
 
   state.sessions.push(savedSession);
+  invalidateTodayLoggedCache();
   persistSessionPut(savedSession);
   renderAll();
+  maybeRequestPersistentStorage();
 
   showToast("Saved " + sessionLabel + " · " + Core.fmtSessionDur(durationSeconds), {
     durationMs: TOAST_UNDO_DURATION_MS,
@@ -1113,6 +1284,7 @@ function finishSession(options) {
       state.sessions = state.sessions.filter(function (session) {
         return session.id !== savedSession.id;
       });
+      invalidateTodayLoggedCache();
       persistSessionDelete(savedSession.id);
 
       state.activeSession = previousActiveSession;
@@ -1126,11 +1298,16 @@ function finishSession(options) {
       saveActiveSession(state.activeSession);
 
       if (state.activeSession.status === "running") {
-        startAnimationLoop();
+        if (document.hidden) {
+          scheduleCompletionTimeout(Date.now());
+        } else {
+          startAnimationLoop();
+        }
         requestWakeLock();
         resetImmersiveTimer();
       } else {
         stopAnimationLoop();
+        clearCompletionTimeout();
         releaseWakeLock();
         exitImmersiveMode();
       }
@@ -1156,6 +1333,7 @@ function discardSession() {
 
   saveActiveSession(null);
   stopAnimationLoop();
+  clearCompletionTimeout();
   releaseWakeLock();
   exitImmersiveMode();
   renderAll();
@@ -1176,6 +1354,7 @@ function deleteSession(sessionId) {
   state.sessions = state.sessions.filter(function (session) {
     return session.id !== sessionId;
   });
+  invalidateTodayLoggedCache();
   persistSessionDelete(sessionId);
   renderAll();
 
@@ -1187,6 +1366,7 @@ function deleteSession(sessionId) {
       });
       if (!alreadyExists) {
         state.sessions.push(deletedSession);
+        invalidateTodayLoggedCache();
         persistSessionPut(deletedSession);
         renderAll();
       }
@@ -1251,6 +1431,58 @@ function addCustomLabel(rawInput, feedbackElement) {
 
   renderLabels();
   renderStudyLog();
+  if (state.activeSession === null && state.currentView === "focus") {
+    window.requestAnimationFrame(function () {
+      scrollActiveSubjectPillIntoView();
+    });
+  }
+  return true;
+}
+
+function renameLabel(oldLabel, rawNewName) {
+  const trimmed = rawNewName.trim();
+  if (trimmed.length === 0) {
+    setFeedback(elements.settingsLabelFeedback, "Enter a subject name.", "error");
+    return false;
+  }
+  if (trimmed === oldLabel) {
+    setFeedback(elements.settingsLabelFeedback, "", "");
+    return true;
+  }
+  if (
+    trimmed.toLowerCase() !== oldLabel.toLowerCase() &&
+    Core.hasLabelCaseInsensitive(state.labels, trimmed)
+  ) {
+    setFeedback(elements.settingsLabelFeedback, "That subject already exists.", "error");
+    return false;
+  }
+
+  state.labels = state.labels.map(function (label) {
+    return label === oldLabel ? trimmed : label;
+  });
+  state.labelTargets = Core.syncLabelTargetsOnRename(state.labelTargets, oldLabel, trimmed);
+  saveLabels(state.labels);
+  saveLabelTargets(state.labelTargets);
+
+  if (state.selectedLabel === oldLabel) {
+    state.selectedLabel = trimmed;
+  }
+  if (state.activeSession !== null && state.activeSession.label === oldLabel) {
+    state.activeSession = Object.assign({}, state.activeSession, { label: trimmed });
+    saveActiveSession(state.activeSession);
+  }
+  if (state.blockComplete !== null && state.blockComplete.label === oldLabel) {
+    state.blockComplete.label = trimmed;
+  }
+  if (state.logFilterSubject === oldLabel) {
+    state.logFilterSubject = trimmed;
+  }
+
+  setFeedback(elements.settingsLabelFeedback, "", "");
+  renderLabels();
+  renderTimerLive(Date.now());
+  renderSubjectBreakdown();
+  renderStudyLog();
   return true;
 }
 
@@ -1306,14 +1538,11 @@ function updateExamFromInputs() {
   const rawName = elements.examNameInput.value.trim();
   const rawDate = elements.examDateInput.value.trim();
   const hasAnyValue = rawName.length > 0 || rawDate.length > 0;
-  elements.examClearButton.hidden = !hasAnyValue;
+  elements.examClearButton.hidden = !(hasAnyValue || state.exam !== null);
 
-  if (!hasAnyValue || rawName.length === 0 || rawDate.length === 0) {
-    state.exam = null;
-    saveExam(null);
+  // Never wipe a saved exam while one field is momentarily cleared during editing.
+  if (rawName.length === 0 || rawDate.length === 0) {
     setFeedback(elements.examFeedback, "", "");
-    renderExamCountdown();
-    renderKpiCards();
     return;
   }
 
@@ -1330,6 +1559,20 @@ function updateExamFromInputs() {
   renderKpiCards();
 }
 
+function handleExamInputsBlur() {
+  const rawName = elements.examNameInput.value.trim();
+  const rawDate = elements.examDateInput.value.trim();
+
+  if (rawName.length === 0 && rawDate.length === 0) {
+    clearExam();
+    return;
+  }
+
+  if (rawName.length > 0 && rawDate.length > 0) {
+    updateExamFromInputs();
+  }
+}
+
 function clearExam() {
   elements.examNameInput.value = "";
   elements.examDateInput.value = "";
@@ -1341,65 +1584,77 @@ function clearExam() {
   renderKpiCards();
 }
 
-function isUsingDefaultLabels() {
-  if (state.labels.length !== DEFAULT_LABELS.length) {
-    return false;
-  }
-  for (let i = 0; i < DEFAULT_LABELS.length; i += 1) {
-    if (state.labels[i].toLowerCase() !== DEFAULT_LABELS[i].toLowerCase()) {
-      return false;
-    }
-  }
-  return true;
-}
+function commitExamPreset(plan) {
+  state.exam = plan.exam;
+  state.goalMinutes = plan.goalMinutes;
+  state.labels = plan.labels.slice();
+  state.labelTargets = Object.assign({}, plan.labelTargets);
 
-function applyExamPreset(presetConfig) {
-  const nextExam = Core.normalizeExam({
-    name: presetConfig.name,
-    date: presetConfig.date,
-  });
-  if (!nextExam) {
-    return;
-  }
-
-  state.exam = nextExam;
   saveExam(state.exam);
+  saveGoalMinutes(state.goalMinutes);
+  saveLabels(state.labels);
+  saveLabelTargets(state.labelTargets);
 
-  if (typeof presetConfig.goalMinutes === "number" && presetConfig.goalMinutes >= 1) {
-    state.goalMinutes = Math.round(presetConfig.goalMinutes);
-    saveGoalMinutes(state.goalMinutes);
-  }
-
-  if (Array.isArray(presetConfig.subjects) && presetConfig.subjects.length > 0) {
-    const cleanIncoming = Core.normalizeLabels(presetConfig.subjects).labels;
-    if (isUsingDefaultLabels()) {
-      state.labels = cleanIncoming;
-    } else {
-      state.labels = Core.mergeLabels(state.labels, cleanIncoming);
-    }
-    saveLabels(state.labels);
-
-    if (state.activeSession === null) {
-      state.selectedLabel = cleanIncoming[0];
-    }
-  }
-
-  if (presetConfig.labelTargets && typeof presetConfig.labelTargets === "object") {
-    const mergedTargets = Object.assign(
-      {},
-      state.labelTargets,
-      Core.normalizeLabelTargets(presetConfig.labelTargets, state.labels)
-    );
-    state.labelTargets = mergedTargets;
-    saveLabelTargets(state.labelTargets);
+  if (state.activeSession === null) {
+    state.selectedLabel = state.labels[0];
   }
 
   elements.examNameInput.value = state.exam.name;
   elements.examDateInput.value = state.exam.date;
+  elements.examClearButton.hidden = false;
   syncGoalPickerInputs();
-  closePresetsDialog();
   renderAll();
+
+  if (state.currentView === "focus") {
+    window.requestAnimationFrame(function () {
+      scrollActiveSubjectPillIntoView();
+    });
+  } else {
+    state.pendingScrollActiveChip = true;
+  }
+
   showToast("Applied " + state.exam.name, { durationMs: TOAST_INFO_DURATION_MS });
+}
+
+function applyExamPreset(presetConfig) {
+  const plan = Core.planExamPresetSwitch(
+    {
+      labels: state.labels,
+      labelTargets: state.labelTargets,
+      goalMinutes: state.goalMinutes,
+      sessions: state.sessions,
+    },
+    presetConfig
+  );
+  if (!plan) {
+    return;
+  }
+
+  closePresetsDialog();
+
+  if (plan.unmatchedSessionSubjects.length > 0) {
+    const shown = plan.unmatchedSessionSubjects.slice(0, 3);
+    const remaining = plan.unmatchedSessionSubjects.length - shown.length;
+    const subjectSummary =
+      remaining > 0 ? shown.join(", ") + " +" + remaining + " more" : shown.join(", ");
+    openConfirmDialog({
+      title: "Switch exam preset?",
+      message:
+        "Switching to " +
+        plan.exam.name +
+        " replaces your active subject list and weekly targets. Past sessions under " +
+        subjectSummary +
+        " stay safe in your Study Log.",
+      confirmLabel: "Switch preset",
+      destructive: false,
+      onConfirm: function () {
+        commitExamPreset(plan);
+      },
+    });
+    return;
+  }
+
+  commitExamPreset(plan);
 }
 
 // ==========================================================================
@@ -1501,6 +1756,7 @@ function handleImportFileChange(event) {
         state.labels = merged.labels;
         state.goalMinutes = merged.goalMinutes;
         state.sessions = merged.sessions;
+        invalidateTodayLoggedCache();
         state.exam = merged.exam;
         state.labelTargets = merged.labelTargets;
         state.onboardingCompleted = true;
@@ -1652,7 +1908,7 @@ function closeDurationDialog() {
 }
 
 // ==========================================================================
-// 7b. First-Time 3-Card Onboarding Flow
+// 7b. First-Time Onboarding Flow
 // ==========================================================================
 function getSelectedOnboardingPreset() {
   const id = state.onboarding.examPresetId;
@@ -2032,6 +2288,7 @@ function skipOnboarding() {
   state.selectedLabel = state.labels[0];
   closeOnboarding();
   renderAll();
+  maybeRequestPersistentStorage();
 }
 
 function saveOnboardingPreferences() {
@@ -2093,8 +2350,10 @@ function completeOnboardingToFocus() {
   state.onboardingCompleted = true;
   saveOnboardingCompleted(true);
   closeOnboarding();
+  state.pendingScrollActiveChip = true;
   switchView("focus");
   renderAll();
+  maybeRequestPersistentStorage();
 }
 
 function finishOnboarding() {
@@ -2303,6 +2562,12 @@ function switchView(viewName, options) {
 
   if (viewName === "focus") {
     resetImmersiveTimer();
+    if (state.pendingScrollActiveChip) {
+      state.pendingScrollActiveChip = false;
+      window.requestAnimationFrame(function () {
+        scrollActiveSubjectPillIntoView({ instant: true });
+      });
+    }
   } else {
     exitImmersiveMode();
   }
@@ -2417,6 +2682,35 @@ function renderModeSelector() {
   }
 }
 
+function scrollActiveSubjectPillIntoView(options) {
+  if (!elements.labelChipsScroll || !elements.labelChips || elements.labelStripWrapper.hidden) {
+    return;
+  }
+  const activeChip = elements.labelChips.querySelector(".chip.is-selected");
+  if (!activeChip) {
+    return;
+  }
+  const scroller = elements.labelChipsScroll;
+  const scrollerRect = scroller.getBoundingClientRect();
+  if (scrollerRect.width === 0) {
+    return;
+  }
+  const chipRect = activeChip.getBoundingClientRect();
+  const targetScrollLeft =
+    scroller.scrollLeft + (chipRect.left - scrollerRect.left) - (scroller.clientWidth - chipRect.width) / 2;
+  const maxScrollLeft = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+  const clamped = Math.max(0, Math.min(maxScrollLeft, targetScrollLeft));
+  const opts = options || {};
+  if (typeof scroller.scrollTo === "function") {
+    scroller.scrollTo({
+      left: clamped,
+      behavior: opts.instant ? "auto" : "smooth",
+    });
+  } else {
+    scroller.scrollLeft = clamped;
+  }
+}
+
 function renderLabels() {
   const isLocked =
     state.activeSession !== null ||
@@ -2442,12 +2736,15 @@ function renderLabels() {
         state.selectedLabel = labelText;
         renderLabels();
         renderTimerLive(Date.now());
+        window.requestAnimationFrame(function () {
+          scrollActiveSubjectPillIntoView();
+        });
       });
       elements.labelChips.appendChild(chip);
     }
   }
 
-  // Settings subject rows (ONLY subject name, numeric target box, delete button)
+  // Settings subject rows (subject name, weekly target box, rename, delete)
   elements.settingsLabelsList.textContent = "";
   for (let i = 0; i < state.labels.length; i += 1) {
     const labelText = state.labels[i];
@@ -2478,6 +2775,65 @@ function renderLabels() {
       }
     });
 
+    const renameBtn = document.createElement("button");
+    renameBtn.type = "button";
+    renameBtn.className = "icon-btn icon-btn-sm";
+    renameBtn.setAttribute("aria-label", "Rename subject " + labelText);
+    renameBtn.appendChild(createPencilIcon());
+    renameBtn.addEventListener("click", function () {
+      if (row.querySelector(".manage-label-rename-input")) {
+        return;
+      }
+      const renameInput = document.createElement("input");
+      renameInput.type = "text";
+      renameInput.className = "text-input manage-label-rename-input";
+      renameInput.value = labelText;
+      renameInput.maxLength = 40;
+      renameInput.autocomplete = "off";
+      renameInput.setAttribute("aria-label", "New name for " + labelText);
+      renameInput.style.flex = "1 1 auto";
+      renameInput.style.minWidth = "0";
+      renameInput.style.height = "34px";
+      renameInput.style.minHeight = "34px";
+
+      let finished = false;
+      const cancelRename = function () {
+        if (finished) {
+          return;
+        }
+        finished = true;
+        setFeedback(elements.settingsLabelFeedback, "", "");
+        row.replaceChild(nameSpan, renameInput);
+        renameBtn.focus();
+      };
+      const commitRename = function () {
+        if (finished) {
+          return;
+        }
+        finished = true;
+        const ok = renameLabel(labelText, renameInput.value);
+        if (!ok && row.contains(renameInput)) {
+          row.replaceChild(nameSpan, renameInput);
+        }
+      };
+
+      renameInput.addEventListener("keydown", function (event) {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          commitRename();
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          cancelRename();
+        }
+      });
+      renameInput.addEventListener("blur", commitRename);
+
+      row.replaceChild(renameInput, nameSpan);
+      renameInput.focus();
+      renameInput.select();
+    });
+
     const deleteBtn = document.createElement("button");
     deleteBtn.type = "button";
     deleteBtn.className = "icon-btn icon-btn-sm icon-btn-delete";
@@ -2498,9 +2854,37 @@ function renderLabels() {
 
     row.appendChild(nameSpan);
     row.appendChild(targetInput);
+    row.appendChild(renameBtn);
     row.appendChild(deleteBtn);
     elements.settingsLabelsList.appendChild(row);
   }
+}
+
+function createPencilIcon() {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "icon icon-sm");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.5");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+
+  const paths = [
+    ["path", { d: "M12 20h9" }],
+    ["path", { d: "M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" }],
+  ];
+  for (let i = 0; i < paths.length; i += 1) {
+    const el = document.createElementNS(SVG_NS, paths[i][0]);
+    const attrs = paths[i][1];
+    const keys = Object.keys(attrs);
+    for (let j = 0; j < keys.length; j += 1) {
+      el.setAttribute(keys[j], attrs[keys[j]]);
+    }
+    svg.appendChild(el);
+  }
+  return svg;
 }
 
 function createTrashIcon() {
@@ -2560,7 +2944,55 @@ function triggerGoalPulseOnce() {
   }, 620);
 }
 
-// Smooth 60fps ring & traveling dot update.
+function setRingState(timerState) {
+  if (state.lastRenderedRingState !== timerState) {
+    elements.timerRingShell.setAttribute("data-state", timerState);
+    state.lastRenderedRingState = timerState;
+  }
+}
+
+function setRingClassFlag(flagName, className, stateKey, enabled) {
+  const boolValue = Boolean(enabled);
+  if (state[stateKey] !== boolValue) {
+    elements.timerRingShell.classList.toggle(className, boolValue);
+    state[stateKey] = boolValue;
+  }
+}
+
+function setArcOffset(element, value, stateKey) {
+  if (state[stateKey] !== value) {
+    element.style.strokeDashoffset = value;
+    state[stateKey] = value;
+  }
+}
+
+function setDotTransform(value) {
+  if (state.lastRenderedDotTransform !== value) {
+    elements.timerTickDotOrbit.style.transform = value;
+    state.lastRenderedDotTransform = value;
+  }
+}
+
+function setGoalBar(baseFraction, isOvertime, overtimeFraction) {
+  const baseWidth = Math.round(baseFraction * 100) + "%";
+  const overtimeWidth = isOvertime ? Math.round(overtimeFraction * 100) + "%" : "0%";
+  const ariaValue = String(Math.min(100, Math.round(baseFraction * 100)));
+
+  if (state.lastRenderedGoalFillWidth !== baseWidth) {
+    elements.panelGoalFill.style.width = baseWidth;
+    state.lastRenderedGoalFillWidth = baseWidth;
+  }
+  if (state.lastRenderedGoalOvertimeWidth !== overtimeWidth) {
+    elements.panelGoalOvertimeFill.style.width = overtimeWidth;
+    state.lastRenderedGoalOvertimeWidth = overtimeWidth;
+  }
+  if (state.lastRenderedGoalAriaValue !== ariaValue) {
+    elements.panelGoalBar.setAttribute("aria-valuenow", ariaValue);
+    state.lastRenderedGoalAriaValue = ariaValue;
+  }
+}
+
+// Smooth 60fps ring & traveling dot update (diffed to skip redundant DOM writes).
 function renderTimerLive(nowMs) {
   const referenceNow = typeof nowMs === "number" ? nowMs : Date.now();
   const session = state.activeSession;
@@ -2574,15 +3006,20 @@ function renderTimerLive(nowMs) {
       return;
     }
 
-    elements.timerRingShell.setAttribute("data-state", "running");
-    elements.timerRingShell.classList.add("is-break");
-    elements.timerRingShell.classList.remove("is-overtime");
-    elements.ringProgressArc.style.strokeDashoffset = String(
-      RING_CIRCUMFERENCE * (1 - br.progressFraction)
+    setRingState("running");
+    setRingClassFlag("break", "is-break", "lastRenderedIsBreak", true);
+    setRingClassFlag("overtime", "is-overtime", "lastRenderedIsOvertime", false);
+    setArcOffset(
+      elements.ringProgressArc,
+      (RING_CIRCUMFERENCE * (1 - br.progressFraction)).toFixed(2),
+      "lastRenderedProgressOffset"
     );
-    elements.ringOvertimeArc.style.strokeDashoffset = String(RING_CIRCUMFERENCE);
-    elements.timerTickDotOrbit.style.transform =
-      "rotate(" + (br.progressFraction * 360).toFixed(3) + "deg)";
+    setArcOffset(
+      elements.ringOvertimeArc,
+      String(RING_CIRCUMFERENCE),
+      "lastRenderedOvertimeOffset"
+    );
+    setDotTransform("rotate(" + (br.progressFraction * 360).toFixed(2) + "deg)");
 
     const breakClock = Core.formatClockDisplay(br.remainingMs);
     if (state.lastRenderedStatusText !== "Break") {
@@ -2605,15 +3042,19 @@ function renderTimerLive(nowMs) {
     return;
   }
 
-  elements.timerRingShell.classList.remove("is-break");
+  setRingClassFlag("break", "is-break", "lastRenderedIsBreak", false);
 
   // Block Complete calm transition state (ring stays filled at 00:00).
   if (state.blockComplete !== null) {
-    elements.timerRingShell.setAttribute("data-state", "idle");
-    elements.timerRingShell.classList.remove("is-overtime");
-    elements.ringProgressArc.style.strokeDashoffset = "0";
-    elements.ringOvertimeArc.style.strokeDashoffset = String(RING_CIRCUMFERENCE);
-    elements.timerTickDotOrbit.style.transform = "rotate(360deg)";
+    setRingState("idle");
+    setRingClassFlag("overtime", "is-overtime", "lastRenderedIsOvertime", false);
+    setArcOffset(elements.ringProgressArc, "0", "lastRenderedProgressOffset");
+    setArcOffset(
+      elements.ringOvertimeArc,
+      String(RING_CIRCUMFERENCE),
+      "lastRenderedOvertimeOffset"
+    );
+    setDotTransform("rotate(360deg)");
 
     const doneModeLabel = Core.formatSessionModeLabel(state.blockComplete.mode);
     const doneContext = doneModeLabel
@@ -2640,7 +3081,7 @@ function renderTimerLive(nowMs) {
   }
 
   const timerState = session === null ? "idle" : session.status;
-  elements.timerRingShell.setAttribute("data-state", timerState);
+  setRingState(timerState);
 
   const todayStats = getTodaySecondsWithLive(referenceNow);
   const dailyGoalSeconds = state.goalMinutes * 60;
@@ -2674,35 +3115,52 @@ function renderTimerLive(nowMs) {
       !state.isFinishingCountdown
     ) {
       state.isFinishingCountdown = true;
-      elements.ringProgressArc.style.strokeDashoffset = "0";
-      elements.ringOvertimeArc.style.strokeDashoffset = String(RING_CIRCUMFERENCE);
-      elements.timerTickDotOrbit.style.transform = "rotate(360deg)";
-      elements.timerDisplay.textContent = "00:00";
+      setArcOffset(elements.ringProgressArc, "0", "lastRenderedProgressOffset");
+      setArcOffset(
+        elements.ringOvertimeArc,
+        String(RING_CIRCUMFERENCE),
+        "lastRenderedOvertimeOffset"
+      );
+      setDotTransform("rotate(360deg)");
+      if (state.lastRenderedClockText !== "00:00") {
+        elements.timerDisplay.textContent = "00:00";
+        state.lastRenderedClockText = "00:00";
+      }
       finishSession({ completedBlock: true });
       return;
     }
 
     formattedClock = Core.formatClockDisplay(cd.remainingMs);
     dotFraction = cd.progressFraction;
-    elements.ringProgressArc.style.strokeDashoffset = String(
-      RING_CIRCUMFERENCE * (1 - cd.progressFraction)
+    setArcOffset(
+      elements.ringProgressArc,
+      (RING_CIRCUMFERENCE * (1 - cd.progressFraction)).toFixed(2),
+      "lastRenderedProgressOffset"
     );
-    elements.ringOvertimeArc.style.strokeDashoffset = String(RING_CIRCUMFERENCE);
-    elements.timerRingShell.classList.remove("is-overtime");
+    setArcOffset(
+      elements.ringOvertimeArc,
+      String(RING_CIRCUMFERENCE),
+      "lastRenderedOvertimeOffset"
+    );
+    setRingClassFlag("overtime", "is-overtime", "lastRenderedIsOvertime", false);
   } else {
     const elapsedMs = Core.getElapsedMilliseconds(session, referenceNow);
     formattedClock = Core.formatClockDisplay(elapsedMs);
     dotFraction = dailyRing.dotFraction;
-    elements.ringProgressArc.style.strokeDashoffset = String(
-      RING_CIRCUMFERENCE * (1 - dailyRing.baseFraction)
+    setArcOffset(
+      elements.ringProgressArc,
+      (RING_CIRCUMFERENCE * (1 - dailyRing.baseFraction)).toFixed(2),
+      "lastRenderedProgressOffset"
     );
-    elements.ringOvertimeArc.style.strokeDashoffset = String(
-      RING_CIRCUMFERENCE * (1 - dailyRing.overtimeFraction)
+    setArcOffset(
+      elements.ringOvertimeArc,
+      (RING_CIRCUMFERENCE * (1 - dailyRing.overtimeFraction)).toFixed(2),
+      "lastRenderedOvertimeOffset"
     );
-    elements.timerRingShell.classList.toggle("is-overtime", dailyRing.isOvertime);
+    setRingClassFlag("overtime", "is-overtime", "lastRenderedIsOvertime", dailyRing.isOvertime);
   }
 
-  elements.timerTickDotOrbit.style.transform = "rotate(" + (dotFraction * 360).toFixed(3) + "deg)";
+  setDotTransform("rotate(" + (dotFraction * 360).toFixed(2) + "deg)");
 
   // Context line inside ring: "Polity · Learn" or just "Polity"
   const activeSubject = session !== null ? session.label : state.selectedLabel || state.labels[0] || "";
@@ -2732,11 +3190,7 @@ function renderTimerLive(nowMs) {
   }
 
   // Sync desktop right rail daily goal bar (with overtime overlay)
-  elements.panelGoalFill.style.width = Math.round(dailyRing.baseFraction * 100) + "%";
-  elements.panelGoalOvertimeFill.style.width = dailyRing.isOvertime
-    ? Math.round(dailyRing.overtimeFraction * 100) + "%"
-    : "0%";
-  elements.panelGoalBar.setAttribute("aria-valuenow", String(Math.min(100, Math.round(dailyRing.baseFraction * 100))));
+  setGoalBar(dailyRing.baseFraction, dailyRing.isOvertime, dailyRing.overtimeFraction);
 
   updateDocumentTitle(formattedClock.text);
 }
@@ -3527,7 +3981,7 @@ function setupEventListeners() {
     setCountdownPreset(parsed.minutes);
   });
 
-  // First-time 3-card onboarding events
+  // First-time onboarding events
   elements.onboardingSkipButton.addEventListener("click", skipOnboarding);
   for (let i = 0; i < elements.obThemeButtons.length; i += 1) {
     elements.obThemeButtons[i].addEventListener("click", function () {
@@ -3745,6 +4199,8 @@ function setupEventListeners() {
   // Settings: Target Exam
   elements.examNameInput.addEventListener("input", updateExamFromInputs);
   elements.examDateInput.addEventListener("change", updateExamFromInputs);
+  elements.examNameInput.addEventListener("blur", handleExamInputsBlur);
+  elements.examDateInput.addEventListener("blur", handleExamInputsBlur);
   elements.examClearButton.addEventListener("click", clearExam);
 
   // Settings: Subjects add form
@@ -3940,6 +4396,13 @@ function setupEventListeners() {
 
   document.addEventListener("visibilitychange", function () {
     if (!document.hidden) {
+      clearCompletionTimeout();
+      const todayKey = getLocalDateString(new Date());
+      if (todayKey !== state.lastKnownDateKey) {
+        state.lastKnownDateKey = todayKey;
+        invalidateTodayLoggedCache();
+        scheduleMidnightRefresh();
+      }
       renderAll();
       requestWakeLock();
       if (
@@ -3950,6 +4413,7 @@ function setupEventListeners() {
       }
     } else {
       stopAnimationLoop();
+      scheduleCompletionTimeout(Date.now());
     }
   });
 
@@ -3974,8 +4438,6 @@ async function init() {
   state.themePreference = loadThemePreference();
   updateThemeColorMeta();
 
-  Storage.requestPersistentStorage(window.navigator);
-
   let hydrated = null;
   try {
     hydrated = await storageClient.init();
@@ -3992,10 +4454,13 @@ async function init() {
         activeSession: null,
         theme: state.themePreference,
         keepAwake: true,
+        soundEnabled: true,
         exam: null,
         labelTargets: {},
         timerMode: "stopwatch",
         countdownMinutes: DEFAULT_COUNTDOWN_MINUTES,
+        breakSession: null,
+        onboardingCompleted: false,
         meta: {},
       },
     };
@@ -4022,8 +4487,27 @@ async function init() {
   state.exam = Core.normalizeExam(hydrated.data.exam);
   state.labelTargets = Core.normalizeLabelTargets(hydrated.data.labelTargets, state.labels);
   state.sessions = hydrated.data.sessions;
+  invalidateTodayLoggedCache();
+  state.lastKnownDateKey = getLocalDateString(new Date());
   state.activeSession = hydrated.data.activeSession;
   state.onboardingCompleted = Boolean(hydrated.data.onboardingCompleted);
+
+  const restoredBreak = Core.normalizeBreakSession(hydrated.data.breakSession);
+  if (restoredBreak !== null && state.activeSession === null) {
+    const breakState = Core.getBreakCountdownState(restoredBreak, Date.now());
+    if (breakState.isComplete) {
+      state.breakSession = null;
+      saveBreakSession(null);
+    } else {
+      state.breakSession = restoredBreak;
+      state.timerMode = "countdown";
+    }
+  } else {
+    state.breakSession = null;
+    if (restoredBreak !== null) {
+      saveBreakSession(null);
+    }
+  }
 
   const showOnboarding = Core.shouldShowOnboarding({
     onboardingCompleted: state.onboardingCompleted,
@@ -4073,15 +4557,24 @@ async function init() {
   renderStorageWarning();
   renderAll();
   registerServiceWorker();
+  scheduleMidnightRefresh();
 
   if (showOnboarding) {
     openOnboarding();
   }
 
-  if (state.activeSession !== null && state.activeSession.status === "running") {
-    startAnimationLoop();
-    requestWakeLock();
-    resetImmersiveTimer();
+  const isRunningStudy = state.activeSession !== null && state.activeSession.status === "running";
+  const isRunningBreak = state.breakSession !== null;
+  if (isRunningStudy || isRunningBreak) {
+    if (document.hidden) {
+      scheduleCompletionTimeout(Date.now());
+    } else {
+      startAnimationLoop();
+    }
+    if (isRunningStudy) {
+      requestWakeLock();
+      resetImmersiveTimer();
+    }
   }
 }
 

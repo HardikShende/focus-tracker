@@ -2533,7 +2533,7 @@ button,
 }
 
 /* ==========================================================================
-   First-Time 3-Card Onboarding Overlay
+   First-Time Onboarding Overlay
    Solid matte backdrop so mobile tab bar / desktop rails never bleed through.
    ========================================================================== */
 body.is-onboarding {

@@ -35,6 +35,7 @@ describe("Core timer logic & date formatting", () => {
       label: "Coding",
       status: "running",
       startedAt: startMs,
+      startedAtOriginal: startMs,
       elapsedBeforePauseMs: 0,
       mode: null,
     });
@@ -48,6 +49,7 @@ describe("Core timer logic & date formatting", () => {
       label: "Coding",
       status: "paused",
       startedAt: null,
+      startedAtOriginal: startMs,
       elapsedBeforePauseMs: 15_200,
       mode: null,
     });
@@ -1149,6 +1151,300 @@ describe("Block Complete, Break Countdown & Completion Sound", () => {
     const client2 = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
     const reloaded = await client2.init();
     expect(reloaded.data.soundEnabled).toBe(false);
+    client2.close();
+  });
+});
+
+describe("v2-redesign fixes: presets, fallback parity, startedAtOriginal, midnight rollover & break persistence", () => {
+  it("includes GATE CS preset alongside UPSC, JEE, NEET, CAT, and USMLE with targets", () => {
+    const ids = core.EXAM_PRESETS.map((p) => p.id);
+    expect(ids).toEqual(expect.arrayContaining(["upsc", "jee", "neet", "cat", "usmle", "gate"]));
+
+    const gate = core.EXAM_PRESETS.find((p) => p.id === "gate");
+    expect(gate.shortName).toBe("GATE");
+    expect(gate.name).toBe("GATE CS");
+    expect(gate.daysAhead).toBeGreaterThan(0);
+    expect(gate.goalMinutes).toBe(360);
+    expect(gate.subjects.length).toBeGreaterThanOrEqual(6);
+    for (const subject of gate.subjects) {
+      expect(gate.labelTargets[subject]).toBeGreaterThan(0);
+    }
+  });
+
+  it("replaces labels and labelTargets on preset switch without stacking and preserves history", () => {
+    const upsc = core.EXAM_PRESETS.find((p) => p.id === "upsc");
+    const gate = core.EXAM_PRESETS.find((p) => p.id === "gate");
+
+    const existingSessions = [
+      { id: "s-pol", date: "2026-12-20", label: "Polity", durationSeconds: 3600, createdAt: 100 },
+      { id: "s-eco", date: "2026-12-20", label: "Economy", durationSeconds: 1800, createdAt: 200 },
+      { id: "s-math", date: "2026-12-20", label: "math", durationSeconds: 900, createdAt: 300 },
+    ];
+    const sessionsSnapshot = JSON.parse(JSON.stringify(existingSessions));
+
+    const plan = core.planExamPresetSwitch(
+      {
+        labels: upsc.subjects.slice(),
+        labelTargets: Object.assign({}, upsc.labelTargets),
+        goalMinutes: upsc.goalMinutes,
+        sessions: existingSessions,
+      },
+      {
+        name: gate.name,
+        date: core.getPresetExamDate(gate.daysAhead, new Date(2026, 11, 23, 12, 0, 0, 0)),
+        goalMinutes: gate.goalMinutes,
+        subjects: gate.subjects,
+        labelTargets: gate.labelTargets,
+      }
+    );
+
+    expect(plan).not.toBeNull();
+    expect(plan.exam.name).toBe("GATE CS");
+    expect(plan.labels).toEqual(gate.subjects);
+    expect(plan.labels).not.toContain("Polity");
+    expect(plan.labels).not.toContain("Economy");
+    expect(plan.labelTargets).toEqual(gate.labelTargets);
+    expect(plan.labelTargets.Polity).toBeUndefined();
+    expect(plan.goalMinutes).toBe(gate.goalMinutes);
+    // "math" matches "Math" case-insensitively, so only Polity & Economy are unmatched.
+    expect(plan.unmatchedSessionSubjects).toEqual(["Polity", "Economy"]);
+    // Past sessions remain completely untouched.
+    expect(existingSessions).toEqual(sessionsSnapshot);
+
+    // Custom preset without explicit labelTargets replaces labels and drops removed targets.
+    const customPlan = core.planExamPresetSwitch(
+      {
+        labels: ["Polity", "Economy"],
+        labelTargets: { Polity: 300, Economy: 180 },
+        goalMinutes: 240,
+        sessions: existingSessions,
+      },
+      {
+        name: "My Exam",
+        date: "2027-04-01",
+        goalMinutes: 300,
+        subjects: ["Polity", "DBMS"],
+      }
+    );
+    expect(customPlan.labels).toEqual(["Polity", "DBMS"]);
+    expect(customPlan.labelTargets).toEqual({ Polity: 300 });
+    expect(customPlan.unmatchedSessionSubjects).toEqual(["Economy", "math"]);
+    expect(core.getUnmatchedSessionSubjects(existingSessions, ["Polity", "Economy", "Math"])).toEqual([]);
+  });
+
+  it("restores and normalizes all settings in localStorage fallback for both init() and getSettings()", async () => {
+    const futureBreak = {
+      durationMinutes: 10,
+      targetDurationMs: 10 * 60 * 1000,
+      breakEndsAt: 1_800_000_600_000,
+    };
+    const ls = createMemoryLocalStorage({
+      dft_labels: JSON.stringify(["DBMS", "OS"]),
+      dft_goal_minutes: JSON.stringify(180),
+      dft_theme: "dark",
+      dft_keep_awake: JSON.stringify(false),
+      dft_sound_enabled: JSON.stringify(false),
+      dft_exam: JSON.stringify({ name: "GATE CS", date: "2027-05-22" }),
+      dft_label_targets: JSON.stringify({ DBMS: 240, OS: 300, Ghost: 120 }),
+      dft_timer_mode: JSON.stringify("countdown"),
+      dft_countdown_minutes: JSON.stringify(90),
+      dft_onboarding_completed: JSON.stringify(true),
+      dft_break_session: JSON.stringify(futureBreak),
+    });
+
+    const client1 = storage.createStorageClient({ indexedDB: null, localStorage: ls });
+    const initRes = await client1.init();
+    expect(initRes.backend).toBe("localstorage");
+    expect(initRes.data.soundEnabled).toBe(false);
+    expect(initRes.data.exam).toEqual({ name: "GATE CS", date: "2027-05-22" });
+    expect(initRes.data.labelTargets).toEqual({ DBMS: 240, OS: 300 });
+    expect(initRes.data.timerMode).toBe("countdown");
+    expect(initRes.data.countdownMinutes).toBe(90);
+    expect(initRes.data.onboardingCompleted).toBe(true);
+    expect(initRes.data.breakSession).toEqual(futureBreak);
+
+    const settings1 = await client1.getSettings();
+    expect(settings1.goalMinutes).toBe(180);
+    expect(settings1.theme).toBe("dark");
+    expect(settings1.keepAwake).toBe(false);
+    expect(settings1.soundEnabled).toBe(false);
+    expect(settings1.exam).toEqual({ name: "GATE CS", date: "2027-05-22" });
+    expect(settings1.labelTargets).toEqual({ DBMS: 240, OS: 300, Ghost: 120 });
+    expect(settings1.timerMode).toBe("countdown");
+    expect(settings1.countdownMinutes).toBe(90);
+    expect(settings1.onboardingCompleted).toBe(true);
+    expect(settings1.breakSession).toEqual(futureBreak);
+
+    // Mutate via saveSetting in fallback mode and verify reopen reads updated values.
+    await client1.saveSetting("soundEnabled", true);
+    await client1.saveSetting("exam", { name: "UPSC", date: "2027-06-01" });
+    await client1.saveSetting("labelTargets", { DBMS: 360 });
+    await client1.saveSetting("timerMode", "stopwatch");
+    await client1.saveSetting("countdownMinutes", 25);
+    await client1.saveSetting("breakSession", null);
+
+    const client2 = storage.createStorageClient({ indexedDB: null, localStorage: ls });
+    const reloaded = await client2.init();
+    expect(reloaded.data.soundEnabled).toBe(true);
+    expect(reloaded.data.exam).toEqual({ name: "UPSC", date: "2027-06-01" });
+    expect(reloaded.data.labelTargets).toEqual({ DBMS: 360 });
+    expect(reloaded.data.timerMode).toBe("stopwatch");
+    expect(reloaded.data.countdownMinutes).toBe(25);
+    expect(reloaded.data.breakSession).toBeNull();
+
+    // Corrupted / invalid fallback values normalize safely to defaults.
+    const badLs = createMemoryLocalStorage({
+      dft_sound_enabled: "{bad",
+      dft_exam: JSON.stringify({ name: "", date: "2027-02-30" }),
+      dft_label_targets: "nope",
+      dft_timer_mode: JSON.stringify("invalid"),
+      dft_countdown_minutes: JSON.stringify(9999),
+      dft_break_session: JSON.stringify({ targetDurationMs: -1, breakEndsAt: 0 }),
+    });
+    const badClient = storage.createStorageClient({ indexedDB: null, localStorage: badLs });
+    const badInit = await badClient.init();
+    expect(badInit.data.soundEnabled).toBe(true);
+    expect(badInit.data.exam).toBeNull();
+    expect(badInit.data.labelTargets).toEqual({});
+    expect(badInit.data.timerMode).toBe("stopwatch");
+    expect(badInit.data.countdownMinutes).toBe(core.DEFAULT_COUNTDOWN_MINUTES);
+    expect(badInit.data.breakSession).toBeNull();
+  });
+
+  it("preserves startedAtOriginal across pause/resume, IDB reopen, backups, and legacy records", async () => {
+    const t0 = new Date(2026, 11, 20, 9, 0, 0, 0).getTime();
+    const run1 = core.createRunningSession("DBMS", t0, "learn");
+    expect(run1.startedAtOriginal).toBe(t0);
+
+    const pause1 = core.pauseRunningSession(run1, t0 + 60_000);
+    expect(pause1.startedAtOriginal).toBe(t0);
+
+    // Simulate a 10-minute break before resuming.
+    const run2 = core.resumePausedSession(pause1, t0 + 600_000);
+    expect(run2.startedAt).toBe(t0 + 600_000);
+    expect(run2.startedAtOriginal).toBe(t0);
+
+    const pause2 = core.pauseRunningSession(run2, t0 + 660_000);
+    expect(pause2.startedAtOriginal).toBe(t0);
+
+    const run3 = core.resumePausedSession(pause2, t0 + 1_200_000);
+    expect(run3.startedAtOriginal).toBe(t0);
+
+    const outcome = core.computeFinishOutcome(run3, t0 + 1_260_000);
+    expect(outcome.shouldSave).toBe(true);
+    expect(outcome.durationSeconds).toBe(180);
+    expect(outcome.savedSession.startedAtOriginal).toBe(t0);
+    expect(outcome.previousActiveSession.startedAtOriginal).toBe(t0);
+
+    // Persists through IndexedDB reopen for both activeSession and saved sessions.
+    const idb = new IDBFactory();
+    const ls = createMemoryLocalStorage();
+    const client1 = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    await client1.init();
+    await client1.saveActiveSession(pause2);
+    await client1.putSession(outcome.savedSession);
+    client1.close();
+
+    const client2 = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    const reloaded = await client2.init();
+    expect(reloaded.data.activeSession.startedAtOriginal).toBe(t0);
+    expect(reloaded.data.sessions[0].startedAtOriginal).toBe(t0);
+    client2.close();
+
+    // Round-trips through JSON backup export/import.
+    const backup = core.buildBackupPayload({
+      goalMinutes: 60,
+      labels: ["DBMS"],
+      sessions: [outcome.savedSession],
+      exportedAt: "2026-12-20T10:00:00.000Z",
+    });
+    const validation = core.validateAndMigrateBackup(backup);
+    expect(validation.valid).toBe(true);
+    expect(validation.data.sessions[0].startedAtOriginal).toBe(t0);
+
+    // Legacy active sessions & records without startedAtOriginal stay valid without fabricating one.
+    const legacyActive = core.normalizeActiveSession({
+      label: "Legacy",
+      status: "paused",
+      startedAt: null,
+      elapsedBeforePauseMs: 5000,
+    });
+    expect(legacyActive.startedAtOriginal).toBeUndefined();
+    const legacyRecord = core.normalizeSessionRecord({
+      id: "leg-1",
+      date: "2026-12-20",
+      label: "Legacy",
+      durationSeconds: 300,
+      createdAt: t0 + 300_000,
+    });
+    expect(legacyRecord.valid).toBe(true);
+    expect(legacyRecord.session.startedAtOriginal).toBeUndefined();
+  });
+
+  it("attributes sessions crossing midnight to their local start date and computes next midnight delay", () => {
+    const startMs = new Date(2026, 11, 20, 23, 45, 0, 0).getTime();
+    const finishMs = new Date(2026, 11, 21, 0, 15, 0, 0).getTime();
+
+    const running = core.createRunningSession("OS", startMs, "practice");
+    const outcome = core.computeFinishOutcome(running, finishMs);
+    expect(outcome.shouldSave).toBe(true);
+    expect(outcome.durationSeconds).toBe(1800);
+    expect(outcome.savedSession.date).toBe("2026-12-20");
+    expect(outcome.savedSession.startedAtOriginal).toBe(startMs);
+    expect(outcome.savedSession.createdAt).toBe(finishMs);
+
+    // Paused before midnight, resumed and finished after midnight -> still attributed to start date.
+    const paused = core.pauseRunningSession(running, new Date(2026, 11, 20, 23, 55, 0, 0).getTime());
+    const resumed = core.resumePausedSession(paused, new Date(2026, 11, 21, 0, 5, 0, 0).getTime());
+    const overnightPaused = core.computeFinishOutcome(
+      resumed,
+      new Date(2026, 11, 21, 0, 25, 0, 0).getTime()
+    );
+    expect(overnightPaused.savedSession.date).toBe("2026-12-20");
+    expect(overnightPaused.savedSession.startedAtOriginal).toBe(startMs);
+    expect(overnightPaused.durationSeconds).toBe(1800);
+
+    // Legacy running session lacking startedAtOriginal also resolves to start date.
+    const legacyRunning = {
+      label: "OS",
+      status: "running",
+      startedAt: new Date(2026, 11, 21, 0, 0, 0, 0).getTime(),
+      elapsedBeforePauseMs: 15 * 60 * 1000,
+      mode: null,
+    };
+    const legacyOutcome = core.computeFinishOutcome(legacyRunning, finishMs);
+    expect(legacyOutcome.savedSession.date).toBe("2026-12-20");
+
+    // Next local midnight helper returns exact ms remaining.
+    const lateEvening = new Date(2026, 11, 20, 23, 59, 30, 0);
+    expect(core.getMsUntilNextLocalMidnight(lateEvening)).toBe(30_000);
+    const exactMidnight = new Date(2026, 11, 21, 0, 0, 0, 0);
+    expect(core.getMsUntilNextLocalMidnight(exactMidnight)).toBe(24 * 60 * 60 * 1000);
+  });
+
+  it("normalizes and persists breakSession across IndexedDB reopen", async () => {
+    expect(core.normalizeBreakSession(null)).toBeNull();
+    expect(core.normalizeBreakSession({ targetDurationMs: 0, breakEndsAt: 1000 })).toBeNull();
+    expect(
+      core.normalizeBreakSession({ durationMinutes: 10, targetDurationMs: 600_000, breakEndsAt: 999_000 })
+    ).toEqual({ durationMinutes: 10, targetDurationMs: 600_000, breakEndsAt: 999_000 });
+
+    const idb = new IDBFactory();
+    const ls = createMemoryLocalStorage();
+    const client1 = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    await client1.init();
+
+    const activeBreak = { durationMinutes: 5, targetDurationMs: 300_000, breakEndsAt: 1_800_000_300_000 };
+    await client1.saveSetting("breakSession", activeBreak);
+    client1.close();
+
+    const client2 = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    const loaded = await client2.init();
+    expect(loaded.data.breakSession).toEqual(activeBreak);
+
+    await client2.saveSetting("breakSession", null);
+    const settings = await client2.getSettings();
+    expect(settings.breakSession).toBeNull();
     client2.close();
   });
 });
