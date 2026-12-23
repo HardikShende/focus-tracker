@@ -2024,3 +2024,36 @@ describe("Pass 2: Mock tests, Revision queue, CSV export, audio prefs & v3->v4 b
     expect(fbHydrated.data.revisionQueue).toEqual([rev]);
   });
 });
+
+describe("Pass 3: Cross-tab sync guards", () => {
+  it("never clobbers a running or paused active timer when syncing from another tab", () => {
+    const localRunning = core.createRunningSession("Polity", 1000, "learn");
+    const localPaused = core.pauseRunningSession(localRunning, 5000);
+    const remoteRunning = core.createRunningSession("Economy", 9000, "revise");
+
+    // Local running/paused must win over remote running or null.
+    expect(core.resolveCrossTabActiveSession(localRunning, remoteRunning)).toBe(localRunning);
+    expect(core.resolveCrossTabActiveSession(localRunning, null)).toBe(localRunning);
+    expect(core.resolveCrossTabActiveSession(localPaused, remoteRunning)).toBe(localPaused);
+    expect(core.resolveCrossTabActiveSession(localPaused, null)).toBe(localPaused);
+
+    // Local idle accepts normalized remote session (or null).
+    expect(core.resolveCrossTabActiveSession(null, remoteRunning)).toEqual({
+      label: "Economy",
+      status: "running",
+      startedAt: 9000,
+      startedAtOriginal: 9000,
+      elapsedBeforePauseMs: 0,
+      mode: "revise",
+    });
+    expect(core.resolveCrossTabActiveSession(null, { invalid: true })).toBeNull();
+  });
+
+  it("ignores malformed or self-originated BroadcastChannel sync messages", () => {
+    expect(core.isCrossTabSyncMessage(null, "tab-a")).toBe(false);
+    expect(core.isCrossTabSyncMessage({ type: "other", sourceId: "tab-b" }, "tab-a")).toBe(false);
+    expect(core.isCrossTabSyncMessage({ type: "sync", sourceId: "" }, "tab-a")).toBe(false);
+    expect(core.isCrossTabSyncMessage({ type: "sync", sourceId: "tab-a" }, "tab-a")).toBe(false);
+    expect(core.isCrossTabSyncMessage({ type: "sync", sourceId: "tab-b" }, "tab-a")).toBe(true);
+  });
+});

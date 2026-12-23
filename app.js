@@ -435,6 +435,118 @@ const storageClient = Storage.createStorageClient({
   crypto: window.crypto,
 });
 
+// Cross-tab synchronization (feature-detected, never clobbers an active timer).
+const TAB_SYNC_ID = Core.createUuid(window.crypto);
+let syncChannel = null;
+let syncReloadTimeoutId = null;
+
+function broadcastSync(scope) {
+  if (!syncChannel) {
+    return;
+  }
+  try {
+    syncChannel.postMessage({
+      type: "sync",
+      scope: scope || "all",
+      sourceId: TAB_SYNC_ID,
+      ts: Date.now(),
+    });
+  } catch (error) {
+    // Ignore closed or restricted BroadcastChannel errors.
+  }
+}
+
+async function reloadStateFromStorage() {
+  try {
+    const results = await Promise.all([
+      storageClient.getSessions(),
+      storageClient.getLabels(),
+      storageClient.getSettings(),
+      storageClient.getActiveSession(),
+    ]);
+    const remoteSessions = Array.isArray(results[0]) ? results[0] : [];
+    const remoteLabels = Array.isArray(results[1]) && results[1].length > 0
+      ? results[1]
+      : DEFAULT_LABELS.slice();
+    const remoteSettings = results[2] || {};
+    const remoteActive = results[3] || null;
+
+    state.sessions = remoteSessions;
+    invalidateTodayLoggedCache();
+    state.labels = remoteLabels;
+    state.goalMinutes = Core.normalizeGoalMinutes(remoteSettings.goalMinutes).goalMinutes;
+    state.keepAwake = Core.normalizeKeepAwake(remoteSettings.keepAwake);
+    state.soundEnabled = Core.normalizeSoundEnabled(remoteSettings.soundEnabled);
+    state.audioPrefs = Core.normalizeAudioPrefs(remoteSettings.audioPrefs);
+    state.exam = Core.normalizeExam(remoteSettings.exam);
+    state.labelTargets = Core.normalizeLabelTargets(remoteSettings.labelTargets, state.labels);
+    state.mockTests = Array.isArray(remoteSettings.mockTests) ? remoteSettings.mockTests : [];
+    state.revisionQueue = Array.isArray(remoteSettings.revisionQueue) ? remoteSettings.revisionQueue : [];
+
+    const nextTheme = Core.normalizeThemePreference(remoteSettings.theme);
+    if (nextTheme !== state.themePreference) {
+      state.themePreference = nextTheme;
+      if (nextTheme === "light" || nextTheme === "dark") {
+        document.documentElement.setAttribute("data-theme", nextTheme);
+      } else {
+        document.documentElement.removeAttribute("data-theme");
+      }
+      updateThemeColorMeta();
+    }
+
+    // Never clobber an active running or paused timer in this tab.
+    const previousActive = state.activeSession;
+    state.activeSession = Core.resolveCrossTabActiveSession(state.activeSession, remoteActive);
+    if (state.activeSession === null && !Core.hasLabelCaseInsensitive(state.labels, state.selectedLabel)) {
+      state.selectedLabel = state.labels[0];
+    } else if (previousActive === null && state.activeSession !== null) {
+      state.selectedLabel = state.activeSession.label;
+      state.selectedMode = state.activeSession.mode || null;
+      state.sessionNoteDraft = state.activeSession.note || "";
+      elements.sessionNoteInput.value = state.sessionNoteDraft;
+      if (state.activeSession.timerMode === "countdown") {
+        state.timerMode = "countdown";
+      }
+      if (state.activeSession.status === "running" && !document.hidden) {
+        startAnimationLoop();
+      }
+    }
+
+    elements.examNameInput.value = state.exam ? state.exam.name : "";
+    elements.examDateInput.value = state.exam ? state.exam.date : "";
+    syncGoalPickerInputs();
+    renderAll();
+  } catch (error) {
+    // Ignore transient storage errors during background cross-tab sync.
+  }
+}
+
+function scheduleCrossTabReload() {
+  if (syncReloadTimeoutId !== null) {
+    window.clearTimeout(syncReloadTimeoutId);
+  }
+  syncReloadTimeoutId = window.setTimeout(function () {
+    syncReloadTimeoutId = null;
+    reloadStateFromStorage();
+  }, 60);
+}
+
+function initCrossTabSync() {
+  if (syncChannel || typeof window.BroadcastChannel !== "function") {
+    return;
+  }
+  try {
+    syncChannel = new window.BroadcastChannel("cadence_sync");
+    syncChannel.addEventListener("message", function (event) {
+      if (Core.isCrossTabSyncMessage(event.data, TAB_SYNC_ID)) {
+        scheduleCrossTabReload();
+      }
+    });
+  } catch (error) {
+    syncChannel = null;
+  }
+}
+
 function addStorageWarning(message) {
   if (state.storageWarnings.indexOf(message) === -1) {
     state.storageWarnings.push(message);
@@ -453,53 +565,89 @@ function persistPromise(promise) {
 }
 
 function saveLabels(labels) {
-  return persistPromise(storageClient.saveLabels(labels));
+  return persistPromise(storageClient.saveLabels(labels).then(function (ok) {
+    if (ok) broadcastSync("labels");
+    return ok;
+  }));
 }
 
 function saveActiveSession(session) {
-  return persistPromise(storageClient.saveActiveSession(session));
+  return persistPromise(storageClient.saveActiveSession(session).then(function (ok) {
+    if (ok) broadcastSync("activeSession");
+    return ok;
+  }));
 }
 
 function persistSessionPut(session) {
-  return persistPromise(storageClient.putSession(session));
+  return persistPromise(storageClient.putSession(session).then(function (ok) {
+    if (ok) broadcastSync("sessions");
+    return ok;
+  }));
 }
 
 function persistSessionDelete(sessionId) {
-  return persistPromise(storageClient.deleteSession(sessionId));
+  return persistPromise(storageClient.deleteSession(sessionId).then(function (ok) {
+    if (ok) broadcastSync("sessions");
+    return ok;
+  }));
 }
 
 function saveGoalMinutes(goalMinutes) {
-  return persistPromise(storageClient.saveSetting("goalMinutes", goalMinutes));
+  return persistPromise(storageClient.saveSetting("goalMinutes", goalMinutes).then(function (ok) {
+    if (ok) broadcastSync("settings");
+    return ok;
+  }));
 }
 
 function saveTimerModeSetting(timerMode) {
-  return persistPromise(storageClient.saveSetting("timerMode", timerMode));
+  return persistPromise(storageClient.saveSetting("timerMode", timerMode).then(function (ok) {
+    if (ok) broadcastSync("settings");
+    return ok;
+  }));
 }
 
 function saveCountdownMinutesSetting(minutes) {
-  return persistPromise(storageClient.saveSetting("countdownMinutes", minutes));
+  return persistPromise(storageClient.saveSetting("countdownMinutes", minutes).then(function (ok) {
+    if (ok) broadcastSync("settings");
+    return ok;
+  }));
 }
 
 function saveKeepAwake(enabled) {
-  return persistPromise(storageClient.saveSetting("keepAwake", Boolean(enabled)));
+  return persistPromise(storageClient.saveSetting("keepAwake", Boolean(enabled)).then(function (ok) {
+    if (ok) broadcastSync("settings");
+    return ok;
+  }));
 }
 
 function saveSoundEnabled(enabled) {
   const flag = Boolean(enabled);
-  return persistPromise(storageClient.saveSetting("soundEnabled", flag));
+  return persistPromise(storageClient.saveSetting("soundEnabled", flag).then(function (ok) {
+    if (ok) broadcastSync("settings");
+    return ok;
+  }));
 }
 
 function saveAudioPrefs(prefs) {
   const normalized = Core.normalizeAudioPrefs(prefs);
-  return persistPromise(storageClient.saveSetting("audioPrefs", normalized));
+  return persistPromise(storageClient.saveSetting("audioPrefs", normalized).then(function (ok) {
+    if (ok) broadcastSync("audioPrefs");
+    return ok;
+  }));
 }
 
 function saveMockTests(mockTests) {
-  return persistPromise(storageClient.saveSetting("mockTests", mockTests));
+  return persistPromise(storageClient.saveSetting("mockTests", mockTests).then(function (ok) {
+    if (ok) broadcastSync("mockTests");
+    return ok;
+  }));
 }
 
 function saveRevisionQueue(revisionQueue) {
-  return persistPromise(storageClient.saveSetting("revisionQueue", revisionQueue));
+  return persistPromise(storageClient.saveSetting("revisionQueue", revisionQueue).then(function (ok) {
+    if (ok) broadcastSync("revisionQueue");
+    return ok;
+  }));
 }
 
 // ==========================================================================
@@ -915,15 +1063,24 @@ function toggleZenMode() {
 }
 
 function saveThemeSetting(preference) {
-  return persistPromise(storageClient.saveSetting("theme", preference));
+  return persistPromise(storageClient.saveSetting("theme", preference).then(function (ok) {
+    if (ok) broadcastSync("theme");
+    return ok;
+  }));
 }
 
 function saveExam(exam) {
-  return persistPromise(storageClient.saveSetting("exam", exam));
+  return persistPromise(storageClient.saveSetting("exam", exam).then(function (ok) {
+    if (ok) broadcastSync("settings");
+    return ok;
+  }));
 }
 
 function saveLabelTargets(labelTargets) {
-  return persistPromise(storageClient.saveSetting("labelTargets", labelTargets));
+  return persistPromise(storageClient.saveSetting("labelTargets", labelTargets).then(function (ok) {
+    if (ok) broadcastSync("settings");
+    return ok;
+  }));
 }
 
 function saveOnboardingCompleted(completed) {
@@ -2398,6 +2555,7 @@ function handleImportFileChange(event) {
           })
           .then(function (ok) {
             if (ok) {
+              broadcastSync("import");
               state.storageWarnings = [];
               renderStorageWarning();
               const msg =
@@ -2492,17 +2650,84 @@ function resetImmersiveTimer() {
 }
 
 function isAnyDialogOpen() {
-  return (
-    !elements.confirmBackdrop.hidden ||
-    !elements.shortcutsBackdrop.hidden ||
-    !elements.presetsBackdrop.hidden ||
-    !elements.durationBackdrop.hidden ||
-    !elements.sessionDialogBackdrop.hidden ||
-    !elements.ticketBackdrop.hidden ||
-    !elements.mockDialogBackdrop.hidden ||
-    !elements.revisionDialogBackdrop.hidden ||
-    !elements.onboardingBackdrop.hidden
+  return getActiveOpenDialog() !== null;
+}
+
+function getActiveOpenDialog() {
+  const stack = [
+    elements.confirmBackdrop,
+    elements.mockDialogBackdrop,
+    elements.revisionDialogBackdrop,
+    elements.ticketBackdrop,
+    elements.sessionDialogBackdrop,
+    elements.durationBackdrop,
+    elements.presetsBackdrop,
+    elements.shortcutsBackdrop,
+    elements.onboardingBackdrop,
+  ];
+  for (let i = 0; i < stack.length; i += 1) {
+    const backdrop = stack[i];
+    if (backdrop && !backdrop.hidden) {
+      return backdrop.querySelector('[role="dialog"]') || backdrop;
+    }
+  }
+  return null;
+}
+
+function getFocusableElements(container) {
+  if (!container) {
+    return [];
+  }
+  const candidates = container.querySelectorAll(
+    'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
   );
+  const visible = [];
+  for (let i = 0; i < candidates.length; i += 1) {
+    const el = candidates[i];
+    if (el.hidden || el.closest("[hidden]")) {
+      continue;
+    }
+    if (el.offsetParent === null && window.getComputedStyle(el).position !== "fixed") {
+      continue;
+    }
+    visible.push(el);
+  }
+  return visible;
+}
+
+function trapFocusInDialog(event) {
+  if (event.key !== "Tab") {
+    return false;
+  }
+  const dialog = getActiveOpenDialog();
+  if (!dialog) {
+    return false;
+  }
+  const focusable = getFocusableElements(dialog);
+  if (focusable.length === 0) {
+    event.preventDefault();
+    return true;
+  }
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  const active = document.activeElement;
+
+  if (!dialog.contains(active)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+    return true;
+  }
+  if (event.shiftKey && active === first) {
+    event.preventDefault();
+    last.focus();
+    return true;
+  }
+  if (!event.shiftKey && active === last) {
+    event.preventDefault();
+    first.focus();
+    return true;
+  }
+  return true;
 }
 
 function openDurationDialog() {
@@ -5044,7 +5269,7 @@ function renderHeatmap() {
 
   const grid = document.createElement("div");
   grid.className = "heatmap-grid";
-  grid.setAttribute("role", "grid");
+  grid.setAttribute("role", "region");
   grid.setAttribute("aria-label", gridData.weeks.length + "-week study consistency heatmap");
 
   for (let w = 0; w < gridData.weeks.length; w += 1) {
@@ -6706,12 +6931,31 @@ function setupEventListeners() {
     }
   });
 
-  // Keyboard shortcuts
+  // Keyboard shortcuts & modal focus trap
   document.addEventListener("keydown", function (event) {
     resetImmersiveTimer();
 
+    if (event.key === "Tab" && trapFocusInDialog(event)) {
+      return;
+    }
+
     if (event.key === "Escape") {
       if (!elements.onboardingBackdrop.hidden) {
+        return;
+      }
+      if (!elements.confirmBackdrop.hidden) {
+        event.preventDefault();
+        closeConfirmDialog();
+        return;
+      }
+      if (!elements.mockDialogBackdrop.hidden) {
+        event.preventDefault();
+        closeMockDialog();
+        return;
+      }
+      if (!elements.revisionDialogBackdrop.hidden) {
+        event.preventDefault();
+        closeRevisionDialog();
         return;
       }
       if (!elements.ticketBackdrop.hidden) {
@@ -6737,21 +6981,6 @@ function setupEventListeners() {
       if (!elements.shortcutsBackdrop.hidden) {
         event.preventDefault();
         closeShortcutsDialog();
-        return;
-      }
-      if (!elements.confirmBackdrop.hidden) {
-        event.preventDefault();
-        closeConfirmDialog();
-        return;
-      }
-      if (!elements.mockDialogBackdrop.hidden) {
-        event.preventDefault();
-        closeMockDialog();
-        return;
-      }
-      if (!elements.revisionDialogBackdrop.hidden) {
-        event.preventDefault();
-        closeRevisionDialog();
         return;
       }
       if (!elements.ambientPopover.hidden) {
@@ -6980,6 +7209,7 @@ async function init() {
 
   renderChronographTicks();
   setupEventListeners();
+  initCrossTabSync();
   renderStorageWarning();
   renderAll();
   registerServiceWorker();

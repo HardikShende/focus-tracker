@@ -4299,6 +4299,7 @@ body.is-immersive .exam-countdown-pill {
   right: 0;
   z-index: 40;
   width: 248px;
+  max-width: calc(100vw - 32px);
   padding: 14px;
   background-color: var(--surface);
   border: 1px solid var(--border);
@@ -4307,6 +4308,51 @@ body.is-immersive .exam-countdown-pill {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+@media (max-width: 520px) {
+  .ambient-popover {
+    position: fixed;
+    top: calc(max(var(--space-3), env(safe-area-inset-top)) + 48px);
+    left: 16px;
+    right: 16px;
+    width: auto;
+    max-width: none;
+  }
+
+  .focus-tool-btn {
+    flex: 0 0 auto;
+  }
+
+  .focus-header-actions {
+    flex: 0 1 auto;
+    max-width: calc(100% - 76px);
+  }
+
+  .focus-view-header .exam-countdown-pill {
+    flex: 0 1 auto;
+    max-width: 152px;
+  }
+
+  .mock-tests-header,
+  .revision-queue-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .mock-test-row {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .mock-test-right {
+    margin-left: auto;
+  }
+
+  .revision-queue-row {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
 }
 
 .ambient-popover-heading {
@@ -4740,13 +4786,15 @@ body.is-zen .view-inner-focus {
 .mock-chart-container {
   width: 100%;
   min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .mock-chart-svg {
   display: block;
   width: 100%;
+  max-width: 100%;
   height: auto;
-  overflow: visible;
 }
 
 .mock-cutoff-line {
@@ -4811,6 +4859,7 @@ body.is-zen .view-inner-focus {
   font-size: 14px;
   font-weight: 500;
   color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .mock-test-meta {

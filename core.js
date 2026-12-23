@@ -2890,6 +2890,23 @@
     return rows.join("\n");
   }
 
+  function resolveCrossTabActiveSession(localActive, remoteActive) {
+    if (localActive && (localActive.status === "running" || localActive.status === "paused")) {
+      return localActive;
+    }
+    return normalizeActiveSession(remoteActive);
+  }
+
+  function isCrossTabSyncMessage(msg, ownSourceId) {
+    if (!msg || typeof msg !== "object" || msg.type !== "sync") {
+      return false;
+    }
+    if (typeof msg.sourceId !== "string" || msg.sourceId.length === 0) {
+      return false;
+    }
+    return msg.sourceId !== ownSourceId;
+  }
+
   // ========================================================================
   // 6. Backup Export, Validation, Migration & Duplicate-Free Merge
   // ========================================================================
@@ -3365,6 +3382,8 @@
     completeRevisionItem: completeRevisionItem,
     snoozeRevisionItem: snoozeRevisionItem,
     sessionsToCsv: sessionsToCsv,
+    resolveCrossTabActiveSession: resolveCrossTabActiveSession,
+    isCrossTabSyncMessage: isCrossTabSyncMessage,
     buildStudyTicketData: buildStudyTicketData,
     buildBackupPayload: buildBackupPayload,
     validateAndMigrateBackup: validateAndMigrateBackup,
