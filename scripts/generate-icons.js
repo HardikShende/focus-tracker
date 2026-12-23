@@ -22,21 +22,21 @@ const C_CLOCK_GEOMETRY_SVG = (fillColor) => `
 
 // 1) Squircle icon (favicon.svg, icons/icon.svg, icons/favicon-32.png, sidebar mark)
 const SQUIRCLE_SVG_CONTENT = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <rect width="64" height="64" rx="16" fill="#1E1E22"/>${C_CLOCK_GEOMETRY_SVG("#EB6334")}
+  <rect width="64" height="64" rx="16" fill="#181A1D"/>${C_CLOCK_GEOMETRY_SVG("#E84A27")}
 </svg>
 `;
 
 // 2) Full-bleed maskable & Apple Touch icon (flat dark tile, mark safely centered inside maskable zone)
 const MASKABLE_SVG_CONTENT = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <rect width="64" height="64" fill="#1E1E22"/>
-  <g transform="translate(32 32) scale(0.86) translate(-32 -32)">${C_CLOCK_GEOMETRY_SVG("#EB6334")}
+  <rect width="64" height="64" fill="#181A1D"/>
+  <g transform="translate(32 32) scale(0.86) translate(-32 -32)">${C_CLOCK_GEOMETRY_SVG("#E84A27")}
   </g>
 </svg>
 `;
 
 // 3) Transparent-background flat orange C-clock mark for Android splash screen (purpose: "any")
 const TRANSPARENT_SVG_CONTENT = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <g transform="translate(32 32) scale(1.12) translate(-32 -32)">${C_CLOCK_GEOMETRY_SVG("#EB6334")}
+  <g transform="translate(32 32) scale(1.12) translate(-32 -32)">${C_CLOCK_GEOMETRY_SVG("#E84A27")}
   </g>
 </svg>
 `;

@@ -18,20 +18,9 @@ const NOTE_SAVE_DEBOUNCE_MS = 300;
 const SVG_NS = "http://www.w3.org/2000/svg";
 const RING_RADIUS = 158;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
-const HEATMAP_DISPLAY_WEEKS = 38; // Fills the 880px Insights card cleanly with ~17.5px squares
-
-function loadInstallDismissed() {
-  try {
-    const value = window.localStorage.getItem(STORAGE_KEYS.INSTALL_DISMISSED);
-    return value === "true" || JSON.parse(value) === true;
-  } catch (error) {
-    return false;
-  }
-}
+const HEATMAP_WEEKS = Core.HEATMAP_WEEKS;
 
 const elements = {
-  appShell: document.querySelector(".app-shell"),
-  tabBar: document.querySelector(".tab-bar"),
   storageWarning: document.getElementById("storage-warning"),
   navButtons: document.querySelectorAll("[data-nav]"),
   views: {
@@ -46,6 +35,15 @@ const elements = {
   sidebarStreakText: document.getElementById("sidebar-streak-text"),
 
   // Focus view
+  zenToggleButton: document.getElementById("zen-toggle-button"),
+  zenExitPill: document.getElementById("zen-exit-pill"),
+  ambientAudioButton: document.getElementById("ambient-audio-button"),
+  ambientActiveDot: document.getElementById("ambient-active-dot"),
+  ambientPopover: document.getElementById("ambient-popover"),
+  ambientModeButtons: document.querySelectorAll("[data-ambient-mode]"),
+  ambientVolumeSlider: document.getElementById("ambient-volume-slider"),
+  ambientVolumeValue: document.getElementById("ambient-volume-value"),
+  ambientAutopauseToggle: document.getElementById("ambient-autopause-toggle"),
   focusExamCountdown: document.getElementById("focus-exam-countdown"),
   timerModeToggle: document.getElementById("timer-mode-toggle"),
   timerModeButtons: document.querySelectorAll("[data-timer-mode]"),
@@ -58,10 +56,13 @@ const elements = {
   cancelAddLabelButton: document.getElementById("cancel-add-label-button"),
   inlineLabelFeedback: document.getElementById("inline-label-feedback"),
   timerRingShell: document.getElementById("timer-ring-shell"),
+  ringTicks: document.getElementById("ring-ticks"),
   ringProgressArc: document.getElementById("ring-progress-arc"),
   ringOvertimeArc: document.getElementById("ring-overtime-arc"),
   timerTickDotOrbit: document.getElementById("timer-tick-dot-orbit"),
   timerStatus: document.getElementById("timer-status"),
+  timerStatusDot: document.getElementById("timer-status-dot"),
+  timerStatusText: document.getElementById("timer-status-text"),
   timerDisplay: document.getElementById("timer-display"),
   timerRingMeta: document.getElementById("timer-ring-meta"),
   modeButtons: document.querySelectorAll("[data-mode]"),
@@ -74,27 +75,56 @@ const elements = {
   finishTimerButton: document.getElementById("finish-timer-button"),
   discardTimerButton: document.getElementById("discard-timer-button"),
   blockCompletePanel: document.getElementById("block-complete-panel"),
-  blockCompleteSummary: document.getElementById("block-complete-summary"),
-  takeBreakButton: document.getElementById("take-break-button"),
+  stampEyebrow: document.getElementById("stamp-eyebrow"),
+  stampStreak: document.getElementById("stamp-streak"),
+  stampSubjectDot: document.getElementById("stamp-subject-dot"),
+  stampSubjectName: document.getElementById("stamp-subject-name"),
+  stampModeBadge: document.getElementById("stamp-mode-badge"),
+  stampDuration: document.getElementById("stamp-duration"),
+  stampGoalRatio: document.getElementById("stamp-goal-ratio"),
+  stampGoalFill: document.getElementById("stamp-goal-fill"),
+  stampGoalOvertimeFill: document.getElementById("stamp-goal-overtime-fill"),
+  stampBreakButtons: document.querySelectorAll("[data-break-minutes]"),
+  stampReviseStatus: document.getElementById("stamp-revise-status"),
+  stampReviseChips: document.querySelectorAll("[data-revise-days]"),
   keepGoingButton: document.getElementById("keep-going-button"),
+  blockCompleteUndoButton: document.getElementById("block-complete-undo-button"),
   blockCompleteDoneButton: document.getElementById("block-complete-done-button"),
   breakActions: document.getElementById("break-actions"),
   skipBreakButton: document.getElementById("skip-break-button"),
   breakCompleteCue: document.getElementById("break-complete-cue"),
 
   // Desktop right Today rail
+  panelRevisionSection: document.getElementById("panel-revision-section"),
+  panelRevisionCount: document.getElementById("panel-revision-count"),
+  panelRevisionList: document.getElementById("panel-revision-list"),
   panelTodayDate: document.getElementById("panel-today-date"),
+  panelTodaySplit: document.getElementById("panel-today-split"),
   panelTodayTotal: document.getElementById("panel-today-total"),
   panelGoalRatioButton: document.getElementById("panel-goal-ratio-button"),
   panelGoalBar: document.getElementById("panel-goal-bar"),
   panelGoalFill: document.getElementById("panel-goal-fill"),
   panelGoalOvertimeFill: document.getElementById("panel-goal-overtime-fill"),
   panelTodayEmpty: document.getElementById("panel-today-empty"),
+  panelLogSessionFooterBtn: document.getElementById("panel-log-session-footer-btn"),
+  panelShareTicketButton: document.getElementById("panel-share-ticket-button"),
   panelSessionsList: document.getElementById("panel-sessions-list"),
   viewFullLogButton: document.getElementById("view-full-log-button"),
 
   // Insights view
   insightsExamCountdown: document.getElementById("insights-exam-countdown"),
+  insightsShareTicketButton: document.getElementById("insights-share-ticket-button"),
+  insightsEmptyCard: document.getElementById("insights-empty-card"),
+  insightsEmptyExam: document.getElementById("insights-empty-exam"),
+  insightsEmptyStartBtn: document.getElementById("insights-empty-start-btn"),
+  insightsEmptyLogBtn: document.getElementById("insights-empty-log-btn"),
+  insightsKpiGrid: document.getElementById("insights-kpi-grid"),
+  insightsExamPace: document.getElementById("insights-exam-pace"),
+  insightsExamPaceText: document.getElementById("insights-exam-pace-text"),
+  heatmapPanel: document.getElementById("heatmap-panel"),
+  chartPanel: document.getElementById("chart-panel"),
+  chartTooltip: document.getElementById("chart-tooltip"),
+  logSessionButton: document.getElementById("log-session-button"),
   kpiExamValue: document.getElementById("kpi-exam-value"),
   kpiExamSub: document.getElementById("kpi-exam-sub"),
   statWeekTotal: document.getElementById("stat-week-total"),
@@ -114,6 +144,22 @@ const elements = {
   chartGoalNote: document.getElementById("chart-goal-note"),
   weeklyChartContainer: document.getElementById("weekly-chart-container"),
   weeklyEmptyNote: document.getElementById("weekly-empty-note"),
+  logMockButton: document.getElementById("log-mock-button"),
+  mockTestsEmpty: document.getElementById("mock-tests-empty"),
+  mockTestsContent: document.getElementById("mock-tests-content"),
+  mockStatLatest: document.getElementById("mock-stat-latest"),
+  mockStatBest: document.getElementById("mock-stat-best"),
+  mockStatAvg: document.getElementById("mock-stat-avg"),
+  mockStatTrend: document.getElementById("mock-stat-trend"),
+  mockChartWrap: document.getElementById("mock-chart-wrap"),
+  mockChartTooltip: document.getElementById("mock-chart-tooltip"),
+  mockChartCutoffNote: document.getElementById("mock-chart-cutoff-note"),
+  mockChartContainer: document.getElementById("mock-chart-container"),
+  mockTestsList: document.getElementById("mock-tests-list"),
+  revisionQueueCounts: document.getElementById("revision-queue-counts"),
+  addRevisionButton: document.getElementById("add-revision-button"),
+  revisionQueueEmpty: document.getElementById("revision-queue-empty"),
+  revisionQueueList: document.getElementById("revision-queue-list"),
   studyLogPanel: document.getElementById("study-log-panel"),
   studyLogCount: document.getElementById("study-log-count"),
   logFilterPills: document.getElementById("log-filter-pills"),
@@ -121,7 +167,6 @@ const elements = {
   studyLogGroups: document.getElementById("study-log-groups"),
 
   // Settings view
-  openProWaitlistButton: document.getElementById("open-pro-waitlist-button"),
   goalHoursInput: document.getElementById("goal-hours-input"),
   goalMinutesInput: document.getElementById("goal-minutes-input"),
   goalFeedback: document.getElementById("goal-feedback"),
@@ -130,6 +175,7 @@ const elements = {
   soundEnabledToggle: document.getElementById("sound-enabled-toggle"),
   examNameInput: document.getElementById("exam-name-input"),
   examDateInput: document.getElementById("exam-date-input"),
+  examDateReadable: document.getElementById("exam-date-readable"),
   examClearButton: document.getElementById("exam-clear-button"),
   openPresetsButtonSettings: document.getElementById("open-presets-button-settings"),
   examFeedback: document.getElementById("exam-feedback"),
@@ -139,12 +185,16 @@ const elements = {
   settingsLabelFeedback: document.getElementById("settings-label-feedback"),
 
   // Install prompt
-  installBanner: document.getElementById("install-banner"),
+  installSection: document.getElementById("install-section"),
+  installPromptRow: document.getElementById("install-prompt-row"),
   installAppButton: document.getElementById("install-app-button"),
   dismissInstallButton: document.getElementById("dismiss-install-button"),
+  iosInstallHint: document.getElementById("ios-install-hint"),
+  dismissIosHintButton: document.getElementById("dismiss-ios-hint-button"),
 
   // Backup
   exportButton: document.getElementById("export-button"),
+  exportCsvButton: document.getElementById("export-csv-button"),
   importButton: document.getElementById("import-button"),
   importFileInput: document.getElementById("import-file-input"),
   backupFeedback: document.getElementById("backup-feedback"),
@@ -161,6 +211,41 @@ const elements = {
   customDurationForm: document.getElementById("custom-duration-form"),
   customBlockMinutes: document.getElementById("custom-block-minutes"),
   customDurationFeedback: document.getElementById("custom-duration-feedback"),
+
+  // First-time onboarding
+  onboardingBackdrop: document.getElementById("onboarding-backdrop"),
+  onboardingSkipButton: document.getElementById("onboarding-skip-button"),
+  onboardingSegments: document.querySelectorAll("[data-ob-seg]"),
+  obSteps: {
+    1: document.getElementById("ob-step-1"),
+    2: document.getElementById("ob-step-2"),
+    3: document.getElementById("ob-step-3"),
+    4: document.getElementById("ob-step-4"),
+  },
+  obInstallPromptWrap: document.getElementById("ob-install-prompt-wrap"),
+  obInstallAppButton: document.getElementById("ob-install-app-button"),
+  obInstallGuideCard: document.getElementById("ob-install-guide-card"),
+  obStep4Back: document.getElementById("ob-step-4-back"),
+  obContinueBrowserButton: document.getElementById("ob-continue-browser-button"),
+  obThemeButtons: document.querySelectorAll("[data-ob-theme]"),
+  obStep1Next: document.getElementById("ob-step-1-next"),
+  obExamGrid: document.getElementById("ob-exam-grid"),
+  obCustomExamWrap: document.getElementById("ob-custom-exam-wrap"),
+  obCustomExamInput: document.getElementById("ob-custom-exam-input"),
+  obExamDateInput: document.getElementById("ob-exam-date-input"),
+  obStep2Feedback: document.getElementById("ob-step-2-feedback"),
+  obStep2Back: document.getElementById("ob-step-2-back"),
+  obStep2Next: document.getElementById("ob-step-2-next"),
+  obSubjectsList: document.getElementById("ob-subjects-list"),
+  obAddSubjectForm: document.getElementById("ob-add-subject-form"),
+  obSubjectInput: document.getElementById("ob-subject-input"),
+  obGoalButtons: document.querySelectorAll("[data-ob-goal]"),
+  obCustomGoalWrap: document.getElementById("ob-custom-goal-wrap"),
+  obGoalHours: document.getElementById("ob-goal-hours"),
+  obGoalMinutes: document.getElementById("ob-goal-minutes"),
+  obStep3Feedback: document.getElementById("ob-step-3-feedback"),
+  obStep3Back: document.getElementById("ob-step-3-back"),
+  obFinishButton: document.getElementById("ob-finish-button"),
 
   // Exam Presets dialog
   presetsBackdrop: document.getElementById("presets-backdrop"),
@@ -179,9 +264,29 @@ const elements = {
   shortcutsBackdrop: document.getElementById("shortcuts-backdrop"),
   shortcutsCloseButton: document.getElementById("shortcuts-close-button"),
 
-  // Cadence Pro waitlist dialog
-  proWaitlistBackdrop: document.getElementById("pro-waitlist-backdrop"),
-  proWaitlistCloseButton: document.getElementById("pro-waitlist-close-button"),
+  // Manual session entry & edit dialog
+  sessionDialogBackdrop: document.getElementById("session-dialog-backdrop"),
+  sessionDialogTitle: document.getElementById("session-dialog-title"),
+  sessionDialogCloseButton: document.getElementById("session-dialog-close-button"),
+  manualSessionForm: document.getElementById("manual-session-form"),
+  manualSessionSubject: document.getElementById("manual-session-subject"),
+  manualSessionDate: document.getElementById("manual-session-date"),
+  manualSessionMinutes: document.getElementById("manual-session-minutes"),
+  manualDurationChips: document.querySelectorAll("[data-manual-duration]"),
+  manualModeButtons: document.querySelectorAll("[data-manual-mode]"),
+  manualSessionNote: document.getElementById("manual-session-note"),
+  manualSessionFeedback: document.getElementById("manual-session-feedback"),
+  manualSessionCancelButton: document.getElementById("manual-session-cancel-button"),
+  manualSessionSaveButton: document.getElementById("manual-session-save-button"),
+
+  // Daily Study Ticket preview dialog
+  ticketBackdrop: document.getElementById("ticket-backdrop"),
+  ticketCloseButton: document.getElementById("ticket-close-button"),
+  ticketThemeButtons: document.querySelectorAll("[data-ticket-theme]"),
+  ticketPreviewImg: document.getElementById("ticket-preview-img"),
+  ticketFeedback: document.getElementById("ticket-feedback"),
+  ticketCopyButton: document.getElementById("ticket-copy-button"),
+  ticketDownloadButton: document.getElementById("ticket-download-button"),
 
   // Confirm dialog
   confirmBackdrop: document.getElementById("confirm-backdrop"),
@@ -189,6 +294,30 @@ const elements = {
   confirmMessage: document.getElementById("confirm-message"),
   confirmCancelButton: document.getElementById("confirm-cancel-button"),
   confirmOkButton: document.getElementById("confirm-ok-button"),
+
+  // Mock Test dialog
+  mockDialogBackdrop: document.getElementById("mock-dialog-backdrop"),
+  mockDialogCloseButton: document.getElementById("mock-dialog-close-button"),
+  mockTestForm: document.getElementById("mock-test-form"),
+  mockTitleInput: document.getElementById("mock-title-input"),
+  mockDateInput: document.getElementById("mock-date-input"),
+  mockScoreInput: document.getElementById("mock-score-input"),
+  mockMaxInput: document.getElementById("mock-max-input"),
+  mockCutoffInput: document.getElementById("mock-cutoff-input"),
+  mockAccuracyInput: document.getElementById("mock-accuracy-input"),
+  mockNoteInput: document.getElementById("mock-note-input"),
+  mockFormFeedback: document.getElementById("mock-form-feedback"),
+  mockCancelButton: document.getElementById("mock-cancel-button"),
+
+  // Revision dialog
+  revisionDialogBackdrop: document.getElementById("revision-dialog-backdrop"),
+  revisionDialogCloseButton: document.getElementById("revision-dialog-close-button"),
+  revisionForm: document.getElementById("revision-form"),
+  revisionSubjectSelect: document.getElementById("revision-subject-select"),
+  revisionTopicInput: document.getElementById("revision-topic-input"),
+  revisionDueInput: document.getElementById("revision-due-input"),
+  revisionFormFeedback: document.getElementById("revision-form-feedback"),
+  revisionCancelButton: document.getElementById("revision-cancel-button"),
 };
 
 // Initialize static SVG stroke-dasharray once.
@@ -213,19 +342,60 @@ const state = {
   sessionNoteDraft: "",
   exam: null,
   labelTargets: {},
-  themePreference: "dark",
+  themePreference: "system",
   keepAwake: true,
   soundEnabled: true,
+  audioPrefs: { mode: "off", volume: 0.45, autoPause: true },
+  isZenMode: false,
+  mockTests: [],
+  revisionQueue: [],
+  selectedMockId: "",
+  pendingRevisionId: null,
+  ambientUnlocked: false,
+  ambientBuffers: {},
+  ambientSource: null,
+  ambientFilter: null,
+  ambientGain: null,
+  ambientCurrentMode: "off",
   blockComplete: null,
   breakSession: null,
   breakCompleteCueTimeoutId: null,
   lastCompletedBlockSessionId: null,
   audioContext: null,
+  onboardingCompleted: false,
+  onboarding: {
+    step: 1,
+    theme: "dark",
+    examPresetId: "upsc", // preset id | "custom" | null
+    customExamName: "",
+    examDate: "",
+    subjects: [],
+    selectedSubjects: [],
+    subjectsCustomized: false,
+    goalChoice: "480", // "120" | "240" | "360" | "480" | "custom"
+    customGoalHours: 7,
+    customGoalMinutes: 0,
+  },
   logFilterSubject: "all",
+  selectedChartDate: "",
+  editingSessionId: null,
+  editingLabelName: null,
+  manualSessionMode: null,
+  ticketTheme: "dark",
+  ticketData: null,
+  ticketBlob: null,
+  ticketObjectUrl: "",
   heatmapDefaultReadout: "",
   heatmapPinnedReadout: "",
   wakeLockSentinel: null,
   rafId: null,
+  completionTimeoutId: null,
+  midnightTimeoutId: null,
+  lastKnownDateKey: "",
+  todayLoggedCacheDate: "",
+  todayLoggedCacheSeconds: null,
+  pendingScrollActiveChip: false,
+  hasRequestedPersistentStorage: false,
   storageWarnings: [],
   wasGoalReached: false,
   goalPulseTimeoutId: null,
@@ -234,12 +404,23 @@ const state = {
   lastRenderedClockText: "",
   lastRenderedMetaText: "",
   lastRenderedStatusText: "",
+  lastRenderedStatusInk: "",
+  lastRenderedRingState: "",
+  lastRenderedIsBreak: null,
+  lastRenderedIsOvertime: null,
+  lastRenderedProgressOffset: "",
+  lastRenderedOvertimeOffset: "",
+  lastRenderedDotTransform: "",
+  lastRenderedGoalFillWidth: "",
+  lastRenderedGoalOvertimeWidth: "",
+  lastRenderedGoalAriaValue: "",
   noteSaveTimeoutId: null,
   toastTimeoutId: null,
   toastOnUndo: null,
   immersiveTimeoutId: null,
   deferredInstallPrompt: null,
-  installDismissed: loadInstallDismissed(),
+  installDismissed: false,
+  iosHintDismissed: false,
   dialogOnConfirm: null,
   dialogLastFocus: null,
   resizeTimerId: null,
@@ -253,6 +434,118 @@ const storageClient = Storage.createStorageClient({
   localStorage: window.localStorage,
   crypto: window.crypto,
 });
+
+// Cross-tab synchronization (feature-detected, never clobbers an active timer).
+const TAB_SYNC_ID = Core.createUuid(window.crypto);
+let syncChannel = null;
+let syncReloadTimeoutId = null;
+
+function broadcastSync(scope) {
+  if (!syncChannel) {
+    return;
+  }
+  try {
+    syncChannel.postMessage({
+      type: "sync",
+      scope: scope || "all",
+      sourceId: TAB_SYNC_ID,
+      ts: Date.now(),
+    });
+  } catch (error) {
+    // Ignore closed or restricted BroadcastChannel errors.
+  }
+}
+
+async function reloadStateFromStorage() {
+  try {
+    const results = await Promise.all([
+      storageClient.getSessions(),
+      storageClient.getLabels(),
+      storageClient.getSettings(),
+      storageClient.getActiveSession(),
+    ]);
+    const remoteSessions = Array.isArray(results[0]) ? results[0] : [];
+    const remoteLabels = Array.isArray(results[1]) && results[1].length > 0
+      ? results[1]
+      : DEFAULT_LABELS.slice();
+    const remoteSettings = results[2] || {};
+    const remoteActive = results[3] || null;
+
+    state.sessions = remoteSessions;
+    invalidateTodayLoggedCache();
+    state.labels = remoteLabels;
+    state.goalMinutes = Core.normalizeGoalMinutes(remoteSettings.goalMinutes).goalMinutes;
+    state.keepAwake = Core.normalizeKeepAwake(remoteSettings.keepAwake);
+    state.soundEnabled = Core.normalizeSoundEnabled(remoteSettings.soundEnabled);
+    state.audioPrefs = Core.normalizeAudioPrefs(remoteSettings.audioPrefs);
+    state.exam = Core.normalizeExam(remoteSettings.exam);
+    state.labelTargets = Core.normalizeLabelTargets(remoteSettings.labelTargets, state.labels);
+    state.mockTests = Array.isArray(remoteSettings.mockTests) ? remoteSettings.mockTests : [];
+    state.revisionQueue = Array.isArray(remoteSettings.revisionQueue) ? remoteSettings.revisionQueue : [];
+
+    const nextTheme = Core.normalizeThemePreference(remoteSettings.theme);
+    if (nextTheme !== state.themePreference) {
+      state.themePreference = nextTheme;
+      if (nextTheme === "light" || nextTheme === "dark") {
+        document.documentElement.setAttribute("data-theme", nextTheme);
+      } else {
+        document.documentElement.removeAttribute("data-theme");
+      }
+      updateThemeColorMeta();
+    }
+
+    // Never clobber an active running or paused timer in this tab.
+    const previousActive = state.activeSession;
+    state.activeSession = Core.resolveCrossTabActiveSession(state.activeSession, remoteActive);
+    if (state.activeSession === null && !Core.hasLabelCaseInsensitive(state.labels, state.selectedLabel)) {
+      state.selectedLabel = state.labels[0];
+    } else if (previousActive === null && state.activeSession !== null) {
+      state.selectedLabel = state.activeSession.label;
+      state.selectedMode = state.activeSession.mode || null;
+      state.sessionNoteDraft = state.activeSession.note || "";
+      elements.sessionNoteInput.value = state.sessionNoteDraft;
+      if (state.activeSession.timerMode === "countdown") {
+        state.timerMode = "countdown";
+      }
+      if (state.activeSession.status === "running" && !document.hidden) {
+        startAnimationLoop();
+      }
+    }
+
+    elements.examNameInput.value = state.exam ? state.exam.name : "";
+    elements.examDateInput.value = state.exam ? state.exam.date : "";
+    syncGoalPickerInputs();
+    renderAll();
+  } catch (error) {
+    // Ignore transient storage errors during background cross-tab sync.
+  }
+}
+
+function scheduleCrossTabReload() {
+  if (syncReloadTimeoutId !== null) {
+    window.clearTimeout(syncReloadTimeoutId);
+  }
+  syncReloadTimeoutId = window.setTimeout(function () {
+    syncReloadTimeoutId = null;
+    reloadStateFromStorage();
+  }, 60);
+}
+
+function initCrossTabSync() {
+  if (syncChannel || typeof window.BroadcastChannel !== "function") {
+    return;
+  }
+  try {
+    syncChannel = new window.BroadcastChannel("cadence_sync");
+    syncChannel.addEventListener("message", function (event) {
+      if (Core.isCrossTabSyncMessage(event.data, TAB_SYNC_ID)) {
+        scheduleCrossTabReload();
+      }
+    });
+  } catch (error) {
+    syncChannel = null;
+  }
+}
 
 function addStorageWarning(message) {
   if (state.storageWarnings.indexOf(message) === -1) {
@@ -272,45 +565,89 @@ function persistPromise(promise) {
 }
 
 function saveLabels(labels) {
-  return persistPromise(storageClient.saveLabels(labels));
+  return persistPromise(storageClient.saveLabels(labels).then(function (ok) {
+    if (ok) broadcastSync("labels");
+    return ok;
+  }));
 }
 
 function saveActiveSession(session) {
-  return persistPromise(storageClient.saveActiveSession(session));
+  return persistPromise(storageClient.saveActiveSession(session).then(function (ok) {
+    if (ok) broadcastSync("activeSession");
+    return ok;
+  }));
 }
 
 function persistSessionPut(session) {
-  return persistPromise(storageClient.putSession(session));
+  return persistPromise(storageClient.putSession(session).then(function (ok) {
+    if (ok) broadcastSync("sessions");
+    return ok;
+  }));
 }
 
 function persistSessionDelete(sessionId) {
-  return persistPromise(storageClient.deleteSession(sessionId));
+  return persistPromise(storageClient.deleteSession(sessionId).then(function (ok) {
+    if (ok) broadcastSync("sessions");
+    return ok;
+  }));
 }
 
 function saveGoalMinutes(goalMinutes) {
-  return persistPromise(storageClient.saveSetting("goalMinutes", goalMinutes));
+  return persistPromise(storageClient.saveSetting("goalMinutes", goalMinutes).then(function (ok) {
+    if (ok) broadcastSync("settings");
+    return ok;
+  }));
 }
 
 function saveTimerModeSetting(timerMode) {
-  return persistPromise(storageClient.saveSetting("timerMode", timerMode));
+  return persistPromise(storageClient.saveSetting("timerMode", timerMode).then(function (ok) {
+    if (ok) broadcastSync("settings");
+    return ok;
+  }));
 }
 
 function saveCountdownMinutesSetting(minutes) {
-  return persistPromise(storageClient.saveSetting("countdownMinutes", minutes));
+  return persistPromise(storageClient.saveSetting("countdownMinutes", minutes).then(function (ok) {
+    if (ok) broadcastSync("settings");
+    return ok;
+  }));
 }
 
 function saveKeepAwake(enabled) {
-  return persistPromise(storageClient.saveSetting("keepAwake", Boolean(enabled)));
+  return persistPromise(storageClient.saveSetting("keepAwake", Boolean(enabled)).then(function (ok) {
+    if (ok) broadcastSync("settings");
+    return ok;
+  }));
 }
 
 function saveSoundEnabled(enabled) {
   const flag = Boolean(enabled);
-  try {
-    window.localStorage.setItem(STORAGE_KEYS.SOUND_ENABLED, flag ? "true" : "false");
-  } catch (error) {
-    // Ignore storage error.
-  }
-  return persistPromise(storageClient.saveSetting("soundEnabled", flag));
+  return persistPromise(storageClient.saveSetting("soundEnabled", flag).then(function (ok) {
+    if (ok) broadcastSync("settings");
+    return ok;
+  }));
+}
+
+function saveAudioPrefs(prefs) {
+  const normalized = Core.normalizeAudioPrefs(prefs);
+  return persistPromise(storageClient.saveSetting("audioPrefs", normalized).then(function (ok) {
+    if (ok) broadcastSync("audioPrefs");
+    return ok;
+  }));
+}
+
+function saveMockTests(mockTests) {
+  return persistPromise(storageClient.saveSetting("mockTests", mockTests).then(function (ok) {
+    if (ok) broadcastSync("mockTests");
+    return ok;
+  }));
+}
+
+function saveRevisionQueue(revisionQueue) {
+  return persistPromise(storageClient.saveSetting("revisionQueue", revisionQueue).then(function (ok) {
+    if (ok) broadcastSync("revisionQueue");
+    return ok;
+  }));
 }
 
 // ==========================================================================
@@ -404,35 +741,369 @@ function playBreakCompleteChime() {
   }
 }
 
+// Ultra-subtle synthesized mechanical switch click for Start/Pause (respects soundEnabled).
+function playMechanicalClick(kind) {
+  if (!state.soundEnabled) {
+    return;
+  }
+  const ctx = unlockAudioContext();
+  if (!ctx) {
+    return;
+  }
+  try {
+    const isStart = kind === "start";
+    const now = ctx.currentTime;
+    const duration = 0.018;
+
+    const osc = ctx.createOscillator();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(isStart ? 1150 : 780, now);
+    osc.frequency.exponentialRampToValueAtTime(isStart ? 420 : 280, now + duration);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.setValueAtTime(isStart ? 1800 : 1200, now);
+    filter.Q.setValueAtTime(1.4, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(isStart ? 0.055 : 0.045, now + 0.0018);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.start(now);
+    osc.stop(now + duration + 0.008);
+  } catch (error) {
+    // Fail silently if Web Audio is unavailable or restricted.
+  }
+}
+
+// ==========================================================================
+// 3c. Procedural Offline Ambient Audio (zero MP3s, zero ScriptProcessorNode)
+// Synthesizes seamless 7-second crossfaded AudioBuffers looped via AudioBufferSourceNode.
+// ==========================================================================
+function buildSeamlessAmbientBuffer(ctx, mode) {
+  const sampleRate = ctx.sampleRate || 44100;
+  const loopSeconds = 7;
+  const fadeSeconds = 1;
+  const loopLength = Math.floor(sampleRate * loopSeconds);
+  const fadeLength = Math.floor(sampleRate * fadeSeconds);
+  const totalGenLength = loopLength + fadeLength;
+  const raw = new Float32Array(totalGenLength);
+
+  if (mode === "brown") {
+    let lastOut = 0;
+    for (let i = 0; i < totalGenLength; i += 1) {
+      const white = Math.random() * 2 - 1;
+      lastOut = (lastOut + 0.02 * white) / 1.02;
+      raw[i] = lastOut * 3.2;
+    }
+  } else if (mode === "rain") {
+    // Pink-ish noise bed + occasional soft droplet envelopes
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
+    let dropEnv = 0;
+    for (let i = 0; i < totalGenLength; i += 1) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.997 * b0 + white * 0.029;
+      b1 = 0.985 * b1 + white * 0.032;
+      b2 = 0.950 * b2 + white * 0.048;
+      let sample = (b0 + b1 + b2 + white * 0.08) * 1.4;
+      if (Math.random() < 0.00045) {
+        dropEnv = 0.35 + Math.random() * 0.45;
+      }
+      if (dropEnv > 0.001) {
+        sample += white * dropEnv * 0.4;
+        dropEnv *= 0.993;
+      }
+      raw[i] = sample;
+    }
+  } else {
+    // "library": warm low room air + very subtle HVAC hum
+    let lastOut = 0;
+    for (let i = 0; i < totalGenLength; i += 1) {
+      const white = Math.random() * 2 - 1;
+      lastOut = (lastOut + 0.015 * white) / 1.015;
+      const t = i / sampleRate;
+      const hum =
+        Math.sin(2 * Math.PI * 60 * t) * 0.016 +
+        Math.sin(2 * Math.PI * 120 * t) * 0.007;
+      raw[i] = lastOut * 2.2 + hum;
+    }
+  }
+
+  // Equal-power crossfade tail back into the head so the loop seam is inaudible.
+  const buffer = ctx.createBuffer(1, loopLength, sampleRate);
+  const out = buffer.getChannelData(0);
+  for (let i = 0; i < loopLength; i += 1) {
+    if (i < fadeLength) {
+      const phase = (i / fadeLength) * (Math.PI / 2);
+      const fadeIn = Math.sin(phase);
+      const fadeOut = Math.cos(phase);
+      out[i] = raw[i] * fadeIn + raw[loopLength + i] * fadeOut;
+    } else {
+      out[i] = raw[i];
+    }
+  }
+
+  // Soft peak clamp to guarantee zero clipping
+  let peak = 0;
+  for (let i = 0; i < loopLength; i += 1) {
+    const abs = Math.abs(out[i]);
+    if (abs > peak) {
+      peak = abs;
+    }
+  }
+  if (peak > 0.85) {
+    const scale = 0.85 / peak;
+    for (let i = 0; i < loopLength; i += 1) {
+      out[i] *= scale;
+    }
+  }
+
+  return buffer;
+}
+
+function getAmbientBuffer(ctx, mode) {
+  if (!state.ambientBuffers[mode]) {
+    state.ambientBuffers[mode] = buildSeamlessAmbientBuffer(ctx, mode);
+  }
+  return state.ambientBuffers[mode];
+}
+
+function stopAmbientSourceNodes(ctx) {
+  if (state.ambientSource) {
+    try {
+      state.ambientSource.stop();
+      state.ambientSource.disconnect();
+    } catch (err) {
+      // Ignore already-stopped source.
+    }
+    state.ambientSource = null;
+  }
+  if (state.ambientFilter) {
+    try {
+      state.ambientFilter.disconnect();
+    } catch (err) {
+      // Ignore disconnect errors.
+    }
+    state.ambientFilter = null;
+  }
+  if (state.ambientGain && ctx) {
+    try {
+      state.ambientGain.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
+    } catch (err) {
+      // Ignore gain errors.
+    }
+  }
+  state.ambientCurrentMode = "off";
+}
+
+function ensureAmbientChain(ctx, mode) {
+  if (state.ambientCurrentMode === mode && state.ambientSource && state.ambientGain) {
+    return;
+  }
+  stopAmbientSourceNodes(ctx);
+
+  const source = ctx.createBufferSource();
+  source.buffer = getAmbientBuffer(ctx, mode);
+  source.loop = true;
+
+  const filter = ctx.createBiquadFilter();
+  if (mode === "brown") {
+    filter.type = "lowpass";
+    filter.frequency.value = 420;
+    filter.Q.value = 0.7;
+  } else if (mode === "rain") {
+    filter.type = "lowpass";
+    filter.frequency.value = 1600;
+    filter.Q.value = 0.5;
+  } else {
+    filter.type = "lowpass";
+    filter.frequency.value = 300;
+    filter.Q.value = 0.8;
+  }
+
+  if (!state.ambientGain) {
+    state.ambientGain = ctx.createGain();
+    state.ambientGain.gain.setValueAtTime(0, ctx.currentTime);
+    state.ambientGain.connect(ctx.destination);
+  } else {
+    state.ambientGain.gain.setValueAtTime(0, ctx.currentTime);
+  }
+
+  source.connect(filter);
+  filter.connect(state.ambientGain);
+  source.start();
+
+  state.ambientSource = source;
+  state.ambientFilter = filter;
+  state.ambientCurrentMode = mode;
+}
+
+function computeAmbientTargetGain() {
+  const prefs = state.audioPrefs;
+  if (!prefs || prefs.mode === "off") {
+    return 0;
+  }
+  if (prefs.autoPause) {
+    const isStudyRunning =
+      state.activeSession !== null &&
+      state.activeSession.status === "running" &&
+      state.breakSession === null;
+    if (!isStudyRunning) {
+      return 0;
+    }
+  }
+  return Math.max(0, Math.min(1, prefs.volume)) * 0.45;
+}
+
+function syncAmbientAudioPlayback() {
+  if (!state.ambientUnlocked) {
+    return;
+  }
+  const prefs = state.audioPrefs;
+  const ctx = state.audioContext;
+  if (!ctx || ctx.state === "closed") {
+    return;
+  }
+  try {
+    if (prefs.mode === "off") {
+      if (state.ambientGain) {
+        state.ambientGain.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
+      }
+      if (state.ambientSource) {
+        const oldSource = state.ambientSource;
+        state.ambientSource = null;
+        state.ambientCurrentMode = "off";
+        window.setTimeout(function () {
+          try {
+            oldSource.stop();
+            oldSource.disconnect();
+          } catch (err) {
+            // Ignore cleanup errors.
+          }
+        }, 280);
+      }
+      return;
+    }
+
+    ensureAmbientChain(ctx, prefs.mode);
+    const targetGain = computeAmbientTargetGain();
+    state.ambientGain.gain.setTargetAtTime(targetGain, ctx.currentTime, 0.08);
+  } catch (err) {
+    // Fail silently if Web Audio graph fails.
+  }
+}
+
+function renderAmbientControls() {
+  const prefs = state.audioPrefs;
+  const isActive = prefs.mode !== "off";
+  elements.ambientActiveDot.hidden = !isActive;
+
+  for (let i = 0; i < elements.ambientModeButtons.length; i += 1) {
+    const btn = elements.ambientModeButtons[i];
+    const mode = btn.getAttribute("data-ambient-mode");
+    btn.setAttribute("aria-pressed", mode === prefs.mode ? "true" : "false");
+  }
+
+  const pct = Math.round(prefs.volume * 100);
+  elements.ambientVolumeSlider.value = String(pct);
+  elements.ambientVolumeValue.textContent = pct + "%";
+  elements.ambientAutopauseToggle.setAttribute("aria-checked", prefs.autoPause ? "true" : "false");
+}
+
+function toggleAmbientPopover(forceOpen) {
+  const shouldOpen =
+    typeof forceOpen === "boolean" ? forceOpen : elements.ambientPopover.hidden;
+  elements.ambientPopover.hidden = !shouldOpen;
+  elements.ambientAudioButton.setAttribute("aria-expanded", shouldOpen ? "true" : "false");
+}
+
+function setAmbientMode(mode) {
+  const next = Core.normalizeAudioPrefs({
+    mode: mode,
+    volume: state.audioPrefs.volume,
+    autoPause: state.audioPrefs.autoPause,
+  });
+  state.audioPrefs = next;
+  saveAudioPrefs(next);
+  renderAmbientControls();
+
+  if (next.mode !== "off") {
+    const ctx = unlockAudioContext();
+    if (ctx) {
+      state.ambientUnlocked = true;
+    }
+  }
+  syncAmbientAudioPlayback();
+}
+
+function setZenMode(enabled) {
+  const next = Boolean(enabled) && state.currentView === "focus";
+  state.isZenMode = next;
+  document.body.classList.toggle("is-zen", next);
+  elements.zenToggleButton.setAttribute("aria-pressed", next ? "true" : "false");
+  elements.zenToggleButton.setAttribute(
+    "aria-label",
+    next ? "Exit Zen Mode (Esc)" : "Enter Zen Mode (F)"
+  );
+  if (next) {
+    toggleAmbientPopover(false);
+    closeInlineAddLabel();
+  }
+}
+
+function toggleZenMode() {
+  setZenMode(!state.isZenMode);
+}
+
 function saveThemeSetting(preference) {
-  return persistPromise(storageClient.saveSetting("theme", preference));
+  return persistPromise(storageClient.saveSetting("theme", preference).then(function (ok) {
+    if (ok) broadcastSync("theme");
+    return ok;
+  }));
 }
 
 function saveExam(exam) {
-  return persistPromise(storageClient.saveSetting("exam", exam));
+  return persistPromise(storageClient.saveSetting("exam", exam).then(function (ok) {
+    if (ok) broadcastSync("settings");
+    return ok;
+  }));
 }
 
 function saveLabelTargets(labelTargets) {
-  return persistPromise(storageClient.saveSetting("labelTargets", labelTargets));
+  return persistPromise(storageClient.saveSetting("labelTargets", labelTargets).then(function (ok) {
+    if (ok) broadcastSync("settings");
+    return ok;
+  }));
 }
 
-function saveInstallDismissed(dismissed) {
-  return persistPromise(storageClient.saveSetting("installDismissed", Boolean(dismissed)));
+function saveOnboardingCompleted(completed) {
+  return persistPromise(storageClient.saveSetting("onboardingCompleted", Boolean(completed)));
+}
+
+function saveBreakSession(breakSession) {
+  return persistPromise(storageClient.saveSetting("breakSession", breakSession));
+}
+
+function maybeRequestPersistentStorage() {
+  if (state.hasRequestedPersistentStorage) {
+    return;
+  }
+  state.hasRequestedPersistentStorage = true;
+  Storage.requestPersistentStorage(window.navigator);
 }
 
 // ==========================================================================
 // 4. Theme, PWA & Wake Lock
 // ==========================================================================
 function loadThemePreference() {
-  try {
-    const saved = window.localStorage.getItem(STORAGE_KEYS.THEME);
-    if (saved === null) {
-      return "dark";
-    }
-    return Core.normalizeThemePreference(saved);
-  } catch (error) {
-    return "dark";
-  }
+  return Core.normalizeThemePreference(storageClient.getSavedTheme());
 }
 
 function applyThemePreference(preference) {
@@ -458,12 +1129,12 @@ function updateThemeColorMeta() {
 
   for (let i = 0; i < metaTags.length; i += 1) {
     if (state.themePreference === "light") {
-      metaTags[i].setAttribute("content", "#FAFAF8");
+      metaTags[i].setAttribute("content", "#F4F1EA");
     } else if (state.themePreference === "dark") {
-      metaTags[i].setAttribute("content", "#0A0A0B");
+      metaTags[i].setAttribute("content", "#111214");
     } else {
       const media = metaTags[i].getAttribute("media") || "";
-      metaTags[i].setAttribute("content", media.indexOf("light") !== -1 ? "#FAFAF8" : "#0A0A0B");
+      metaTags[i].setAttribute("content", media.indexOf("light") !== -1 ? "#F4F1EA" : "#111214");
     }
   }
 }
@@ -475,21 +1146,13 @@ function isAppInstalled() {
   ) {
     return true;
   }
-  try {
-    return window.localStorage.getItem(STORAGE_KEYS.APP_INSTALLED) === "1";
-  } catch (error) {
-    return false;
-  }
+  return storageClient.getAppInstalled();
 }
 
 function markAppInstalled() {
-  try {
-    window.localStorage.setItem(STORAGE_KEYS.APP_INSTALLED, "1");
-  } catch (error) {
-    // Ignore storage quota/access errors.
-  }
+  storageClient.setAppInstalled(true);
   state.deferredInstallPrompt = null;
-  renderInstallBanner();
+  renderInstallSection();
 }
 
 function isStandaloneMode() {
@@ -504,11 +1167,26 @@ window.addEventListener("beforeinstallprompt", function (event) {
     return;
   }
   state.deferredInstallPrompt = event;
-  renderInstallBanner();
+  state.installDismissed = false;
+  renderInstallSection();
+  if (
+    elements.onboardingBackdrop &&
+    !elements.onboardingBackdrop.hidden &&
+    state.onboarding.step === 4
+  ) {
+    renderOnboardingInstallStep();
+  }
 });
 
 window.addEventListener("appinstalled", function () {
   markAppInstalled();
+  if (
+    elements.onboardingBackdrop &&
+    !elements.onboardingBackdrop.hidden &&
+    state.onboarding.step === 4
+  ) {
+    renderOnboardingInstallStep();
+  }
 });
 
 if (window.matchMedia) {
@@ -518,9 +1196,16 @@ if (window.matchMedia) {
       if (event.matches) {
         markAppInstalled();
       }
-      renderInstallBanner();
+      renderInstallSection();
     });
   }
+}
+
+function isIosSafari() {
+  const ua = window.navigator.userAgent || "";
+  const isIos = /iPad|iPhone|iPod/.test(ua) || (ua.indexOf("Macintosh") !== -1 && "ontouchend" in document);
+  const isSafari = /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
+  return isIos && isSafari;
 }
 
 function registerServiceWorker() {
@@ -659,16 +1344,16 @@ function formatFriendlyDate(date) {
 }
 
 function formatTargetDateReadable(dateString) {
-  if (!Core.isValidDateString(dateString)) {
-    return "";
-  }
-  const parts = dateString.split("-");
-  const localDate = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 12, 0, 0, 0);
-  return localDate.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
+  return Core.formatReadableDate(dateString);
 }
 
 function formatSessionStartTime(session) {
-  const startMs = Math.max(0, session.createdAt - session.durationSeconds * 1000);
+  const startMs =
+    typeof session.startedAtOriginal === "number" &&
+    Number.isFinite(session.startedAtOriginal) &&
+    session.startedAtOriginal >= 0
+      ? session.startedAtOriginal
+      : Math.max(0, session.createdAt - session.durationSeconds * 1000);
   return new Date(startMs).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
@@ -676,10 +1361,30 @@ function formatSessionCount(count) {
   return count === 1 ? "1 session" : count + " sessions";
 }
 
+function invalidateTodayLoggedCache() {
+  state.todayLoggedCacheSeconds = null;
+  state.todayLoggedCacheDate = "";
+}
+
+function getTodayLoggedSeconds(todayString) {
+  if (state.todayLoggedCacheSeconds !== null && state.todayLoggedCacheDate === todayString) {
+    return state.todayLoggedCacheSeconds;
+  }
+  let sum = 0;
+  for (let i = 0; i < state.sessions.length; i += 1) {
+    if (state.sessions[i].date === todayString) {
+      sum += state.sessions[i].durationSeconds;
+    }
+  }
+  state.todayLoggedCacheDate = todayString;
+  state.todayLoggedCacheSeconds = sum;
+  return sum;
+}
+
 function getTodaySecondsWithLive(nowMs) {
   const referenceNow = typeof nowMs === "number" ? nowMs : Date.now();
   const todayString = getLocalDateString(new Date(referenceNow));
-  const loggedSeconds = Core.calculateTotalSeconds(getSessionsForDate(todayString));
+  const loggedSeconds = getTodayLoggedSeconds(todayString);
   let liveMs = 0;
 
   if (state.activeSession !== null) {
@@ -727,6 +1432,97 @@ function startAnimationLoop() {
   };
 
   state.rafId = window.requestAnimationFrame(tick);
+}
+
+function clearCompletionTimeout() {
+  if (state.completionTimeoutId !== null) {
+    window.clearTimeout(state.completionTimeoutId);
+    state.completionTimeoutId = null;
+  }
+}
+
+// Schedule a wall-clock fallback timer while the tab is hidden so Study Block
+// and Break completions (plus chimes) fire on time without requestAnimationFrame.
+function scheduleCompletionTimeout(nowMs) {
+  clearCompletionTimeout();
+  if (!document.hidden) {
+    return;
+  }
+  const referenceNow = typeof nowMs === "number" ? nowMs : Date.now();
+
+  if (state.breakSession !== null) {
+    const br = Core.getBreakCountdownState(state.breakSession, referenceNow);
+    if (br.isComplete) {
+      finishBreak(true);
+      return;
+    }
+    state.completionTimeoutId = window.setTimeout(function () {
+      state.completionTimeoutId = null;
+      if (state.breakSession === null) {
+        return;
+      }
+      const check = Core.getBreakCountdownState(state.breakSession, Date.now());
+      if (check.isComplete) {
+        finishBreak(true);
+      } else {
+        scheduleCompletionTimeout(Date.now());
+      }
+    }, br.remainingMs + 25);
+    return;
+  }
+
+  if (
+    state.activeSession !== null &&
+    state.activeSession.status === "running" &&
+    state.activeSession.timerMode === "countdown" &&
+    !state.isFinishingCountdown
+  ) {
+    const fallbackMs = state.countdownMinutes * 60 * 1000;
+    const cd = Core.getCountdownState(state.activeSession, referenceNow, fallbackMs);
+    if (cd.isComplete) {
+      state.isFinishingCountdown = true;
+      finishSession({ completedBlock: true });
+      return;
+    }
+    state.completionTimeoutId = window.setTimeout(function () {
+      state.completionTimeoutId = null;
+      if (
+        state.activeSession === null ||
+        state.activeSession.status !== "running" ||
+        state.activeSession.timerMode !== "countdown" ||
+        state.isFinishingCountdown
+      ) {
+        return;
+      }
+      const check = Core.getCountdownState(state.activeSession, Date.now(), fallbackMs);
+      if (check.isComplete) {
+        state.isFinishingCountdown = true;
+        finishSession({ completedBlock: true });
+      } else {
+        scheduleCompletionTimeout(Date.now());
+      }
+    }, cd.remainingMs + 25);
+  }
+}
+
+function handleMidnightRollover() {
+  state.midnightTimeoutId = null;
+  const todayKey = getLocalDateString(new Date());
+  if (todayKey !== state.lastKnownDateKey) {
+    state.lastKnownDateKey = todayKey;
+    invalidateTodayLoggedCache();
+    renderAll();
+  }
+  scheduleMidnightRefresh();
+}
+
+function scheduleMidnightRefresh() {
+  if (state.midnightTimeoutId !== null) {
+    window.clearTimeout(state.midnightTimeoutId);
+    state.midnightTimeoutId = null;
+  }
+  const delayMs = Core.getMsUntilNextLocalMidnight(new Date()) + 1000;
+  state.midnightTimeoutId = window.setTimeout(handleMidnightRollover, delayMs);
 }
 
 function hideBreakCompleteCue() {
@@ -811,6 +1607,9 @@ function startSession() {
   }
 
   unlockAudioContext();
+  if (state.audioPrefs.mode !== "off") {
+    state.ambientUnlocked = true;
+  }
   state.blockComplete = null;
   hideBreakCompleteCue();
   closeDurationDialog();
@@ -821,6 +1620,10 @@ function startSession() {
   const opts = {
     note: elements.sessionNoteInput.value,
   };
+  if (state.pendingRevisionId) {
+    opts.revisionId = state.pendingRevisionId;
+    state.pendingRevisionId = null;
+  }
   if (state.timerMode === "countdown") {
     opts.timerMode = "countdown";
     opts.targetDurationMs = state.countdownMinutes * 60 * 1000;
@@ -831,7 +1634,13 @@ function startSession() {
   state.isFinishingCountdown = false;
 
   saveActiveSession(state.activeSession);
-  startAnimationLoop();
+  saveBreakSession(null);
+  playMechanicalClick("start");
+  if (document.hidden) {
+    scheduleCompletionTimeout(Date.now());
+  } else {
+    startAnimationLoop();
+  }
   requestWakeLock();
   resetImmersiveTimer();
   renderAll();
@@ -854,10 +1663,16 @@ function startBreak(minutes) {
     breakEndsAt: nowMs + targetDurationMs,
   };
 
+  saveBreakSession(state.breakSession);
   stopAnimationLoop();
+  clearCompletionTimeout();
   releaseWakeLock();
   exitImmersiveMode();
-  startAnimationLoop();
+  if (document.hidden) {
+    scheduleCompletionTimeout(nowMs);
+  } else {
+    startAnimationLoop();
+  }
   renderAll();
 }
 
@@ -867,7 +1682,9 @@ function finishBreak(completedNaturally) {
   }
   state.breakSession = null;
   state.timerMode = "countdown";
+  saveBreakSession(null);
   stopAnimationLoop();
+  clearCompletionTimeout();
   renderAll();
 
   if (completedNaturally) {
@@ -906,7 +1723,12 @@ function keepGoingFromBlockComplete() {
   state.isFinishingCountdown = false;
 
   saveActiveSession(state.activeSession);
-  startAnimationLoop();
+  playMechanicalClick("start");
+  if (document.hidden) {
+    scheduleCompletionTimeout(Date.now());
+  } else {
+    startAnimationLoop();
+  }
   requestWakeLock();
   resetImmersiveTimer();
   renderAll();
@@ -941,7 +1763,9 @@ function pauseSession() {
   persistActiveNoteNow();
   state.activeSession = Core.pauseRunningSession(state.activeSession, Date.now());
   saveActiveSession(state.activeSession);
+  playMechanicalClick("pause");
   stopAnimationLoop();
+  clearCompletionTimeout();
   releaseWakeLock();
   exitImmersiveMode();
   renderAll();
@@ -954,10 +1778,18 @@ function resumeSession() {
 
   // Save any note edits made while paused before hiding the input field.
   persistActiveNoteNow();
+  if (state.audioPrefs.mode !== "off" && unlockAudioContext()) {
+    state.ambientUnlocked = true;
+  }
   state.activeSession = Core.resumePausedSession(state.activeSession, Date.now());
   state.isFinishingCountdown = false;
   saveActiveSession(state.activeSession);
-  startAnimationLoop();
+  playMechanicalClick("start");
+  if (document.hidden) {
+    scheduleCompletionTimeout(Date.now());
+  } else {
+    startAnimationLoop();
+  }
   requestWakeLock();
   resetImmersiveTimer();
   renderAll();
@@ -1006,6 +1838,7 @@ function finishSession(options) {
 
   saveActiveSession(null);
   stopAnimationLoop();
+  clearCompletionTimeout();
   releaseWakeLock();
   exitImmersiveMode();
 
@@ -1016,6 +1849,21 @@ function finishSession(options) {
   }
 
   const savedSession = outcome.savedSession;
+  let completedRevisionSnapshot = null;
+  if (previousActiveSession.revisionId) {
+    for (let i = 0; i < state.revisionQueue.length; i += 1) {
+      if (
+        state.revisionQueue[i].id === previousActiveSession.revisionId &&
+        state.revisionQueue[i].completedAt === null
+      ) {
+        completedRevisionSnapshot = Object.assign({}, state.revisionQueue[i]);
+        state.revisionQueue[i] = Core.completeRevisionItem(state.revisionQueue[i], Date.now());
+        saveRevisionQueue(state.revisionQueue);
+        break;
+      }
+    }
+  }
+
   if (isCompletedBlock) {
     // Guard against duplicate saves on re-render or dismiss.
     const alreadySaved =
@@ -1024,12 +1872,14 @@ function finishSession(options) {
     if (!alreadySaved) {
       state.lastCompletedBlockSessionId = savedSession.id;
       state.sessions.push(savedSession);
+      invalidateTodayLoggedCache();
       persistSessionPut(savedSession);
     }
 
     state.selectedLabel = sessionLabel;
     state.selectedMode = previousActiveSession.mode || null;
     state.blockComplete = {
+      kind: "block",
       sessionId: savedSession.id,
       label: sessionLabel,
       mode: previousActiveSession.mode || null,
@@ -1037,10 +1887,15 @@ function finishSession(options) {
       durationSeconds: durationSeconds,
       blockMinutes: blockMinutes,
       breakMinutes: Core.getRecommendedBreakMinutes(blockMinutes),
+      previousActiveSession: previousActiveSession,
+      scheduledRevisionId: null,
+      scheduledRevisionDays: null,
+      completedRevisionSnapshot: completedRevisionSnapshot,
     };
     state.timerMode = "countdown";
     hideBreakCompleteCue();
     renderAll();
+    maybeRequestPersistentStorage();
     if (state.soundEnabled) {
       playBlockCompleteChime();
     }
@@ -1048,39 +1903,147 @@ function finishSession(options) {
   }
 
   state.sessions.push(savedSession);
+  invalidateTodayLoggedCache();
   persistSessionPut(savedSession);
+
+  const elapsedMinutes = Math.max(1, Math.round(durationSeconds / 60));
+  state.selectedLabel = sessionLabel;
+  state.selectedMode = previousActiveSession.mode || null;
+  state.blockComplete = {
+    kind: "stopwatch",
+    sessionId: savedSession.id,
+    label: sessionLabel,
+    mode: previousActiveSession.mode || null,
+    note: savedSession.note || "",
+    durationSeconds: durationSeconds,
+    blockMinutes: elapsedMinutes,
+    breakMinutes: Core.getRecommendedBreakMinutes(elapsedMinutes),
+    previousActiveSession: previousActiveSession,
+    scheduledRevisionId: null,
+    scheduledRevisionDays: null,
+    completedRevisionSnapshot: completedRevisionSnapshot,
+  };
+  hideBreakCompleteCue();
   renderAll();
+  maybeRequestPersistentStorage();
+}
 
-  showToast("Saved " + sessionLabel + " · " + Core.fmtSessionDur(durationSeconds), {
-    durationMs: TOAST_UNDO_DURATION_MS,
-    onUndo: function () {
-      state.sessions = state.sessions.filter(function (session) {
-        return session.id !== savedSession.id;
-      });
-      persistSessionDelete(savedSession.id);
+function toggleStampRevision(days) {
+  if (!state.blockComplete) {
+    return;
+  }
+  const stamp = state.blockComplete;
+  const intervalDays = Math.max(1, Math.round(Number(days) || 1));
 
-      state.activeSession = previousActiveSession;
-      state.selectedLabel = previousActiveSession.label;
-      state.selectedMode = previousActiveSession.mode || null;
-      state.sessionNoteDraft = previousActiveSession.note || "";
-      elements.sessionNoteInput.value = state.sessionNoteDraft;
-      if (previousActiveSession.timerMode === "countdown") {
-        state.timerMode = "countdown";
-      }
-      saveActiveSession(state.activeSession);
+  // Clicking the already-scheduled chip cancels it.
+  if (stamp.scheduledRevisionId && stamp.scheduledRevisionDays === intervalDays) {
+    state.revisionQueue = state.revisionQueue.filter(function (item) {
+      return item.id !== stamp.scheduledRevisionId;
+    });
+    stamp.scheduledRevisionId = null;
+    stamp.scheduledRevisionDays = null;
+    saveRevisionQueue(state.revisionQueue);
+    renderTimerControls();
+    renderTodayAndStreak();
+    return;
+  }
 
-      if (state.activeSession.status === "running") {
-        startAnimationLoop();
-        requestWakeLock();
-        resetImmersiveTimer();
-      } else {
-        stopAnimationLoop();
-        releaseWakeLock();
-        exitImmersiveMode();
-      }
+  // Replace previous chip selection from this stamp rather than stacking duplicates.
+  if (stamp.scheduledRevisionId) {
+    state.revisionQueue = state.revisionQueue.filter(function (item) {
+      return item.id !== stamp.scheduledRevisionId;
+    });
+  }
 
-      renderAll();
+  const topic = String(stamp.note || "").trim() || stamp.label;
+  const created = Core.createRevisionItem(
+    {
+      subject: stamp.label,
+      topic: topic,
+      intervalDays: intervalDays,
+      createdFromSessionId: stamp.sessionId,
     },
+    { crypto: window.crypto, nowMs: Date.now(), referenceDate: new Date() }
+  );
+  if (created.valid) {
+    state.revisionQueue.push(created.item);
+    stamp.scheduledRevisionId = created.item.id;
+    stamp.scheduledRevisionDays = intervalDays;
+    saveRevisionQueue(state.revisionQueue);
+  }
+  renderTimerControls();
+  renderTodayAndStreak();
+}
+
+function undoBlockComplete() {
+  if (!state.blockComplete) {
+    return;
+  }
+  const stamp = state.blockComplete;
+  state.blockComplete = null;
+  if (state.lastCompletedBlockSessionId === stamp.sessionId) {
+    state.lastCompletedBlockSessionId = null;
+  }
+
+  if (stamp.scheduledRevisionId) {
+    state.revisionQueue = state.revisionQueue.filter(function (item) {
+      return item.id !== stamp.scheduledRevisionId;
+    });
+    saveRevisionQueue(state.revisionQueue);
+  }
+  if (stamp.completedRevisionSnapshot) {
+    for (let i = 0; i < state.revisionQueue.length; i += 1) {
+      if (state.revisionQueue[i].id === stamp.completedRevisionSnapshot.id) {
+        state.revisionQueue[i] = stamp.completedRevisionSnapshot;
+        saveRevisionQueue(state.revisionQueue);
+        break;
+      }
+    }
+  }
+
+  state.sessions = state.sessions.filter(function (session) {
+    return session.id !== stamp.sessionId;
+  });
+  invalidateTodayLoggedCache();
+  persistSessionDelete(stamp.sessionId);
+
+  if (stamp.kind === "stopwatch" && stamp.previousActiveSession) {
+    state.activeSession = stamp.previousActiveSession;
+    state.selectedLabel = stamp.previousActiveSession.label;
+    state.selectedMode = stamp.previousActiveSession.mode || null;
+    state.sessionNoteDraft = stamp.previousActiveSession.note || "";
+    elements.sessionNoteInput.value = state.sessionNoteDraft;
+    if (stamp.previousActiveSession.timerMode === "countdown") {
+      state.timerMode = "countdown";
+    }
+    saveActiveSession(state.activeSession);
+
+    if (state.activeSession.status === "running") {
+      if (document.hidden) {
+        scheduleCompletionTimeout(Date.now());
+      } else {
+        startAnimationLoop();
+      }
+      requestWakeLock();
+      resetImmersiveTimer();
+    } else {
+      stopAnimationLoop();
+      clearCompletionTimeout();
+      releaseWakeLock();
+      exitImmersiveMode();
+    }
+  } else {
+    // Naturally completed Study Block: restore idle with subject, mode, and note ready
+    // rather than restoring an expired running countdown that would immediately re-complete.
+    state.selectedLabel = stamp.label || state.labels[0];
+    state.selectedMode = stamp.mode || null;
+    state.sessionNoteDraft = stamp.note || "";
+    elements.sessionNoteInput.value = state.sessionNoteDraft;
+  }
+
+  renderAll();
+  showToast("Undid " + stamp.label + " · " + Core.fmtSessionDur(stamp.durationSeconds), {
+    durationMs: TOAST_INFO_DURATION_MS,
   });
 }
 
@@ -1100,6 +2063,7 @@ function discardSession() {
 
   saveActiveSession(null);
   stopAnimationLoop();
+  clearCompletionTimeout();
   releaseWakeLock();
   exitImmersiveMode();
   renderAll();
@@ -1120,6 +2084,7 @@ function deleteSession(sessionId) {
   state.sessions = state.sessions.filter(function (session) {
     return session.id !== sessionId;
   });
+  invalidateTodayLoggedCache();
   persistSessionDelete(sessionId);
   renderAll();
 
@@ -1131,6 +2096,7 @@ function deleteSession(sessionId) {
       });
       if (!alreadyExists) {
         state.sessions.push(deletedSession);
+        invalidateTodayLoggedCache();
         persistSessionPut(deletedSession);
         renderAll();
       }
@@ -1194,7 +2160,54 @@ function addCustomLabel(rawInput, feedbackElement) {
   }
 
   renderLabels();
-  renderStudyLog();
+  if (state.currentView === "insights") {
+    renderStudyLog();
+  }
+  if (state.activeSession === null && state.currentView === "focus") {
+    window.requestAnimationFrame(function () {
+      scrollActiveSubjectPillIntoView();
+    });
+  }
+  return true;
+}
+
+function renameLabel(oldLabel, rawNewName) {
+  const validation = Core.validateLabelRename(state.labels, oldLabel, rawNewName);
+  if (!validation.valid) {
+    setFeedback(elements.settingsLabelFeedback, validation.error, "error");
+    return false;
+  }
+
+  state.editingLabelName = null;
+  setFeedback(elements.settingsLabelFeedback, "", "");
+
+  if (validation.unchanged) {
+    renderLabels();
+    return true;
+  }
+
+  const nextName = validation.name;
+  const idx = state.labels.indexOf(oldLabel);
+  if (idx === -1) {
+    renderLabels();
+    return false;
+  }
+
+  state.labels[idx] = nextName;
+  state.labelTargets = Core.syncLabelTargetsOnRename(state.labelTargets, oldLabel, nextName);
+  saveLabels(state.labels);
+  saveLabelTargets(state.labelTargets);
+
+  if (state.selectedLabel === oldLabel) {
+    state.selectedLabel = nextName;
+  }
+
+  renderLabels();
+  renderTimerLive(Date.now());
+  if (state.currentView === "insights") {
+    renderSubjectBreakdown();
+    renderStudyLog();
+  }
   return true;
 }
 
@@ -1207,6 +2220,9 @@ function deleteLabel(labelToDelete) {
   state.labels = state.labels.filter(function (label) {
     return label !== labelToDelete;
   });
+  if (state.editingLabelName === labelToDelete) {
+    state.editingLabelName = null;
+  }
   state.labelTargets = Core.syncLabelTargetsOnDelete(state.labelTargets, labelToDelete);
   saveLabels(state.labels);
   saveLabelTargets(state.labelTargets);
@@ -1217,8 +2233,10 @@ function deleteLabel(labelToDelete) {
 
   setFeedback(elements.settingsLabelFeedback, "", "");
   renderLabels();
-  renderSubjectBreakdown();
-  renderStudyLog();
+  if (state.currentView === "insights") {
+    renderSubjectBreakdown();
+    renderStudyLog();
+  }
 }
 
 function updateLabelTarget(labelName, rawHours, inputElement) {
@@ -1242,7 +2260,9 @@ function updateLabelTarget(labelName, rawHours, inputElement) {
   state.labelTargets = nextTargets;
   saveLabelTargets(state.labelTargets);
   setFeedback(elements.settingsLabelFeedback, "", "");
-  renderSubjectBreakdown();
+  if (state.currentView === "insights") {
+    renderSubjectBreakdown();
+  }
   return true;
 }
 
@@ -1250,14 +2270,12 @@ function updateExamFromInputs() {
   const rawName = elements.examNameInput.value.trim();
   const rawDate = elements.examDateInput.value.trim();
   const hasAnyValue = rawName.length > 0 || rawDate.length > 0;
-  elements.examClearButton.hidden = !hasAnyValue;
+  elements.examClearButton.hidden = !(hasAnyValue || state.exam !== null);
+  renderExamReadableDate();
 
-  if (!hasAnyValue || rawName.length === 0 || rawDate.length === 0) {
-    state.exam = null;
-    saveExam(null);
+  // Never wipe a saved exam while one field is momentarily cleared during editing.
+  if (rawName.length === 0 || rawDate.length === 0) {
     setFeedback(elements.examFeedback, "", "");
-    renderExamCountdown();
-    renderKpiCards();
     return;
   }
 
@@ -1274,6 +2292,20 @@ function updateExamFromInputs() {
   renderKpiCards();
 }
 
+function handleExamInputsBlur() {
+  const rawName = elements.examNameInput.value.trim();
+  const rawDate = elements.examDateInput.value.trim();
+
+  if (rawName.length === 0 && rawDate.length === 0) {
+    clearExam();
+    return;
+  }
+
+  if (rawName.length > 0 && rawDate.length > 0) {
+    updateExamFromInputs();
+  }
+}
+
 function clearExam() {
   elements.examNameInput.value = "";
   elements.examDateInput.value = "";
@@ -1281,69 +2313,82 @@ function clearExam() {
   state.exam = null;
   saveExam(null);
   setFeedback(elements.examFeedback, "", "");
+  renderExamReadableDate();
   renderExamCountdown();
   renderKpiCards();
 }
 
-function isUsingDefaultLabels() {
-  if (state.labels.length !== DEFAULT_LABELS.length) {
-    return false;
-  }
-  for (let i = 0; i < DEFAULT_LABELS.length; i += 1) {
-    if (state.labels[i].toLowerCase() !== DEFAULT_LABELS[i].toLowerCase()) {
-      return false;
-    }
-  }
-  return true;
-}
+function commitExamPreset(plan) {
+  state.exam = plan.exam;
+  state.goalMinutes = plan.goalMinutes;
+  state.labels = plan.labels.slice();
+  state.labelTargets = Object.assign({}, plan.labelTargets);
 
-function applyExamPreset(presetConfig) {
-  const nextExam = Core.normalizeExam({
-    name: presetConfig.name,
-    date: presetConfig.date,
-  });
-  if (!nextExam) {
-    return;
-  }
-
-  state.exam = nextExam;
   saveExam(state.exam);
+  saveGoalMinutes(state.goalMinutes);
+  saveLabels(state.labels);
+  saveLabelTargets(state.labelTargets);
 
-  if (typeof presetConfig.goalMinutes === "number" && presetConfig.goalMinutes >= 1) {
-    state.goalMinutes = Math.round(presetConfig.goalMinutes);
-    saveGoalMinutes(state.goalMinutes);
-  }
-
-  if (Array.isArray(presetConfig.subjects) && presetConfig.subjects.length > 0) {
-    const cleanIncoming = Core.normalizeLabels(presetConfig.subjects).labels;
-    if (isUsingDefaultLabels()) {
-      state.labels = cleanIncoming;
-    } else {
-      state.labels = Core.mergeLabels(state.labels, cleanIncoming);
-    }
-    saveLabels(state.labels);
-
-    if (state.activeSession === null) {
-      state.selectedLabel = cleanIncoming[0];
-    }
-  }
-
-  if (presetConfig.labelTargets && typeof presetConfig.labelTargets === "object") {
-    const mergedTargets = Object.assign(
-      {},
-      state.labelTargets,
-      Core.normalizeLabelTargets(presetConfig.labelTargets, state.labels)
-    );
-    state.labelTargets = mergedTargets;
-    saveLabelTargets(state.labelTargets);
+  if (state.activeSession === null) {
+    state.selectedLabel = state.labels[0];
   }
 
   elements.examNameInput.value = state.exam.name;
   elements.examDateInput.value = state.exam.date;
+  elements.examClearButton.hidden = false;
   syncGoalPickerInputs();
-  closePresetsDialog();
   renderAll();
+
+  if (state.currentView === "focus") {
+    window.requestAnimationFrame(function () {
+      scrollActiveSubjectPillIntoView();
+    });
+  } else {
+    state.pendingScrollActiveChip = true;
+  }
+
   showToast("Applied " + state.exam.name, { durationMs: TOAST_INFO_DURATION_MS });
+}
+
+function applyExamPreset(presetConfig) {
+  const plan = Core.planExamPresetSwitch(
+    {
+      labels: state.labels,
+      labelTargets: state.labelTargets,
+      goalMinutes: state.goalMinutes,
+      sessions: state.sessions,
+    },
+    presetConfig
+  );
+  if (!plan) {
+    return;
+  }
+
+  closePresetsDialog();
+
+  if (plan.unmatchedSessionSubjects.length > 0) {
+    const shown = plan.unmatchedSessionSubjects.slice(0, 3);
+    const remaining = plan.unmatchedSessionSubjects.length - shown.length;
+    const subjectSummary =
+      remaining > 0 ? shown.join(", ") + " +" + remaining + " more" : shown.join(", ");
+    openConfirmDialog({
+      title: "Switch exam preset?",
+      message:
+        "Switching to " +
+        plan.exam.name +
+        " replaces your active subject list and weekly targets. Past sessions under " +
+        subjectSummary +
+        " stay safe in your Study Log.",
+      confirmLabel: "Switch preset",
+      destructive: false,
+      onConfirm: function () {
+        commitExamPreset(plan);
+      },
+    });
+    return;
+  }
+
+  commitExamPreset(plan);
 }
 
 // ==========================================================================
@@ -1357,6 +2402,8 @@ function exportBackupJson() {
       sessions: state.sessions,
       exam: state.exam,
       labelTargets: state.labelTargets,
+      mockTests: state.mockTests,
+      revisionQueue: state.revisionQueue,
       exportedAt: new Date().toISOString(),
       crypto: window.crypto,
     });
@@ -1381,6 +2428,31 @@ function exportBackupJson() {
   } catch (error) {
     console.warn("Could not export backup JSON:", error);
     setFeedback(elements.backupFeedback, "Could not export backup.", "error");
+  }
+}
+
+function exportSessionsCsv() {
+  try {
+    const csvText = Core.sessionsToCsv(state.sessions);
+    const blob = new Blob([csvText], { type: "text/csv;charset=utf-8" });
+    const objectUrl = URL.createObjectURL(blob);
+    const fileName = "cadence-sessions-" + getLocalDateString(new Date()) + ".csv";
+
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    window.setTimeout(function () {
+      URL.revokeObjectURL(objectUrl);
+    }, 1000);
+
+    setFeedback(elements.backupFeedback, "Exported " + fileName, "success");
+  } catch (error) {
+    console.warn("Could not export CSV:", error);
+    setFeedback(elements.backupFeedback, "Could not export CSV.", "error");
   }
 }
 
@@ -1417,14 +2489,24 @@ function handleImportFileChange(event) {
         sessions: state.sessions,
         exam: state.exam,
         labelTargets: state.labelTargets,
+        mockTests: state.mockTests,
+        revisionQueue: state.revisionQueue,
       },
       validation
     );
-    const summary =
-      preview.addedCount + " new sessions · " +
-      preview.skippedDuplicateCount + " duplicates skipped · " +
-      preview.labels.length + " subjects · " +
-      Core.fmtHours(preview.goalMinutes * 60) + " goal";
+    const summaryParts = [
+      preview.addedCount + " new sessions",
+      preview.skippedDuplicateCount + " duplicates skipped",
+      preview.labels.length + " subjects",
+      Core.fmtHours(preview.goalMinutes * 60) + " goal",
+    ];
+    if (preview.addedMocksCount > 0) {
+      summaryParts.push(preview.addedMocksCount + " mocks");
+    }
+    if (preview.addedRevisionsCount > 0) {
+      summaryParts.push(preview.addedRevisionsCount + " revisions");
+    }
+    const summary = summaryParts.join(" · ");
 
     openConfirmDialog({
       title: "Import backup",
@@ -1439,14 +2521,21 @@ function handleImportFileChange(event) {
             sessions: state.sessions,
             exam: state.exam,
             labelTargets: state.labelTargets,
+            mockTests: state.mockTests,
+            revisionQueue: state.revisionQueue,
           },
           validation
         );
         state.labels = merged.labels;
         state.goalMinutes = merged.goalMinutes;
         state.sessions = merged.sessions;
+        invalidateTodayLoggedCache();
         state.exam = merged.exam;
         state.labelTargets = merged.labelTargets;
+        state.mockTests = merged.mockTests;
+        state.revisionQueue = merged.revisionQueue;
+        state.onboardingCompleted = true;
+
         if (state.activeSession === null && state.labels.indexOf(state.selectedLabel) === -1) {
           state.selectedLabel = state.labels[0];
         }
@@ -1461,9 +2550,12 @@ function handleImportFileChange(event) {
             sessions: state.sessions,
             exam: state.exam,
             labelTargets: state.labelTargets,
+            mockTests: state.mockTests,
+            revisionQueue: state.revisionQueue,
           })
           .then(function (ok) {
             if (ok) {
+              broadcastSync("import");
               state.storageWarnings = [];
               renderStorageWarning();
               const msg =
@@ -1558,90 +2650,84 @@ function resetImmersiveTimer() {
 }
 
 function isAnyDialogOpen() {
-  return (
-    !elements.confirmBackdrop.hidden ||
-    !elements.proWaitlistBackdrop.hidden ||
-    !elements.shortcutsBackdrop.hidden ||
-    !elements.presetsBackdrop.hidden ||
-    !elements.durationBackdrop.hidden
-  );
+  return getActiveOpenDialog() !== null;
 }
 
-function getOpenDialogElement() {
-  if (!elements.confirmBackdrop.hidden) {
-    return elements.confirmBackdrop.querySelector('[role="dialog"]');
-  }
-  if (!elements.proWaitlistBackdrop.hidden) {
-    return elements.proWaitlistBackdrop.querySelector('[role="dialog"]');
-  }
-  if (!elements.shortcutsBackdrop.hidden) {
-    return elements.shortcutsBackdrop.querySelector('[role="dialog"]');
-  }
-  if (!elements.presetsBackdrop.hidden) {
-    return elements.presetsBackdrop.querySelector('[role="dialog"]');
-  }
-  if (!elements.durationBackdrop.hidden) {
-    return elements.durationBackdrop.querySelector('[role="dialog"]');
+function getActiveOpenDialog() {
+  const stack = [
+    elements.confirmBackdrop,
+    elements.mockDialogBackdrop,
+    elements.revisionDialogBackdrop,
+    elements.ticketBackdrop,
+    elements.sessionDialogBackdrop,
+    elements.durationBackdrop,
+    elements.presetsBackdrop,
+    elements.shortcutsBackdrop,
+    elements.onboardingBackdrop,
+  ];
+  for (let i = 0; i < stack.length; i += 1) {
+    const backdrop = stack[i];
+    if (backdrop && !backdrop.hidden) {
+      return backdrop.querySelector('[role="dialog"]') || backdrop;
+    }
   }
   return null;
 }
 
-function setModalBackgroundInert(isInert) {
-  elements.appShell.inert = isInert;
-  elements.tabBar.inert = isInert;
-  elements.toast.inert = isInert;
+function getFocusableElements(container) {
+  if (!container) {
+    return [];
+  }
+  const candidates = container.querySelectorAll(
+    'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  );
+  const visible = [];
+  for (let i = 0; i < candidates.length; i += 1) {
+    const el = candidates[i];
+    if (el.hidden || el.closest("[hidden]")) {
+      continue;
+    }
+    if (el.offsetParent === null && window.getComputedStyle(el).position !== "fixed") {
+      continue;
+    }
+    visible.push(el);
+  }
+  return visible;
 }
 
-function finishClosingDialog() {
-  if (!isAnyDialogOpen()) {
-    setModalBackgroundInert(false);
-  }
-
-  const lastFocusedElement = state.dialogLastFocus;
-  state.dialogLastFocus = null;
-  if (lastFocusedElement && typeof lastFocusedElement.focus === "function") {
-    lastFocusedElement.focus();
-  }
-}
-
-function trapTabInOpenDialog(event) {
+function trapFocusInDialog(event) {
   if (event.key !== "Tab") {
-    return;
+    return false;
   }
-
-  const dialog = getOpenDialogElement();
+  const dialog = getActiveOpenDialog();
   if (!dialog) {
-    return;
+    return false;
   }
-
-  const focusableElements = Array.from(
-    dialog.querySelectorAll(
-      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-    )
-  ).filter(function (element) {
-    return !element.hidden && element.tabIndex >= 0 && element.getClientRects().length > 0;
-  });
-
-  if (focusableElements.length === 0) {
+  const focusable = getFocusableElements(dialog);
+  if (focusable.length === 0) {
     event.preventDefault();
-    dialog.focus();
-    return;
+    return true;
   }
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  const active = document.activeElement;
 
-  const firstElement = focusableElements[0];
-  const lastElement = focusableElements[focusableElements.length - 1];
-  const activeElement = document.activeElement;
-
-  if (!dialog.contains(activeElement)) {
+  if (!dialog.contains(active)) {
     event.preventDefault();
-    (event.shiftKey ? lastElement : firstElement).focus();
-  } else if (event.shiftKey && activeElement === firstElement) {
-    event.preventDefault();
-    lastElement.focus();
-  } else if (!event.shiftKey && activeElement === lastElement) {
-    event.preventDefault();
-    firstElement.focus();
+    (event.shiftKey ? last : first).focus();
+    return true;
   }
+  if (event.shiftKey && active === first) {
+    event.preventDefault();
+    last.focus();
+    return true;
+  }
+  if (!event.shiftKey && active === last) {
+    event.preventDefault();
+    first.focus();
+    return true;
+  }
+  return true;
 }
 
 function openDurationDialog() {
@@ -1653,7 +2739,6 @@ function openDurationDialog() {
   setFeedback(elements.customDurationFeedback, "", "");
   renderTimerModeControls();
   elements.durationBackdrop.hidden = false;
-  setModalBackgroundInert(true);
   elements.timerDisplay.setAttribute("aria-expanded", "true");
   elements.customBlockMinutes.focus();
   elements.customBlockMinutes.select();
@@ -1665,12 +2750,472 @@ function closeDurationDialog() {
   }
   elements.durationBackdrop.hidden = true;
   elements.timerDisplay.setAttribute("aria-expanded", "false");
-  finishClosingDialog();
+  if (state.dialogLastFocus && typeof state.dialogLastFocus.focus === "function") {
+    state.dialogLastFocus.focus();
+  }
+  state.dialogLastFocus = null;
 }
 
-// ======================================================================
-// 7b. Exam Presets Dialog
-// ======================================================================
+// ==========================================================================
+// 7b. First-Time Onboarding Flow
+// ==========================================================================
+function getSelectedOnboardingPreset() {
+  const id = state.onboarding.examPresetId;
+  if (!id || id === "custom") {
+    return null;
+  }
+  for (let i = 0; i < Core.EXAM_PRESETS.length; i += 1) {
+    if (Core.EXAM_PRESETS[i].id === id) {
+      return Core.EXAM_PRESETS[i];
+    }
+  }
+  return null;
+}
+
+function syncOnboardingSubjectsFromPreset() {
+  const preset = getSelectedOnboardingPreset();
+  if (preset) {
+    state.onboarding.subjects = preset.subjects.slice();
+    state.onboarding.selectedSubjects = preset.subjects.slice();
+    if ([120, 240, 360, 480].indexOf(preset.goalMinutes) !== -1) {
+      state.onboarding.goalChoice = String(preset.goalMinutes);
+    } else {
+      const hm = Core.minutesToHoursMinutes(preset.goalMinutes);
+      state.onboarding.goalChoice = "custom";
+      state.onboarding.customGoalHours = hm.hours;
+      state.onboarding.customGoalMinutes = hm.minutes;
+    }
+  } else {
+    state.onboarding.subjects = ["General"];
+    state.onboarding.selectedSubjects = ["General"];
+    state.onboarding.goalChoice = "240";
+    state.onboarding.customGoalHours = 4;
+    state.onboarding.customGoalMinutes = 0;
+  }
+  state.onboarding.subjectsCustomized = false;
+}
+
+function renderOnboardingThemeTiles() {
+  for (let i = 0; i < elements.obThemeButtons.length; i += 1) {
+    const btn = elements.obThemeButtons[i];
+    const choice = btn.getAttribute("data-ob-theme");
+    btn.setAttribute("aria-pressed", choice === state.onboarding.theme ? "true" : "false");
+  }
+}
+
+function renderOnboardingExamGrid() {
+  elements.obExamGrid.textContent = "";
+
+  for (let i = 0; i < Core.EXAM_PRESETS.length; i += 1) {
+    const preset = Core.EXAM_PRESETS[i];
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "ob-exam-card";
+    card.setAttribute("data-ob-exam", preset.id);
+    card.setAttribute("aria-pressed", state.onboarding.examPresetId === preset.id ? "true" : "false");
+
+    const title = document.createElement("span");
+    title.className = "ob-exam-short";
+    title.textContent = preset.shortName;
+
+    const sub = document.createElement("span");
+    sub.className = "ob-exam-sub";
+    sub.textContent = preset.name;
+
+    card.appendChild(title);
+    card.appendChild(sub);
+    card.addEventListener("click", function () {
+      state.onboarding.examPresetId = preset.id;
+      syncOnboardingSubjectsFromPreset();
+      setFeedback(elements.obStep2Feedback, "", "");
+      renderOnboardingExamGrid();
+    });
+    elements.obExamGrid.appendChild(card);
+  }
+
+  const customCard = document.createElement("button");
+  customCard.type = "button";
+  customCard.className = "ob-exam-card";
+  customCard.setAttribute("data-ob-exam", "custom");
+  customCard.setAttribute("aria-pressed", state.onboarding.examPresetId === "custom" ? "true" : "false");
+
+  const cTitle = document.createElement("span");
+  cTitle.className = "ob-exam-short";
+  cTitle.textContent = "Custom";
+
+  const cSub = document.createElement("span");
+  cSub.className = "ob-exam-sub";
+  cSub.textContent = "Own exam";
+
+  customCard.appendChild(cTitle);
+  customCard.appendChild(cSub);
+  customCard.addEventListener("click", function () {
+    state.onboarding.examPresetId = "custom";
+    syncOnboardingSubjectsFromPreset();
+    setFeedback(elements.obStep2Feedback, "", "");
+    renderOnboardingExamGrid();
+    elements.obCustomExamInput.focus();
+  });
+  elements.obExamGrid.appendChild(customCard);
+
+  elements.obCustomExamWrap.hidden = state.onboarding.examPresetId !== "custom";
+}
+
+function renderOnboardingSubjects() {
+  elements.obSubjectsList.textContent = "";
+  for (let i = 0; i < state.onboarding.subjects.length; i += 1) {
+    const subjectName = state.onboarding.subjects[i];
+    const isSelected = state.onboarding.selectedSubjects.indexOf(subjectName) !== -1;
+
+    const pill = document.createElement("button");
+    pill.type = "button";
+    pill.className = "ob-subject-pill";
+    pill.textContent = subjectName;
+    pill.setAttribute("aria-pressed", isSelected ? "true" : "false");
+    pill.addEventListener("click", function () {
+      const idx = state.onboarding.selectedSubjects.indexOf(subjectName);
+      if (idx !== -1) {
+        if (state.onboarding.selectedSubjects.length <= 1) {
+          setFeedback(elements.obStep3Feedback, "Keep at least one subject selected.", "error");
+          return;
+        }
+        state.onboarding.selectedSubjects.splice(idx, 1);
+      } else {
+        state.onboarding.selectedSubjects.push(subjectName);
+      }
+      state.onboarding.subjectsCustomized = true;
+      setFeedback(elements.obStep3Feedback, "", "");
+      renderOnboardingSubjects();
+    });
+    elements.obSubjectsList.appendChild(pill);
+  }
+}
+
+function renderOnboardingGoalControls() {
+  for (let i = 0; i < elements.obGoalButtons.length; i += 1) {
+    const btn = elements.obGoalButtons[i];
+    const val = btn.getAttribute("data-ob-goal");
+    btn.setAttribute("aria-pressed", val === state.onboarding.goalChoice ? "true" : "false");
+  }
+  const isCustom = state.onboarding.goalChoice === "custom";
+  elements.obCustomGoalWrap.hidden = !isCustom;
+  if (isCustom) {
+    elements.obGoalHours.value = Core.padTwoDigits(state.onboarding.customGoalHours);
+    elements.obGoalMinutes.value = Core.padTwoDigits(state.onboarding.customGoalMinutes);
+  }
+}
+
+function createInstallStepIcon(iconName) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "ob-step-icon");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.75");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+
+  const specs = {
+    share: [
+      ["path", { d: "M12 3v12" }],
+      ["polyline", { points: "7 8 12 3 17 8" }],
+      ["path", { d: "M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" }],
+    ],
+    "plus-square": [
+      ["rect", { x: "3", y: "3", width: "18", height: "18", rx: "3" }],
+      ["line", { x1: "12", y1: "8", x2: "12", y2: "16" }],
+      ["line", { x1: "8", y1: "12", x2: "16", y2: "12" }],
+    ],
+    "dots-vertical": [
+      ["circle", { cx: "12", cy: "5", r: "1.5", fill: "currentColor", stroke: "none" }],
+      ["circle", { cx: "12", cy: "12", r: "1.5", fill: "currentColor", stroke: "none" }],
+      ["circle", { cx: "12", cy: "19", r: "1.5", fill: "currentColor", stroke: "none" }],
+    ],
+    download: [
+      ["path", { d: "M12 3v12" }],
+      ["polyline", { points: "7 10 12 15 17 10" }],
+      ["path", { d: "M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" }],
+    ],
+    "install-bar": [
+      ["rect", { x: "3", y: "4", width: "18", height: "13", rx: "2" }],
+      ["path", { d: "M12 7v6" }],
+      ["polyline", { points: "9.5 10.5 12 13 14.5 10.5" }],
+      ["line", { x1: "8", y1: "20", x2: "16", y2: "20" }],
+    ],
+    menu: [
+      ["line", { x1: "4", y1: "7", x2: "20", y2: "7" }],
+      ["line", { x1: "4", y1: "12", x2: "20", y2: "12" }],
+      ["line", { x1: "4", y1: "17", x2: "20", y2: "17" }],
+    ],
+  };
+
+  const primitives = specs[iconName] || specs.menu;
+  for (let i = 0; i < primitives.length; i += 1) {
+    const el = document.createElementNS(SVG_NS, primitives[i][0]);
+    const attrs = primitives[i][1];
+    const keys = Object.keys(attrs);
+    for (let j = 0; j < keys.length; j += 1) {
+      el.setAttribute(keys[j], attrs[keys[j]]);
+    }
+    svg.appendChild(el);
+  }
+  return svg;
+}
+
+function getInstallGuideSteps(platform) {
+  if (platform === "ios") {
+    return [
+      {
+        icon: "share",
+        segments: [
+          ["strong", "Tap Share"],
+          ["text", " at the bottom of Safari"],
+        ],
+      },
+      {
+        icon: "plus-square",
+        segments: [["strong", 'Tap "Add to Home Screen"']],
+      },
+    ];
+  }
+  if (platform === "android") {
+    return [
+      {
+        icon: "dots-vertical",
+        segments: [
+          ["strong", "Tap the menu"],
+          ["text", " in the top-right corner"],
+        ],
+      },
+      {
+        icon: "download",
+        segments: [
+          ["strong", 'Tap "Install app"'],
+          ["text", " or "],
+          ["strong", '"Add to Home screen"'],
+        ],
+      },
+    ];
+  }
+  return [
+    {
+      icon: "install-bar",
+      segments: [
+        ["strong", "Click the Install icon"],
+        ["text", " in your address bar"],
+      ],
+    },
+    {
+      icon: "menu",
+      segments: [
+        ["strong", "Or open the browser menu"],
+        ["text", " and click "],
+        ["strong", '"Install Cadence"'],
+      ],
+    },
+  ];
+}
+
+function renderOnboardingInstallStep() {
+  const hasPrompt = !isAppInstalled() && state.deferredInstallPrompt !== null;
+  elements.obInstallPromptWrap.hidden = !hasPrompt;
+
+  if (hasPrompt) {
+    elements.obInstallGuideCard.hidden = true;
+    elements.obInstallGuideCard.textContent = "";
+    elements.obInstallGuideCard.removeAttribute("data-platform");
+    return;
+  }
+
+  const platform = Core.detectInstallPlatform(
+    window.navigator.userAgent,
+    window.navigator.maxTouchPoints
+  );
+  const steps = getInstallGuideSteps(platform);
+  elements.obInstallGuideCard.textContent = "";
+  elements.obInstallGuideCard.setAttribute("data-platform", platform);
+
+  for (let i = 0; i < steps.length; i += 1) {
+    const step = steps[i];
+    const row = document.createElement("div");
+    row.className = "ob-install-guide-step";
+    row.setAttribute("role", "listitem");
+
+    const num = document.createElement("span");
+    num.className = "ob-step-num tabular-nums";
+    num.textContent = String(i + 1);
+
+    const icon = createInstallStepIcon(step.icon);
+
+    const copy = document.createElement("span");
+    copy.className = "ob-step-copy";
+    for (let j = 0; j < step.segments.length; j += 1) {
+      const part = step.segments[j];
+      if (part[0] === "strong") {
+        const strong = document.createElement("strong");
+        strong.textContent = part[1];
+        copy.appendChild(strong);
+      } else {
+        copy.appendChild(document.createTextNode(part[1]));
+      }
+    }
+
+    row.appendChild(num);
+    row.appendChild(icon);
+    row.appendChild(copy);
+    elements.obInstallGuideCard.appendChild(row);
+  }
+
+  elements.obInstallGuideCard.hidden = false;
+}
+
+function setOnboardingStep(stepNumber) {
+  const stepCount = Core.getOnboardingStepCount(isAppInstalled());
+  const clampedStep = Math.min(stepCount, Math.max(1, stepNumber));
+  state.onboarding.step = clampedStep;
+
+  for (let i = 1; i <= 4; i += 1) {
+    elements.obSteps[i].hidden = i !== clampedStep;
+  }
+  for (let i = 0; i < elements.onboardingSegments.length; i += 1) {
+    const segNum = Number(elements.onboardingSegments[i].getAttribute("data-ob-seg"));
+    elements.onboardingSegments[i].hidden = segNum > stepCount;
+    elements.onboardingSegments[i].classList.toggle("is-active", segNum <= clampedStep);
+  }
+
+  elements.obFinishButton.textContent = stepCount === 3 ? "Start Focusing" : "Continue";
+
+  if (clampedStep === 1) {
+    renderOnboardingThemeTiles();
+  } else if (clampedStep === 2) {
+    renderOnboardingExamGrid();
+    elements.obCustomExamInput.value = state.onboarding.customExamName;
+    elements.obExamDateInput.value = state.onboarding.examDate;
+  } else if (clampedStep === 3) {
+    renderOnboardingSubjects();
+    renderOnboardingGoalControls();
+  } else if (clampedStep === 4) {
+    renderOnboardingInstallStep();
+  }
+  elements.onboardingBackdrop.scrollTop = 0;
+}
+
+function openOnboarding() {
+  state.onboarding.step = 1;
+  state.onboarding.theme = state.themePreference === "light" || state.themePreference === "system"
+    ? state.themePreference
+    : "dark";
+  state.onboarding.examPresetId = null;
+  state.onboarding.customExamName = "";
+  state.onboarding.examDate = "";
+  state.onboarding.subjects = ["General"];
+  state.onboarding.selectedSubjects = ["General"];
+  state.onboarding.subjectsCustomized = false;
+  state.onboarding.goalChoice = "240";
+  state.onboarding.customGoalHours = 4;
+  state.onboarding.customGoalMinutes = 0;
+
+  document.body.classList.add("is-onboarding");
+  elements.onboardingBackdrop.hidden = false;
+  setOnboardingStep(1);
+}
+
+function closeOnboarding() {
+  elements.onboardingBackdrop.hidden = true;
+  document.body.classList.remove("is-onboarding");
+}
+
+function skipOnboarding() {
+  state.onboardingCompleted = true;
+  saveOnboardingCompleted(true);
+  applyThemePreference(state.onboarding.theme || "dark");
+  if (state.labels.length === 0) {
+    state.labels = ["General"];
+    saveLabels(state.labels);
+  }
+  state.selectedLabel = state.labels[0];
+  closeOnboarding();
+  renderAll();
+  maybeRequestPersistentStorage();
+}
+
+function saveOnboardingPreferences() {
+  const chosenSubjects = state.onboarding.selectedSubjects.slice();
+  if (chosenSubjects.length === 0) {
+    setFeedback(elements.obStep3Feedback, "Select at least one subject.", "error");
+    return false;
+  }
+
+  let nextGoalMinutes = 240;
+  if (state.onboarding.goalChoice === "custom") {
+    const parsedGoal = Core.hoursMinutesToMinutes(
+      elements.obGoalHours.value,
+      elements.obGoalMinutes.value
+    );
+    if (!parsedGoal.valid) {
+      setFeedback(elements.obStep3Feedback, parsedGoal.error, "error");
+      return false;
+    }
+    nextGoalMinutes = parsedGoal.totalMinutes;
+  } else {
+    nextGoalMinutes = Number(state.onboarding.goalChoice) || 240;
+  }
+
+  const preset = getSelectedOnboardingPreset();
+  const examName = preset
+    ? preset.name
+    : state.onboarding.examPresetId === "custom"
+      ? state.onboarding.customExamName.trim()
+      : "";
+  const examDate = state.onboarding.examDate.trim();
+  const nextExam =
+    examName.length > 0 && Core.isValidDateString(examDate)
+      ? { name: examName, date: examDate }
+      : null;
+
+  applyThemePreference(state.onboarding.theme || "dark");
+  state.labels = chosenSubjects;
+  state.selectedLabel = chosenSubjects[0];
+  state.goalMinutes = nextGoalMinutes;
+  state.exam = nextExam;
+  state.labelTargets = preset
+    ? Core.normalizeLabelTargets(preset.labelTargets, chosenSubjects)
+    : {};
+
+  saveLabels(state.labels);
+  saveGoalMinutes(state.goalMinutes);
+  saveExam(state.exam);
+  saveLabelTargets(state.labelTargets);
+
+  elements.examNameInput.value = state.exam ? state.exam.name : "";
+  elements.examDateInput.value = state.exam ? state.exam.date : "";
+  syncGoalPickerInputs();
+  renderAll();
+  return true;
+}
+
+function completeOnboardingToFocus() {
+  state.onboardingCompleted = true;
+  saveOnboardingCompleted(true);
+  closeOnboarding();
+  state.pendingScrollActiveChip = true;
+  switchView("focus");
+  renderAll();
+  maybeRequestPersistentStorage();
+}
+
+function finishOnboarding() {
+  if (!saveOnboardingPreferences()) {
+    return;
+  }
+  if (isAppInstalled()) {
+    completeOnboardingToFocus();
+  } else {
+    setOnboardingStep(4);
+  }
+}
+
 function renderPresetsGrid() {
   elements.presetsGrid.textContent = "";
 
@@ -1746,7 +3291,6 @@ function openPresetsDialog() {
   elements.presetsGrid.hidden = false;
   elements.customPresetForm.hidden = true;
   elements.presetsBackdrop.hidden = false;
-  setModalBackgroundInert(true);
   elements.presetsCloseButton.focus();
 }
 
@@ -1755,7 +3299,10 @@ function closePresetsDialog() {
     return;
   }
   elements.presetsBackdrop.hidden = true;
-  finishClosingDialog();
+  if (state.dialogLastFocus && typeof state.dialogLastFocus.focus === "function") {
+    state.dialogLastFocus.focus();
+  }
+  state.dialogLastFocus = null;
 }
 
 function openShortcutsDialog() {
@@ -1764,7 +3311,6 @@ function openShortcutsDialog() {
   }
   state.dialogLastFocus = document.activeElement;
   elements.shortcutsBackdrop.hidden = false;
-  setModalBackgroundInert(true);
   elements.shortcutsCloseButton.focus();
 }
 
@@ -1773,25 +3319,10 @@ function closeShortcutsDialog() {
     return;
   }
   elements.shortcutsBackdrop.hidden = true;
-  finishClosingDialog();
-}
-
-function openProWaitlistDialog() {
-  if (!elements.proWaitlistBackdrop.hidden) {
-    return;
+  if (state.dialogLastFocus && typeof state.dialogLastFocus.focus === "function") {
+    state.dialogLastFocus.focus();
   }
-  state.dialogLastFocus = document.activeElement;
-  elements.proWaitlistBackdrop.hidden = false;
-  setModalBackgroundInert(true);
-  elements.proWaitlistCloseButton.focus();
-}
-
-function closeProWaitlistDialog() {
-  if (elements.proWaitlistBackdrop.hidden) {
-    return;
-  }
-  elements.proWaitlistBackdrop.hidden = true;
-  finishClosingDialog();
+  state.dialogLastFocus = null;
 }
 
 function openConfirmDialog(options) {
@@ -1804,14 +3335,621 @@ function openConfirmDialog(options) {
     ? "btn btn-danger-solid"
     : "btn btn-primary";
   elements.confirmBackdrop.hidden = false;
-  setModalBackgroundInert(true);
   elements.confirmCancelButton.focus();
 }
 
 function closeConfirmDialog() {
   elements.confirmBackdrop.hidden = true;
   state.dialogOnConfirm = null;
-  finishClosingDialog();
+  if (state.dialogLastFocus && typeof state.dialogLastFocus.focus === "function") {
+    state.dialogLastFocus.focus();
+  }
+  state.dialogLastFocus = null;
+}
+
+// ==========================================================================
+// 7c. Manual Session Entry & Edit Modal
+// ==========================================================================
+function renderManualSessionMode() {
+  for (let i = 0; i < elements.manualModeButtons.length; i += 1) {
+    const btn = elements.manualModeButtons[i];
+    const mode = btn.getAttribute("data-manual-mode");
+    btn.setAttribute("aria-pressed", mode === state.manualSessionMode ? "true" : "false");
+  }
+}
+
+function renderManualDurationChips() {
+  const current = String(elements.manualSessionMinutes.value || "").trim();
+  for (let i = 0; i < elements.manualDurationChips.length; i += 1) {
+    const chip = elements.manualDurationChips[i];
+    const val = chip.getAttribute("data-manual-duration");
+    chip.classList.toggle("is-active", val === current);
+  }
+}
+
+function populateManualSubjectOptions(selectedSubject) {
+  elements.manualSessionSubject.textContent = "";
+  const options = state.labels.slice();
+  if (selectedSubject && !Core.hasLabelCaseInsensitive(options, selectedSubject)) {
+    options.push(selectedSubject);
+  }
+  for (let i = 0; i < options.length; i += 1) {
+    const opt = document.createElement("option");
+    opt.value = options[i];
+    opt.textContent = options[i];
+    if (options[i] === selectedSubject) {
+      opt.selected = true;
+    }
+    elements.manualSessionSubject.appendChild(opt);
+  }
+}
+
+function openSessionDialog(sessionToEdit) {
+  state.dialogLastFocus = document.activeElement;
+  setFeedback(elements.manualSessionFeedback, "", "");
+
+  if (sessionToEdit && sessionToEdit.id) {
+    state.editingSessionId = sessionToEdit.id;
+    elements.sessionDialogTitle.textContent = "Edit session";
+    elements.manualSessionSaveButton.textContent = "Save changes";
+    populateManualSubjectOptions(sessionToEdit.label);
+    elements.manualSessionDate.value = sessionToEdit.date;
+    elements.manualSessionMinutes.value = String(
+      Math.max(1, Math.round(sessionToEdit.durationSeconds / 60))
+    );
+    state.manualSessionMode = Core.normalizeSessionMode(sessionToEdit.mode);
+    elements.manualSessionNote.value = Core.normalizeSessionNote(sessionToEdit.note);
+  } else {
+    state.editingSessionId = null;
+    elements.sessionDialogTitle.textContent = "Log offline session";
+    elements.manualSessionSaveButton.textContent = "Save offline session";
+    const defaultLabel = state.selectedLabel || state.labels[0] || "General";
+    populateManualSubjectOptions(defaultLabel);
+    elements.manualSessionDate.value = getLocalDateString(new Date());
+    elements.manualSessionMinutes.value = "45";
+    state.manualSessionMode = state.selectedMode || null;
+    elements.manualSessionNote.value = "";
+  }
+
+  renderManualSessionMode();
+  renderManualDurationChips();
+  elements.sessionDialogBackdrop.hidden = false;
+  elements.manualSessionMinutes.focus();
+  elements.manualSessionMinutes.select();
+}
+
+function closeSessionDialog() {
+  if (elements.sessionDialogBackdrop.hidden) {
+    return;
+  }
+  elements.sessionDialogBackdrop.hidden = true;
+  state.editingSessionId = null;
+  if (state.dialogLastFocus && typeof state.dialogLastFocus.focus === "function") {
+    state.dialogLastFocus.focus();
+  }
+  state.dialogLastFocus = null;
+}
+
+function submitManualSessionForm(event) {
+  event.preventDefault();
+  const payload = {
+    label: elements.manualSessionSubject.value,
+    date: elements.manualSessionDate.value,
+    durationMinutes: elements.manualSessionMinutes.value,
+    mode: state.manualSessionMode,
+    note: elements.manualSessionNote.value,
+  };
+
+  if (state.editingSessionId) {
+    let existingIndex = -1;
+    for (let i = 0; i < state.sessions.length; i += 1) {
+      if (state.sessions[i].id === state.editingSessionId) {
+        existingIndex = i;
+        break;
+      }
+    }
+    if (existingIndex === -1) {
+      setFeedback(elements.manualSessionFeedback, "That session no longer exists.", "error");
+      return;
+    }
+
+    const updatedResult = Core.updateSessionRecord(state.sessions[existingIndex], payload);
+    if (!updatedResult.valid) {
+      setFeedback(elements.manualSessionFeedback, updatedResult.error, "error");
+      return;
+    }
+
+    state.sessions[existingIndex] = updatedResult.session;
+    invalidateTodayLoggedCache();
+    persistSessionPut(updatedResult.session);
+    closeSessionDialog();
+    renderAll();
+    showToast(
+      "Updated " + updatedResult.session.label + " · " + Core.fmtSessionDur(updatedResult.session.durationSeconds),
+      { durationMs: TOAST_INFO_DURATION_MS }
+    );
+    return;
+  }
+
+  const createdResult = Core.createManualSessionRecord(payload, {
+    crypto: window.crypto,
+    nowMs: Date.now(),
+  });
+  if (!createdResult.valid) {
+    setFeedback(elements.manualSessionFeedback, createdResult.error, "error");
+    return;
+  }
+
+  state.sessions.push(createdResult.session);
+  invalidateTodayLoggedCache();
+  persistSessionPut(createdResult.session);
+  closeSessionDialog();
+  renderAll();
+  maybeRequestPersistentStorage();
+  showToast(
+    "Logged " + createdResult.session.label + " · " + Core.fmtSessionDur(createdResult.session.durationSeconds),
+    { durationMs: TOAST_INFO_DURATION_MS }
+  );
+}
+
+// ==========================================================================
+// 7d. Daily Study Ticket (Shareable Client-Side Canvas PNG)
+// ==========================================================================
+function getResolvedTheme() {
+  const attr = document.documentElement.getAttribute("data-theme");
+  if (attr === "light" || attr === "dark") {
+    return attr;
+  }
+  if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) {
+    return "light";
+  }
+  return "dark";
+}
+
+function revokeTicketObjectUrl() {
+  if (state.ticketObjectUrl) {
+    try {
+      URL.revokeObjectURL(state.ticketObjectUrl);
+    } catch (err) {
+      // Ignore revoke errors
+    }
+    state.ticketObjectUrl = "";
+  }
+}
+
+function drawRoundedRectPath(ctx, x, y, width, height, radius) {
+  const r = Math.min(radius, width / 2, height / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + width, y, x + width, y + height, r);
+  ctx.arcTo(x + width, y + height, x, y + height, r);
+  ctx.arcTo(x, y + height, x, y, r);
+  ctx.arcTo(x, y, x + width, y, r);
+  ctx.closePath();
+}
+
+function truncateCanvasText(ctx, text, maxWidth) {
+  if (ctx.measureText(text).width <= maxWidth) {
+    return text;
+  }
+  let truncated = text;
+  while (truncated.length > 1 && ctx.measureText(truncated + "…").width > maxWidth) {
+    truncated = truncated.slice(0, -1);
+  }
+  return truncated + "…";
+}
+
+function drawCadenceLogoMark(ctx, x, y, size) {
+  const scale = size / 64;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+
+  // Rounded badge (#181A1D) matching favicon.svg
+  drawRoundedRectPath(ctx, 0, 0, 64, 64, 16);
+  ctx.fillStyle = "#181A1D";
+  ctx.fill();
+
+  // Open C-clock arc (#E84A27) from +37.5° to -37.5° going CCW (major arc)
+  const startAngle = (-37.5 * Math.PI) / 180;
+  const endAngle = (37.5 * Math.PI) / 180;
+  ctx.beginPath();
+  ctx.arc(32, 32, 19, startAngle, endAngle, true);
+  ctx.strokeStyle = "#E84A27";
+  ctx.lineWidth = 8;
+  ctx.lineCap = "butt";
+  ctx.stroke();
+
+  // Minute & hour hands
+  ctx.strokeStyle = "#E84A27";
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(32, 32);
+  ctx.lineTo(32, 20.5);
+  ctx.moveTo(32, 32);
+  ctx.lineTo(39.45, 27.7);
+  ctx.stroke();
+
+  // Center pivot dot
+  ctx.beginPath();
+  ctx.arc(32, 32, 2.3, 0, Math.PI * 2);
+  ctx.fillStyle = "#E84A27";
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawTicketDivider(ctx, x1, x2, y, color, dashed) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  if (dashed) {
+    ctx.setLineDash([8, 8]);
+  }
+  ctx.beginPath();
+  ctx.moveTo(x1, y);
+  ctx.lineTo(x2, y);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function renderStudyTicketCanvas(ticketData, themeMode) {
+  const isLight = themeMode === "light";
+  const palette = isLight
+    ? {
+        bg: "#F4F1EA",
+        surface: "#FCFBF8",
+        surface2: "#EDE8DC",
+        border: "#DCD6C8",
+        dash: "#C9C1B0",
+        text: "#161616",
+        muted: "#6A665E",
+        accent: "#C43C1A",
+        accentSoft: "rgba(196, 60, 26, 0.10)",
+      }
+    : {
+        bg: "#111214",
+        surface: "#181A1D",
+        surface2: "#22252A",
+        border: "#2B2F36",
+        dash: "#343842",
+        text: "#F2EFE9",
+        muted: "#8E9197",
+        accent: "#E84A27",
+        accentSoft: "rgba(232, 74, 39, 0.14)",
+      };
+
+  const width = 960;
+  const subjectCount = Math.max(0, ticketData.topSubjects.length);
+  const subjectsBlockHeight = subjectCount > 0 ? 74 + subjectCount * 78 : 80;
+  const examBadgeHeight = ticketData.examBadgeText ? 74 : 0;
+  const splitHeight = ticketData.hasOffline && ticketData.splitText ? 34 : 0;
+  const height = 740 + examBadgeHeight + splitHeight + subjectsBlockHeight;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+
+  const monoFont = '"Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
+  const sansFont = '"Geist", system-ui, -apple-system, sans-serif';
+
+  // Outer desk backdrop
+  ctx.fillStyle = palette.bg;
+  ctx.fillRect(0, 0, width, height);
+
+  // Printed receipt sheet
+  const padX = 56;
+  const padY = 56;
+  const cardX = padX;
+  const cardY = padY;
+  const cardW = width - padX * 2;
+  const cardH = height - padY * 2;
+
+  drawRoundedRectPath(ctx, cardX, cardY, cardW, cardH, 24);
+  ctx.fillStyle = palette.surface;
+  ctx.fill();
+  ctx.strokeStyle = palette.border;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  const innerX = cardX + 56;
+  const innerRight = cardX + cardW - 56;
+  const innerW = innerRight - innerX;
+  let y = cardY + 56;
+
+  // Header: Cadence C-clock mark + "CADENCE" + human-readable date
+  drawCadenceLogoMark(ctx, innerX, y, 48);
+
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = palette.text;
+  ctx.font = "600 22px " + monoFont;
+  ctx.textAlign = "left";
+  ctx.fillText("CADENCE", innerX + 64, y + 25);
+
+  ctx.fillStyle = palette.muted;
+  ctx.font = "500 20px " + monoFont;
+  ctx.textAlign = "right";
+  ctx.fillText(ticketData.dateLabel, innerRight, y + 25);
+
+  y += 82;
+  drawTicketDivider(ctx, innerX, innerRight, y, palette.dash, true);
+  y += 40;
+
+  // Optional Exam Countdown Badge
+  if (ticketData.examBadgeText) {
+    ctx.font = "600 18px " + monoFont;
+    const badgeText = truncateCanvasText(ctx, ticketData.examBadgeText, innerW - 44);
+    const badgeW = Math.min(innerW, ctx.measureText(badgeText).width + 36);
+    const badgeH = 44;
+    drawRoundedRectPath(ctx, innerX, y, badgeW, badgeH, 999);
+    ctx.fillStyle = palette.accentSoft;
+    ctx.fill();
+    ctx.strokeStyle = palette.accent;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.fillStyle = palette.accent;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(badgeText, innerX + 18, y + badgeH / 2 + 1);
+    y += 74;
+  }
+
+  // Scope label
+  ctx.fillStyle = palette.muted;
+  ctx.font = "600 18px " + monoFont;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.fillText(ticketData.scopeLabel, innerX, y);
+  y += 34;
+
+  // Oversized monospace total study time
+  ctx.fillStyle = palette.text;
+  ctx.font = "600 124px " + monoFont;
+  ctx.fillText(ticketData.totalFormatted, innerX - 4, y);
+  y += 148;
+
+  // Goal progress bar
+  const barH = 14;
+  const fillFraction = Math.min(1, ticketData.goalSeconds > 0 ? ticketData.totalSeconds / ticketData.goalSeconds : 0);
+  drawRoundedRectPath(ctx, innerX, y, innerW, barH, 999);
+  ctx.fillStyle = palette.surface2;
+  ctx.fill();
+  if (fillFraction > 0) {
+    drawRoundedRectPath(ctx, innerX, y, Math.max(barH, innerW * fillFraction), barH, 999);
+    ctx.fillStyle = palette.accent;
+    ctx.fill();
+  }
+  y += 32;
+
+  // Goal completion + streak row
+  ctx.font = "500 22px " + monoFont;
+  ctx.fillStyle = palette.text;
+  ctx.textAlign = "left";
+  ctx.fillText(
+    "Goal " + ticketData.goalRatioText + " (" + ticketData.goalPercent + "%)",
+    innerX,
+    y
+  );
+
+  if (ticketData.streakDays >= 1) {
+    ctx.textAlign = "right";
+    ctx.fillStyle = palette.accent;
+    ctx.fillText(ticketData.streakDays + "d streak", innerRight, y);
+  }
+  y += 38;
+
+  // Explicit Timed vs. Offline breakout when offline sessions are present
+  if (ticketData.hasOffline && ticketData.splitText) {
+    ctx.font = "500 18px " + monoFont;
+    ctx.fillStyle = palette.muted;
+    ctx.textAlign = "left";
+    ctx.fillText(ticketData.splitText, innerX, y);
+    y += 34;
+  } else {
+    y += 18;
+  }
+
+  drawTicketDivider(ctx, innerX, innerRight, y, palette.dash, true);
+  y += 40;
+
+  // Top Subjects section
+  ctx.textAlign = "left";
+  ctx.fillStyle = palette.muted;
+  ctx.font = "600 17px " + monoFont;
+  ctx.fillText(
+    ticketData.scope === "today" ? "SUBJECTS TODAY" : "TOP SUBJECTS · 7D",
+    innerX,
+    y
+  );
+
+  const countLabel = formatSessionCount(ticketData.sessionCount);
+  ctx.textAlign = "right";
+  ctx.fillText(countLabel.toUpperCase(), innerRight, y);
+  y += 42;
+
+  if (subjectCount === 0) {
+    ctx.textAlign = "left";
+    ctx.fillStyle = palette.muted;
+    ctx.font = "500 24px " + sansFont;
+    ctx.fillText("No logged sessions yet", innerX, y);
+    y += 46;
+  } else {
+    for (let i = 0; i < ticketData.topSubjects.length; i += 1) {
+      const row = ticketData.topSubjects[i];
+      const inkHex = isLight ? row.lightHex : row.darkHex;
+
+      // Dot + subject name
+      ctx.beginPath();
+      ctx.arc(innerX + 8, y + 14, 7, 0, Math.PI * 2);
+      ctx.fillStyle = inkHex;
+      ctx.fill();
+
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      ctx.fillStyle = palette.text;
+      ctx.font = "500 26px " + sansFont;
+      const safeName = truncateCanvasText(ctx, row.label, innerW - 180);
+      ctx.fillText(safeName, innerX + 28, y);
+
+      ctx.textAlign = "right";
+      ctx.font = "600 24px " + monoFont;
+      ctx.fillStyle = palette.text;
+      ctx.fillText(row.formatted, innerRight, y + 2);
+
+      // Subject Ink bar
+      const subBarY = y + 40;
+      const subBarH = 8;
+      drawRoundedRectPath(ctx, innerX, subBarY, innerW, subBarH, 999);
+      ctx.fillStyle = palette.surface2;
+      ctx.fill();
+
+      const subW = Math.max(subBarH, innerW * Math.min(1, Math.max(0.03, row.fraction)));
+      drawRoundedRectPath(ctx, innerX, subBarY, subW, subBarH, 999);
+      ctx.fillStyle = inkHex;
+      ctx.fill();
+
+      y += 78;
+    }
+  }
+
+  // Footer
+  const footerY = cardY + cardH - 86;
+  drawTicketDivider(ctx, innerX, innerRight, footerY - 22, palette.dash, true);
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = palette.muted;
+  ctx.font = "500 20px " + monoFont;
+  ctx.fillText(ticketData.footerText, width / 2, footerY + 18);
+
+  return canvas;
+}
+
+function renderTicketThemeButtons() {
+  for (let i = 0; i < elements.ticketThemeButtons.length; i += 1) {
+    const btn = elements.ticketThemeButtons[i];
+    const theme = btn.getAttribute("data-ticket-theme");
+    btn.setAttribute("aria-pressed", theme === state.ticketTheme ? "true" : "false");
+  }
+}
+
+async function generateAndPreviewTicket() {
+  if (!state.ticketData) {
+    return;
+  }
+  renderTicketThemeButtons();
+
+  // Wait briefly for self-hosted fonts so canvas typography matches the UI.
+  if (document.fonts && document.fonts.ready) {
+    try {
+      await Promise.race([
+        document.fonts.ready,
+        new Promise(function (resolve) {
+          window.setTimeout(resolve, 400);
+        }),
+      ]);
+    } catch (err) {
+      // Proceed with fallback fonts if font loading throws.
+    }
+  }
+
+  const canvas = renderStudyTicketCanvas(state.ticketData, state.ticketTheme);
+  revokeTicketObjectUrl();
+  state.ticketBlob = null;
+
+  if (typeof canvas.toBlob === "function") {
+    await new Promise(function (resolve) {
+      canvas.toBlob(function (blob) {
+        if (blob) {
+          state.ticketBlob = blob;
+          state.ticketObjectUrl = URL.createObjectURL(blob);
+          elements.ticketPreviewImg.src = state.ticketObjectUrl;
+        } else {
+          elements.ticketPreviewImg.src = canvas.toDataURL("image/png");
+        }
+        resolve();
+      }, "image/png");
+    });
+  } else {
+    elements.ticketPreviewImg.src = canvas.toDataURL("image/png");
+  }
+}
+
+function openStudyTicketDialog() {
+  state.dialogLastFocus = document.activeElement;
+  state.ticketTheme = getResolvedTheme();
+  state.ticketData = Core.buildStudyTicketData({
+    sessions: state.sessions,
+    labels: state.labels,
+    goalMinutes: state.goalMinutes,
+    exam: state.exam,
+    referenceDate: new Date(),
+  });
+  setFeedback(elements.ticketFeedback, "", "");
+  renderTicketThemeButtons();
+  elements.ticketBackdrop.hidden = false;
+  elements.ticketDownloadButton.focus();
+  generateAndPreviewTicket().catch(function () {
+    setFeedback(elements.ticketFeedback, "Could not render ticket preview.", "error");
+  });
+}
+
+function closeStudyTicketDialog() {
+  if (elements.ticketBackdrop.hidden) {
+    return;
+  }
+  elements.ticketBackdrop.hidden = true;
+  revokeTicketObjectUrl();
+  state.ticketBlob = null;
+  if (state.dialogLastFocus && typeof state.dialogLastFocus.focus === "function") {
+    state.dialogLastFocus.focus();
+  }
+  state.dialogLastFocus = null;
+}
+
+function downloadStudyTicket() {
+  const src = state.ticketObjectUrl || elements.ticketPreviewImg.src;
+  if (!src) {
+    return;
+  }
+  const dateKey = (state.ticketData && state.ticketData.dateKey) || getLocalDateString(new Date());
+  const link = document.createElement("a");
+  link.href = src;
+  link.download = "cadence-ticket-" + dateKey + ".png";
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setFeedback(elements.ticketFeedback, "Downloaded PNG.", "success");
+}
+
+async function copyStudyTicketImage() {
+  if (
+    !state.ticketBlob ||
+    typeof ClipboardItem === "undefined" ||
+    !navigator.clipboard ||
+    typeof navigator.clipboard.write !== "function"
+  ) {
+    setFeedback(
+      elements.ticketFeedback,
+      "Copy isn't supported in this browser — use Download PNG instead.",
+      "error"
+    );
+    return;
+  }
+
+  try {
+    const item = new ClipboardItem({ "image/png": state.ticketBlob });
+    await navigator.clipboard.write([item]);
+    setFeedback(elements.ticketFeedback, "Copied image to clipboard.", "success");
+  } catch (err) {
+    setFeedback(
+      elements.ticketFeedback,
+      "Copy was blocked — use Download PNG instead.",
+      "error"
+    );
+  }
 }
 
 // ==========================================================================
@@ -1878,7 +4016,15 @@ function switchView(viewName, options) {
 
   if (viewName === "focus") {
     resetImmersiveTimer();
+    if (state.pendingScrollActiveChip) {
+      state.pendingScrollActiveChip = false;
+      window.requestAnimationFrame(function () {
+        scrollActiveSubjectPillIntoView({ instant: true });
+      });
+    }
   } else {
+    setZenMode(false);
+    toggleAmbientPopover(false);
     exitImmersiveMode();
   }
 }
@@ -1899,9 +4045,18 @@ function renderSoundEnabledToggle() {
   elements.soundEnabledToggle.setAttribute("aria-checked", state.soundEnabled ? "true" : "false");
 }
 
-function renderInstallBanner() {
-  elements.installBanner.hidden =
-    isAppInstalled() || state.installDismissed || state.deferredInstallPrompt === null;
+function renderInstallSection() {
+  const ui = Core.getInstallUiState({
+    isInstalled: isAppInstalled(),
+    hasDeferredPrompt: state.deferredInstallPrompt !== null,
+    installDismissed: state.installDismissed,
+    isIosSafari: isIosSafari(),
+    iosHintDismissed: state.iosHintDismissed,
+  });
+
+  elements.installPromptRow.hidden = !ui.showSettingsPromptRow;
+  elements.iosInstallHint.hidden = !ui.showSettingsIosRow;
+  elements.installSection.hidden = !ui.showSettingsSection;
 }
 
 function renderExamCountdown() {
@@ -1909,12 +4064,14 @@ function renderExamCountdown() {
   const pillText = Core.formatCountdownPillText(countdown);
 
   if (countdown) {
+    const readableDate = Core.formatReadableDate(countdown.date);
+    const fullText = readableDate ? pillText + " · " + readableDate : pillText;
     elements.focusExamCountdown.textContent = pillText;
-    elements.focusExamCountdown.title = pillText;
+    elements.focusExamCountdown.title = fullText;
     elements.focusExamCountdown.hidden = false;
     elements.focusExamCountdown.classList.remove("is-unset");
-    elements.insightsExamCountdown.textContent = pillText;
-    elements.insightsExamCountdown.title = pillText;
+    elements.insightsExamCountdown.textContent = fullText;
+    elements.insightsExamCountdown.title = fullText;
     elements.insightsExamCountdown.hidden = false;
   } else {
     elements.focusExamCountdown.textContent = "Set exam";
@@ -1924,6 +4081,22 @@ function renderExamCountdown() {
     elements.insightsExamCountdown.textContent = "";
     elements.insightsExamCountdown.removeAttribute("title");
     elements.insightsExamCountdown.hidden = true;
+  }
+}
+
+function renderExamReadableDate() {
+  if (!elements.examDateReadable) {
+    return;
+  }
+  const candidate =
+    elements.examDateInput.value.trim() || (state.exam ? state.exam.date : "");
+  const readable = Core.formatReadableDate(candidate);
+  if (readable) {
+    elements.examDateReadable.textContent = "Target: " + readable;
+    elements.examDateReadable.hidden = false;
+  } else {
+    elements.examDateReadable.textContent = "";
+    elements.examDateReadable.hidden = true;
   }
 }
 
@@ -1942,6 +4115,7 @@ function renderExamSettings() {
       elements.examDateInput.value.trim().length > 0;
     elements.examClearButton.hidden = !hasPartial;
   }
+  renderExamReadableDate();
 }
 
 function renderTimerModeControls() {
@@ -1983,16 +4157,78 @@ function renderModeSelector() {
   }
 }
 
-function updateLabelScrollAffordance() {
-  const scrollElement = elements.labelChipsScroll;
-  const hasHorizontalOverflow = scrollElement.scrollWidth > scrollElement.clientWidth + 1;
-  const canScrollLeft = hasHorizontalOverflow && scrollElement.scrollLeft > 1;
-  const canScrollRight =
-    hasHorizontalOverflow &&
-    scrollElement.scrollLeft + scrollElement.clientWidth < scrollElement.scrollWidth - 1;
+function scrollActiveSubjectPillIntoView(options) {
+  if (!elements.labelChipsScroll || !elements.labelChips || elements.labelStripWrapper.hidden) {
+    return;
+  }
+  const activeChip = elements.labelChips.querySelector(".chip.is-selected");
+  if (!activeChip) {
+    return;
+  }
+  const scroller = elements.labelChipsScroll;
+  const scrollerRect = scroller.getBoundingClientRect();
+  if (scrollerRect.width === 0) {
+    return;
+  }
+  const chipRect = activeChip.getBoundingClientRect();
+  const targetScrollLeft =
+    scroller.scrollLeft + (chipRect.left - scrollerRect.left) - (scroller.clientWidth - chipRect.width) / 2;
+  const maxScrollLeft = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+  const clamped = Math.max(0, Math.min(maxScrollLeft, targetScrollLeft));
+  const opts = options || {};
+  if (typeof scroller.scrollTo === "function") {
+    scroller.scrollTo({
+      left: clamped,
+      behavior: opts.instant ? "auto" : "smooth",
+    });
+  } else {
+    scroller.scrollLeft = clamped;
+  }
+}
 
-  elements.labelStripWrapper.dataset.overflowStart = canScrollLeft ? "true" : "false";
-  elements.labelStripWrapper.dataset.overflowEnd = canScrollRight ? "true" : "false";
+function createSubjectDot(subjectName) {
+  const ink = Core.getSubjectInk(subjectName, state.labels);
+  const dot = document.createElement("span");
+  dot.className = "subject-dot";
+  dot.setAttribute("data-ink", ink.id);
+  dot.setAttribute("aria-hidden", "true");
+  return dot;
+}
+
+// Generate 60 radial minute tick marks around the chronograph dial perimeter (once on init).
+function renderChronographTicks() {
+  if (!elements.ringTicks) {
+    return;
+  }
+  elements.ringTicks.textContent = "";
+  const cx = 168;
+  const cy = 168;
+  const outerR = 149;
+
+  for (let i = 0; i < 60; i += 1) {
+    const isCardinal = i % 15 === 0;
+    const isMajor = !isCardinal && i % 5 === 0;
+    const innerR = isCardinal ? 139 : isMajor ? 142 : 144;
+    const angleRad = ((i * 6 - 90) * Math.PI) / 180;
+    const cos = Math.cos(angleRad);
+    const sin = Math.sin(angleRad);
+
+    const line = document.createElementNS(SVG_NS, "line");
+    line.setAttribute("x1", (cx + innerR * cos).toFixed(2));
+    line.setAttribute("y1", (cy + innerR * sin).toFixed(2));
+    line.setAttribute("x2", (cx + outerR * cos).toFixed(2));
+    line.setAttribute("y2", (cy + outerR * sin).toFixed(2));
+    line.setAttribute("stroke-width", isCardinal ? "2" : isMajor ? "1.25" : "1");
+    line.setAttribute(
+      "class",
+      isCardinal
+        ? "ring-tick ring-tick-cardinal"
+        : isMajor
+          ? "ring-tick ring-tick-major"
+          : "ring-tick"
+    );
+    elements.ringTicks.appendChild(line);
+  }
 }
 
 function renderLabels() {
@@ -2015,46 +4251,94 @@ function renderLabels() {
       chip.className = isSelected ? "chip is-selected" : "chip";
       chip.setAttribute("role", "radio");
       chip.setAttribute("aria-checked", isSelected ? "true" : "false");
-      chip.tabIndex = isSelected ? 0 : -1;
-      chip.textContent = labelText;
+      chip.appendChild(createSubjectDot(labelText));
+      chip.appendChild(document.createTextNode(labelText));
       chip.addEventListener("click", function () {
         state.selectedLabel = labelText;
         renderLabels();
         renderTimerLive(Date.now());
-      });
-      chip.addEventListener("keydown", function (event) {
-        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
-          return;
-        }
-
-        event.preventDefault();
-        const currentIndex = state.labels.indexOf(labelText);
-        const direction = event.key === "ArrowRight" ? 1 : -1;
-        const nextIndex = (currentIndex + direction + state.labels.length) % state.labels.length;
-        state.selectedLabel = state.labels[nextIndex];
-        renderLabels();
-
-        const selectedChip = elements.labelChips.querySelector('[aria-checked="true"]');
-        if (selectedChip) {
-          selectedChip.focus();
-        }
-        renderTimerLive(Date.now());
+        window.requestAnimationFrame(function () {
+          scrollActiveSubjectPillIntoView();
+        });
       });
       elements.labelChips.appendChild(chip);
     }
   }
-  window.requestAnimationFrame(updateLabelScrollAffordance);
 
-  // Settings subject rows (ONLY subject name, numeric target box, delete button)
+  // Settings subject rows (Subject Ink dot + inline rename, weekly target input, delete button)
   elements.settingsLabelsList.textContent = "";
+  let renameInputToFocus = null;
   for (let i = 0; i < state.labels.length; i += 1) {
     const labelText = state.labels[i];
+    const isEditing = state.editingLabelName === labelText;
     const row = document.createElement("li");
     row.className = "manage-label-row";
 
-    const nameSpan = document.createElement("span");
-    nameSpan.className = "manage-label-name";
-    nameSpan.textContent = labelText;
+    if (isEditing) {
+      const renameInput = document.createElement("input");
+      renameInput.type = "text";
+      renameInput.className = "text-input manage-label-rename-input";
+      renameInput.value = labelText;
+      renameInput.maxLength = 40;
+      renameInput.autocomplete = "off";
+      renameInput.setAttribute("aria-label", "Rename subject " + labelText);
+
+      let settled = false;
+      renameInput.addEventListener("keydown", function (event) {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          if (settled) {
+            return;
+          }
+          const ok = renameLabel(labelText, renameInput.value);
+          if (ok) {
+            settled = true;
+          } else {
+            renameInput.focus();
+            renameInput.select();
+          }
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          settled = true;
+          state.editingLabelName = null;
+          setFeedback(elements.settingsLabelFeedback, "", "");
+          renderLabels();
+        }
+      });
+      renameInput.addEventListener("blur", function () {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        const ok = renameLabel(labelText, renameInput.value);
+        if (!ok) {
+          state.editingLabelName = null;
+          renderLabels();
+        }
+      });
+
+      const dotWrap = document.createElement("span");
+      dotWrap.className = "manage-label-name";
+      dotWrap.appendChild(createSubjectDot(labelText));
+      dotWrap.appendChild(renameInput);
+      row.appendChild(dotWrap);
+      renameInputToFocus = renameInput;
+    } else {
+      const nameBtn = document.createElement("button");
+      nameBtn.type = "button";
+      nameBtn.className = "manage-label-rename-btn";
+      nameBtn.setAttribute("aria-label", "Rename subject " + labelText);
+      nameBtn.appendChild(createSubjectDot(labelText));
+      const nameText = document.createElement("span");
+      nameText.textContent = labelText;
+      nameBtn.appendChild(nameText);
+      nameBtn.addEventListener("click", function () {
+        state.editingLabelName = labelText;
+        setFeedback(elements.settingsLabelFeedback, "", "");
+        renderLabels();
+      });
+      row.appendChild(nameBtn);
+    }
 
     const targetInput = document.createElement("input");
     targetInput.type = "number";
@@ -2094,11 +4378,42 @@ function renderLabels() {
       });
     });
 
-    row.appendChild(nameSpan);
     row.appendChild(targetInput);
     row.appendChild(deleteBtn);
     elements.settingsLabelsList.appendChild(row);
   }
+
+  if (renameInputToFocus) {
+    renameInputToFocus.focus();
+    renameInputToFocus.select();
+  }
+}
+
+function createPencilIcon() {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "icon icon-sm");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.5");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+
+  const paths = [
+    ["path", { d: "M12 20h9" }],
+    ["path", { d: "M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" }],
+  ];
+  for (let i = 0; i < paths.length; i += 1) {
+    const el = document.createElementNS(SVG_NS, paths[i][0]);
+    const attrs = paths[i][1];
+    const keys = Object.keys(attrs);
+    for (let j = 0; j < keys.length; j += 1) {
+      el.setAttribute(keys[j], attrs[keys[j]]);
+    }
+    svg.appendChild(el);
+  }
+  return svg;
 }
 
 function createTrashIcon() {
@@ -2158,7 +4473,73 @@ function triggerGoalPulseOnce() {
   }, 620);
 }
 
-// Smooth 60fps ring & traveling dot update.
+function setRingState(timerState) {
+  if (state.lastRenderedRingState !== timerState) {
+    elements.timerRingShell.setAttribute("data-state", timerState);
+    state.lastRenderedRingState = timerState;
+  }
+}
+
+function setRingClassFlag(flagName, className, stateKey, enabled) {
+  const boolValue = Boolean(enabled);
+  if (state[stateKey] !== boolValue) {
+    elements.timerRingShell.classList.toggle(className, boolValue);
+    state[stateKey] = boolValue;
+  }
+}
+
+function setArcOffset(element, value, stateKey) {
+  if (state[stateKey] !== value) {
+    element.style.strokeDashoffset = value;
+    state[stateKey] = value;
+  }
+}
+
+function setDotTransform(value) {
+  if (state.lastRenderedDotTransform !== value) {
+    elements.timerTickDotOrbit.style.transform = value;
+    state.lastRenderedDotTransform = value;
+  }
+}
+
+function setGoalBar(baseFraction, isOvertime, overtimeFraction) {
+  const baseWidth = Math.round(baseFraction * 100) + "%";
+  const overtimeWidth = isOvertime ? Math.round(overtimeFraction * 100) + "%" : "0%";
+  const ariaValue = String(Math.min(100, Math.round(baseFraction * 100)));
+
+  if (state.lastRenderedGoalFillWidth !== baseWidth) {
+    elements.panelGoalFill.style.width = baseWidth;
+    state.lastRenderedGoalFillWidth = baseWidth;
+  }
+  if (state.lastRenderedGoalOvertimeWidth !== overtimeWidth) {
+    elements.panelGoalOvertimeFill.style.width = overtimeWidth;
+    state.lastRenderedGoalOvertimeWidth = overtimeWidth;
+  }
+  if (state.lastRenderedGoalAriaValue !== ariaValue) {
+    elements.panelGoalBar.setAttribute("aria-valuenow", ariaValue);
+    state.lastRenderedGoalAriaValue = ariaValue;
+  }
+}
+
+function setTimerStatusDisplay(text, subjectNameForInk) {
+  if (state.lastRenderedStatusText !== text) {
+    elements.timerStatusText.textContent = text;
+    state.lastRenderedStatusText = text;
+  }
+  const inkId = subjectNameForInk ? Core.getSubjectInk(subjectNameForInk, state.labels).id : "";
+  if (state.lastRenderedStatusInk !== inkId) {
+    if (inkId) {
+      elements.timerStatusDot.setAttribute("data-ink", inkId);
+      elements.timerStatusDot.hidden = false;
+    } else {
+      elements.timerStatusDot.hidden = true;
+      elements.timerStatusDot.removeAttribute("data-ink");
+    }
+    state.lastRenderedStatusInk = inkId;
+  }
+}
+
+// Smooth 60fps ring & traveling dot update (diffed to skip redundant DOM writes).
 function renderTimerLive(nowMs) {
   const referenceNow = typeof nowMs === "number" ? nowMs : Date.now();
   const session = state.activeSession;
@@ -2172,21 +4553,23 @@ function renderTimerLive(nowMs) {
       return;
     }
 
-    elements.timerRingShell.setAttribute("data-state", "running");
-    elements.timerRingShell.classList.add("is-break");
-    elements.timerRingShell.classList.remove("is-overtime");
-    elements.ringProgressArc.style.strokeDashoffset = String(
-      RING_CIRCUMFERENCE * (1 - br.progressFraction)
+    setRingState("running");
+    setRingClassFlag("break", "is-break", "lastRenderedIsBreak", true);
+    setRingClassFlag("overtime", "is-overtime", "lastRenderedIsOvertime", false);
+    setArcOffset(
+      elements.ringProgressArc,
+      (RING_CIRCUMFERENCE * (1 - br.progressFraction)).toFixed(2),
+      "lastRenderedProgressOffset"
     );
-    elements.ringOvertimeArc.style.strokeDashoffset = String(RING_CIRCUMFERENCE);
-    elements.timerTickDotOrbit.style.transform =
-      "rotate(" + (br.progressFraction * 360).toFixed(3) + "deg)";
+    setArcOffset(
+      elements.ringOvertimeArc,
+      String(RING_CIRCUMFERENCE),
+      "lastRenderedOvertimeOffset"
+    );
+    setDotTransform("rotate(" + (br.progressFraction * 360).toFixed(2) + "deg)");
 
     const breakClock = Core.formatClockDisplay(br.remainingMs);
-    if (state.lastRenderedStatusText !== "Break") {
-      elements.timerStatus.textContent = "Break";
-      state.lastRenderedStatusText = "Break";
-    }
+    setTimerStatusDisplay("Break", "");
     if (state.lastRenderedClockText !== breakClock.text) {
       elements.timerDisplay.textContent = breakClock.text;
       elements.timerDisplay.classList.toggle("is-long", breakClock.isLong);
@@ -2203,42 +4586,55 @@ function renderTimerLive(nowMs) {
     return;
   }
 
-  elements.timerRingShell.classList.remove("is-break");
+  setRingClassFlag("break", "is-break", "lastRenderedIsBreak", false);
 
-  // Block Complete calm transition state (ring stays filled at 00:00).
+  // Study Stamp debrief state (ring stays filled for block, shows logged time for stopwatch).
   if (state.blockComplete !== null) {
-    elements.timerRingShell.setAttribute("data-state", "idle");
-    elements.timerRingShell.classList.remove("is-overtime");
-    elements.ringProgressArc.style.strokeDashoffset = "0";
-    elements.ringOvertimeArc.style.strokeDashoffset = String(RING_CIRCUMFERENCE);
-    elements.timerTickDotOrbit.style.transform = "rotate(360deg)";
+    setRingState("idle");
+    const todayStatsDone = getTodaySecondsWithLive(referenceNow);
+    const dailyGoalSecondsDone = state.goalMinutes * 60;
+    const doneRing = Core.calculateDailyGoalRingProgress(
+      todayStatsDone.loggedMs,
+      0,
+      dailyGoalSecondsDone * 1000
+    );
+    setRingClassFlag("overtime", "is-overtime", "lastRenderedIsOvertime", false);
+    setArcOffset(elements.ringProgressArc, "0", "lastRenderedProgressOffset");
+    setArcOffset(
+      elements.ringOvertimeArc,
+      String(RING_CIRCUMFERENCE),
+      "lastRenderedOvertimeOffset"
+    );
+    setDotTransform("rotate(360deg)");
 
     const doneModeLabel = Core.formatSessionModeLabel(state.blockComplete.mode);
     const doneContext = doneModeLabel
       ? state.blockComplete.label + " · " + doneModeLabel
       : state.blockComplete.label;
-    if (state.lastRenderedStatusText !== doneContext) {
-      elements.timerStatus.textContent = doneContext;
-      state.lastRenderedStatusText = doneContext;
+    setTimerStatusDisplay(doneContext, state.blockComplete.label);
+
+    const stampClock =
+      state.blockComplete.kind === "stopwatch"
+        ? Core.formatClockDisplay(state.blockComplete.durationSeconds * 1000)
+        : { text: "00:00", isLong: false };
+    if (state.lastRenderedClockText !== stampClock.text) {
+      elements.timerDisplay.textContent = stampClock.text;
+      elements.timerDisplay.classList.toggle("is-long", stampClock.isLong);
+      state.lastRenderedClockText = stampClock.text;
     }
-    if (state.lastRenderedClockText !== "00:00") {
-      elements.timerDisplay.textContent = "00:00";
-      elements.timerDisplay.classList.remove("is-long");
-      state.lastRenderedClockText = "00:00";
-    }
-    const todayStatsDone = getTodaySecondsWithLive(referenceNow);
-    const ratioDone = Core.fmtRatio(todayStatsDone.totalSeconds, state.goalMinutes * 60);
+    const ratioDone = Core.fmtRatio(todayStatsDone.totalSeconds, dailyGoalSecondsDone);
     if (state.lastRenderedMetaText !== ratioDone) {
       elements.timerRingMeta.textContent = ratioDone;
       elements.panelGoalRatioButton.textContent = ratioDone;
       state.lastRenderedMetaText = ratioDone;
     }
-    updateDocumentTitle("00:00");
+    setGoalBar(doneRing.baseFraction, doneRing.isOvertime, doneRing.overtimeFraction);
+    updateDocumentTitle(stampClock.text);
     return;
   }
 
   const timerState = session === null ? "idle" : session.status;
-  elements.timerRingShell.setAttribute("data-state", timerState);
+  setRingState(timerState);
 
   const todayStats = getTodaySecondsWithLive(referenceNow);
   const dailyGoalSeconds = state.goalMinutes * 60;
@@ -2272,35 +4668,52 @@ function renderTimerLive(nowMs) {
       !state.isFinishingCountdown
     ) {
       state.isFinishingCountdown = true;
-      elements.ringProgressArc.style.strokeDashoffset = "0";
-      elements.ringOvertimeArc.style.strokeDashoffset = String(RING_CIRCUMFERENCE);
-      elements.timerTickDotOrbit.style.transform = "rotate(360deg)";
-      elements.timerDisplay.textContent = "00:00";
+      setArcOffset(elements.ringProgressArc, "0", "lastRenderedProgressOffset");
+      setArcOffset(
+        elements.ringOvertimeArc,
+        String(RING_CIRCUMFERENCE),
+        "lastRenderedOvertimeOffset"
+      );
+      setDotTransform("rotate(360deg)");
+      if (state.lastRenderedClockText !== "00:00") {
+        elements.timerDisplay.textContent = "00:00";
+        state.lastRenderedClockText = "00:00";
+      }
       finishSession({ completedBlock: true });
       return;
     }
 
     formattedClock = Core.formatClockDisplay(cd.remainingMs);
     dotFraction = cd.progressFraction;
-    elements.ringProgressArc.style.strokeDashoffset = String(
-      RING_CIRCUMFERENCE * (1 - cd.progressFraction)
+    setArcOffset(
+      elements.ringProgressArc,
+      (RING_CIRCUMFERENCE * (1 - cd.progressFraction)).toFixed(2),
+      "lastRenderedProgressOffset"
     );
-    elements.ringOvertimeArc.style.strokeDashoffset = String(RING_CIRCUMFERENCE);
-    elements.timerRingShell.classList.remove("is-overtime");
+    setArcOffset(
+      elements.ringOvertimeArc,
+      String(RING_CIRCUMFERENCE),
+      "lastRenderedOvertimeOffset"
+    );
+    setRingClassFlag("overtime", "is-overtime", "lastRenderedIsOvertime", false);
   } else {
     const elapsedMs = Core.getElapsedMilliseconds(session, referenceNow);
     formattedClock = Core.formatClockDisplay(elapsedMs);
     dotFraction = dailyRing.dotFraction;
-    elements.ringProgressArc.style.strokeDashoffset = String(
-      RING_CIRCUMFERENCE * (1 - dailyRing.baseFraction)
+    setArcOffset(
+      elements.ringProgressArc,
+      (RING_CIRCUMFERENCE * (1 - dailyRing.baseFraction)).toFixed(2),
+      "lastRenderedProgressOffset"
     );
-    elements.ringOvertimeArc.style.strokeDashoffset = String(
-      RING_CIRCUMFERENCE * (1 - dailyRing.overtimeFraction)
+    setArcOffset(
+      elements.ringOvertimeArc,
+      (RING_CIRCUMFERENCE * (1 - dailyRing.overtimeFraction)).toFixed(2),
+      "lastRenderedOvertimeOffset"
     );
-    elements.timerRingShell.classList.toggle("is-overtime", dailyRing.isOvertime);
+    setRingClassFlag("overtime", "is-overtime", "lastRenderedIsOvertime", dailyRing.isOvertime);
   }
 
-  elements.timerTickDotOrbit.style.transform = "rotate(" + (dotFraction * 360).toFixed(3) + "deg)";
+  setDotTransform("rotate(" + (dotFraction * 360).toFixed(2) + "deg)");
 
   // Context line inside ring: "Polity · Learn" or just "Polity"
   const activeSubject = session !== null ? session.label : state.selectedLabel || state.labels[0] || "";
@@ -2311,10 +4724,7 @@ function renderTimerLive(nowMs) {
     contextText = contextText ? contextText + " · Paused" : "Paused";
   }
 
-  if (state.lastRenderedStatusText !== contextText) {
-    elements.timerStatus.textContent = contextText;
-    state.lastRenderedStatusText = contextText;
-  }
+  setTimerStatusDisplay(contextText, activeSubject);
 
   if (state.lastRenderedClockText !== formattedClock.text) {
     elements.timerDisplay.textContent = formattedClock.text;
@@ -2330,11 +4740,7 @@ function renderTimerLive(nowMs) {
   }
 
   // Sync desktop right rail daily goal bar (with overtime overlay)
-  elements.panelGoalFill.style.width = Math.round(dailyRing.baseFraction * 100) + "%";
-  elements.panelGoalOvertimeFill.style.width = dailyRing.isOvertime
-    ? Math.round(dailyRing.overtimeFraction * 100) + "%"
-    : "0%";
-  elements.panelGoalBar.setAttribute("aria-valuenow", String(Math.min(100, Math.round(dailyRing.baseFraction * 100))));
+  setGoalBar(dailyRing.baseFraction, dailyRing.isOvertime, dailyRing.overtimeFraction);
 
   updateDocumentTitle(formattedClock.text);
 }
@@ -2362,12 +4768,61 @@ function renderTimerControls() {
   elements.blockCompletePanel.hidden = !isComplete;
 
   if (isComplete) {
-    elements.blockCompleteSummary.textContent =
-      Core.fmtSessionDur(state.blockComplete.durationSeconds) +
-      " logged · " +
-      state.blockComplete.label;
-    elements.takeBreakButton.textContent =
-      "Take " + state.blockComplete.breakMinutes + "m break";
+    const stamp = state.blockComplete;
+    const ink = Core.getSubjectInk(stamp.label, state.labels);
+    elements.stampEyebrow.textContent =
+      stamp.kind === "block" ? "Block stamped" : "Session logged";
+    elements.stampSubjectDot.setAttribute("data-ink", ink.id);
+    elements.stampSubjectName.textContent = stamp.label;
+
+    const modeLabel = Core.formatSessionModeLabel(stamp.mode);
+    if (modeLabel) {
+      elements.stampModeBadge.textContent = modeLabel;
+      elements.stampModeBadge.hidden = false;
+    } else {
+      elements.stampModeBadge.textContent = "";
+      elements.stampModeBadge.hidden = true;
+    }
+
+    elements.stampDuration.textContent = Core.fmtSessionDur(stamp.durationSeconds);
+
+    const todayLogged = getTodayLoggedSeconds(getLocalDateString(new Date()));
+    const goalSeconds = state.goalMinutes * 60;
+    const goalProgress = Core.calculateDailyGoalRingProgress(
+      todayLogged * 1000,
+      0,
+      goalSeconds * 1000
+    );
+    elements.stampGoalRatio.textContent = Core.fmtRatio(todayLogged, goalSeconds);
+    elements.stampGoalFill.style.width = (goalProgress.baseFraction * 100).toFixed(1) + "%";
+    elements.stampGoalOvertimeFill.style.width =
+      (goalProgress.isOvertime ? goalProgress.overtimeFraction * 100 : 0).toFixed(1) + "%";
+
+    const streakDays = Core.calculateStreak(state.sessions, state.goalMinutes);
+    if (streakDays >= 1) {
+      elements.stampStreak.textContent = streakDays + "d streak";
+      elements.stampStreak.hidden = false;
+    } else {
+      elements.stampStreak.textContent = "";
+      elements.stampStreak.hidden = true;
+    }
+
+    for (let i = 0; i < elements.stampBreakButtons.length; i += 1) {
+      const btn = elements.stampBreakButtons[i];
+      const mins = Number(btn.getAttribute("data-break-minutes"));
+      btn.classList.toggle("is-recommended", mins === stamp.breakMinutes);
+    }
+
+    const scheduledDays = stamp.scheduledRevisionDays || null;
+    for (let i = 0; i < elements.stampReviseChips.length; i += 1) {
+      const chip = elements.stampReviseChips[i];
+      const days = Number(chip.getAttribute("data-revise-days"));
+      chip.setAttribute("aria-pressed", scheduledDays === days ? "true" : "false");
+    }
+    elements.stampReviseStatus.hidden = !scheduledDays;
+    elements.stampReviseStatus.textContent = scheduledDays
+      ? "Scheduled · +" + scheduledDays + "d"
+      : "";
     return;
   }
 
@@ -2402,6 +4857,8 @@ function createSessionRowElement(session) {
   const titleRow = document.createElement("div");
   titleRow.className = "session-title-row";
 
+  titleRow.appendChild(createSubjectDot(session.label));
+
   const labelEl = document.createElement("span");
   labelEl.className = "session-label";
   labelEl.textContent = session.label;
@@ -2413,6 +4870,13 @@ function createSessionRowElement(session) {
     modeTag.className = "session-mode-tag";
     modeTag.textContent = modeLabel;
     titleRow.appendChild(modeTag);
+  }
+
+  if (Core.isOfflineSession(session)) {
+    const offlineTag = document.createElement("span");
+    offlineTag.className = "session-offline-tag";
+    offlineTag.textContent = "Offline";
+    titleRow.appendChild(offlineTag);
   }
 
   const timeEl = document.createElement("span");
@@ -2437,9 +4901,21 @@ function createSessionRowElement(session) {
   durationEl.className = "session-duration tabular-nums";
   durationEl.textContent = Core.fmtSessionDur(session.durationSeconds);
 
+  const editBtn = document.createElement("button");
+  editBtn.type = "button";
+  editBtn.className = "icon-btn icon-btn-sm session-action-btn";
+  editBtn.setAttribute(
+    "aria-label",
+    "Edit " + session.label + " session (" + durationEl.textContent + ")"
+  );
+  editBtn.appendChild(createPencilIcon());
+  editBtn.addEventListener("click", function () {
+    openSessionDialog(session);
+  });
+
   const deleteBtn = document.createElement("button");
   deleteBtn.type = "button";
-  deleteBtn.className = "icon-btn icon-btn-delete session-delete-btn";
+  deleteBtn.className = "icon-btn icon-btn-sm icon-btn-delete session-delete-btn";
   deleteBtn.setAttribute(
     "aria-label",
     "Delete " + session.label + " session (" + durationEl.textContent + ")"
@@ -2450,6 +4926,7 @@ function createSessionRowElement(session) {
   });
 
   right.appendChild(durationEl);
+  right.appendChild(editBtn);
   right.appendChild(deleteBtn);
 
   row.appendChild(main);
@@ -2457,8 +4934,206 @@ function createSessionRowElement(session) {
   return row;
 }
 
+function createCheckIcon() {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "icon icon-sm");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.75");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+
+  const poly = document.createElementNS(SVG_NS, "polyline");
+  poly.setAttribute("points", "20 6 9 17 4 12");
+  svg.appendChild(poly);
+  return svg;
+}
+
+function startRevisionSession(item) {
+  if (!item) {
+    return;
+  }
+  if (state.activeSession !== null) {
+    showToast("Finish or discard the active session first.", {
+      durationMs: TOAST_INFO_DURATION_MS,
+    });
+    return;
+  }
+  if (state.breakSession !== null) {
+    finishBreak(false);
+  }
+  if (state.blockComplete !== null) {
+    state.blockComplete = null;
+  }
+
+  // Ensure the revision subject is selected if present (otherwise keep current selection).
+  if (Core.hasLabelCaseInsensitive(state.labels, item.subject)) {
+    for (let i = 0; i < state.labels.length; i += 1) {
+      if (state.labels[i].toLowerCase() === item.subject.toLowerCase()) {
+        state.selectedLabel = state.labels[i];
+        break;
+      }
+    }
+  } else {
+    state.labels.push(item.subject);
+    saveLabels(state.labels);
+    state.selectedLabel = item.subject;
+  }
+
+  state.selectedMode = "revise";
+  state.sessionNoteDraft = item.topic || "";
+  elements.sessionNoteInput.value = state.sessionNoteDraft;
+  state.pendingRevisionId = item.id;
+  startSession();
+}
+
+function markRevisionDone(itemId) {
+  let previous = null;
+  let idx = -1;
+  for (let i = 0; i < state.revisionQueue.length; i += 1) {
+    if (state.revisionQueue[i].id === itemId) {
+      previous = state.revisionQueue[i];
+      idx = i;
+      break;
+    }
+  }
+  if (idx === -1 || previous.completedAt !== null) {
+    return;
+  }
+
+  state.revisionQueue[idx] = Core.completeRevisionItem(previous, Date.now());
+  saveRevisionQueue(state.revisionQueue);
+  renderTodayAndStreak();
+  if (state.currentView === "insights") {
+    renderRevisionQueue();
+  }
+
+  showToast("Reviewed " + previous.topic, {
+    durationMs: TOAST_UNDO_DURATION_MS,
+    onUndo: function () {
+      for (let j = 0; j < state.revisionQueue.length; j += 1) {
+        if (state.revisionQueue[j].id === previous.id) {
+          state.revisionQueue[j] = previous;
+          saveRevisionQueue(state.revisionQueue);
+          renderTodayAndStreak();
+          if (state.currentView === "insights") {
+            renderRevisionQueue();
+          }
+          break;
+        }
+      }
+    },
+  });
+}
+
+function deleteRevisionItem(itemId) {
+  let removed = null;
+  for (let i = 0; i < state.revisionQueue.length; i += 1) {
+    if (state.revisionQueue[i].id === itemId) {
+      removed = state.revisionQueue[i];
+      break;
+    }
+  }
+  if (!removed) {
+    return;
+  }
+  state.revisionQueue = state.revisionQueue.filter(function (item) {
+    return item.id !== itemId;
+  });
+  saveRevisionQueue(state.revisionQueue);
+  renderTodayAndStreak();
+  if (state.currentView === "insights") {
+    renderRevisionQueue();
+  }
+
+  showToast("Removed " + removed.topic, {
+    durationMs: TOAST_UNDO_DURATION_MS,
+    onUndo: function () {
+      if (!state.revisionQueue.some(function (item) { return item.id === removed.id; })) {
+        state.revisionQueue.push(removed);
+        saveRevisionQueue(state.revisionQueue);
+        renderTodayAndStreak();
+        if (state.currentView === "insights") {
+          renderRevisionQueue();
+        }
+      }
+    },
+  });
+}
+
+function renderPanelDueRevisions(now) {
+  const due = Core.getDueRevisions(state.revisionQueue, now);
+  elements.panelRevisionList.textContent = "";
+  if (due.length === 0) {
+    elements.panelRevisionSection.hidden = true;
+    elements.panelRevisionCount.textContent = "0";
+    return;
+  }
+
+  elements.panelRevisionSection.hidden = false;
+  elements.panelRevisionCount.textContent = String(due.length);
+
+  for (let i = 0; i < due.length; i += 1) {
+    const item = due[i];
+    const li = document.createElement("li");
+    li.className = "panel-revision-item";
+
+    const copy = document.createElement("div");
+    copy.className = "panel-revision-copy";
+
+    const topicRow = document.createElement("div");
+    topicRow.className = "panel-revision-topic-row";
+    topicRow.appendChild(createSubjectDot(item.subject));
+
+    const topicEl = document.createElement("span");
+    topicEl.className = "panel-revision-topic";
+    topicEl.textContent = item.topic;
+    topicRow.appendChild(topicEl);
+
+    const tag = document.createElement("span");
+    tag.className = item.isOverdue ? "revision-due-tag is-overdue" : "revision-due-tag";
+    tag.textContent = item.isOverdue
+      ? item.daysOverdue + "d overdue"
+      : "Due today";
+
+    copy.appendChild(topicRow);
+    copy.appendChild(tag);
+
+    const actions = document.createElement("div");
+    actions.className = "panel-revision-actions";
+
+    const startBtn = document.createElement("button");
+    startBtn.type = "button";
+    startBtn.className = "revision-start-btn";
+    startBtn.textContent = "Start";
+    startBtn.setAttribute("aria-label", "Start revising " + item.topic);
+    startBtn.addEventListener("click", function () {
+      startRevisionSession(item);
+    });
+
+    const doneBtn = document.createElement("button");
+    doneBtn.type = "button";
+    doneBtn.className = "icon-btn icon-btn-sm revision-done-btn";
+    doneBtn.setAttribute("aria-label", "Mark " + item.topic + " as revised");
+    doneBtn.appendChild(createCheckIcon());
+    doneBtn.addEventListener("click", function () {
+      markRevisionDone(item.id);
+    });
+
+    actions.appendChild(startBtn);
+    actions.appendChild(doneBtn);
+
+    li.appendChild(copy);
+    li.appendChild(actions);
+    elements.panelRevisionList.appendChild(li);
+  }
+}
+
 function renderTodayAndStreak() {
   const now = new Date();
+  renderPanelDueRevisions(now);
   const todayString = getLocalDateString(now);
   const todaySessions = getSessionsForDate(todayString);
   const loggedSeconds = Core.calculateTotalSeconds(todaySessions);
@@ -2478,13 +5153,21 @@ function renderTodayAndStreak() {
     : friendlyDate;
   elements.panelTodayTotal.textContent = totalFormatted;
 
+  const todaySplit = Core.calculateTimedOfflineSplit(todaySessions);
+  const todaySplitText = Core.formatTimedOfflineSplit(
+    todaySplit.timedSeconds,
+    todaySplit.offlineSeconds
+  );
+  elements.panelTodaySplit.textContent = todaySplitText;
+  elements.panelTodaySplit.hidden = !todaySplit.hasOffline;
+
   elements.panelSessionsList.textContent = "";
-  if (todaySessions.length === 0) {
-    elements.panelTodayEmpty.hidden = false;
-    elements.panelSessionsList.hidden = true;
-  } else {
-    elements.panelTodayEmpty.hidden = true;
-    elements.panelSessionsList.hidden = false;
+  const hasTodaySessions = todaySessions.length > 0;
+  elements.panelTodayEmpty.hidden = hasTodaySessions;
+  elements.panelSessionsList.hidden = !hasTodaySessions;
+  elements.panelShareTicketButton.hidden = !hasTodaySessions;
+  elements.panelLogSessionFooterBtn.hidden = false;
+  if (hasTodaySessions) {
     for (let i = 0; i < todaySessions.length; i += 1) {
       elements.panelSessionsList.appendChild(createSessionRowElement(todaySessions[i]));
     }
@@ -2518,8 +5201,16 @@ function renderKpiCards() {
   const streakDays = Core.calculateStreak(state.sessions, state.goalMinutes);
   const bestStreak = Core.calculateBestStreak(state.sessions, state.goalMinutes);
 
+  const weekSplit = Core.calculateTimedOfflineSplit(state.sessions, dateStrings);
+  const weekSplitText = Core.formatTimedOfflineSplit(
+    weekSplit.timedSeconds,
+    weekSplit.offlineSeconds
+  );
+
   elements.statWeekTotal.textContent = Core.fmtHours(weekTotalSeconds);
-  elements.statWeekSessions.textContent = formatSessionCount(weekSessionCount);
+  elements.statWeekSessions.textContent = weekSplit.hasOffline
+    ? weekSplitText
+    : formatSessionCount(weekSessionCount);
   elements.statWeekAverage.textContent = Core.fmtHours(averageSeconds);
   elements.statWeekGoal.textContent = "Goal " + Core.fmtHours(state.goalMinutes * 60);
   elements.statStreak.textContent = streakDays + "d";
@@ -2527,7 +5218,7 @@ function renderKpiCards() {
 }
 
 function renderHeatmap() {
-  const gridData = Core.buildHeatmapGrid(state.sessions, new Date(), HEATMAP_DISPLAY_WEEKS);
+  const gridData = Core.buildHeatmapGrid(state.sessions, new Date(), HEATMAP_WEEKS);
   elements.heatmapContainer.textContent = "";
 
   // Find today's readout as quiet default.
@@ -2578,7 +5269,7 @@ function renderHeatmap() {
 
   const grid = document.createElement("div");
   grid.className = "heatmap-grid";
-  grid.setAttribute("role", "grid");
+  grid.setAttribute("role", "region");
   grid.setAttribute("aria-label", gridData.weeks.length + "-week study consistency heatmap");
 
   for (let w = 0; w < gridData.weeks.length; w += 1) {
@@ -2675,6 +5366,8 @@ function renderSubjectBreakdown() {
     const nameWrap = document.createElement("div");
     nameWrap.className = "subject-name-wrap";
 
+    nameWrap.appendChild(createSubjectDot(entry.label));
+
     const nameEl = document.createElement("span");
     nameEl.className = "subject-name";
     nameEl.textContent = entry.label;
@@ -2685,6 +5378,11 @@ function renderSubjectBreakdown() {
       behindEl.className = "subject-behind-tag";
       behindEl.textContent = "· Behind";
       nameWrap.appendChild(behindEl);
+    } else if (entry.isComplete) {
+      const doneEl = document.createElement("span");
+      doneEl.className = "subject-done-tag";
+      doneEl.textContent = "· Done";
+      nameWrap.appendChild(doneEl);
     }
 
     const valueEl = document.createElement("span");
@@ -2710,7 +5408,9 @@ function renderSubjectBreakdown() {
       ? entry.progressPercent
       : Math.max(2, Math.round((entry.loggedSeconds / maxUntargetedSeconds) * 100));
     fill.className = entry.hasTarget
-      ? "subject-fill is-targeted"
+      ? entry.isBehind
+        ? "subject-fill is-targeted is-behind"
+        : "subject-fill is-targeted"
       : "subject-fill is-untargeted";
     fill.style.width = (entry.loggedSeconds > 0 ? Math.max(2, widthPercent) : 0) + "%";
     track.appendChild(fill);
@@ -2838,6 +5538,8 @@ function renderWeeklyChart() {
     svg.appendChild(goalLine);
   }
 
+  let selectedTooltipText = "";
+
   for (let i = 0; i < entries.length; i += 1) {
     const entry = entries[i];
     const centerX = padSide + slotWidth * i + slotWidth / 2;
@@ -2845,11 +5547,31 @@ function renderWeeklyChart() {
     const rawHeight = (entry.seconds / scaleMax) * plotHeight;
     const barHeight = entry.seconds > 0 ? Math.max(4, rawHeight) : 2;
     const barY = baselineY - barHeight;
+    const readoutText = entry.labelInfo.fullDate + " — " + Core.fmtHours(entry.seconds);
+    const isSelected = state.selectedChartDate === entry.dateString;
+    if (isSelected) {
+      selectedTooltipText = readoutText;
+    }
 
     const group = document.createElementNS(SVG_NS, "g");
+    group.setAttribute("class", isSelected ? "chart-bar-group is-selected" : "chart-bar-group");
+    group.setAttribute("tabindex", "0");
+    group.setAttribute("role", "button");
+    group.setAttribute("data-date", entry.dateString);
+    group.setAttribute("aria-label", readoutText);
+
     const tooltip = document.createElementNS(SVG_NS, "title");
-    tooltip.textContent = entry.labelInfo.fullDate + ": " + Core.fmtHours(entry.seconds);
+    tooltip.textContent = readoutText;
     group.appendChild(tooltip);
+
+    // Full-slot transparent hit target so small/zero bars remain easy to tap on touch screens.
+    const hitRect = document.createElementNS(SVG_NS, "rect");
+    hitRect.setAttribute("class", "chart-bar-hit");
+    hitRect.setAttribute("x", String((padSide + slotWidth * i).toFixed(1)));
+    hitRect.setAttribute("y", String(padTop));
+    hitRect.setAttribute("width", String(slotWidth.toFixed(1)));
+    hitRect.setAttribute("height", String((plotHeight + 38).toFixed(1)));
+    group.appendChild(hitRect);
 
     const rect = document.createElementNS(SVG_NS, "rect");
     let rectClass = "chart-bar";
@@ -2894,7 +5616,46 @@ function renderWeeklyChart() {
     numText.textContent = entry.labelInfo.dayNumber;
     group.appendChild(numText);
 
+    const showHoverTooltip = function () {
+      elements.chartTooltip.textContent = readoutText;
+      elements.chartTooltip.hidden = false;
+    };
+    const restoreTooltip = function () {
+      if (selectedTooltipText) {
+        elements.chartTooltip.textContent = selectedTooltipText;
+        elements.chartTooltip.hidden = false;
+      } else {
+        elements.chartTooltip.textContent = "";
+        elements.chartTooltip.hidden = true;
+      }
+    };
+    const toggleSelectBar = function () {
+      state.selectedChartDate =
+        state.selectedChartDate === entry.dateString ? "" : entry.dateString;
+      renderWeeklyChart();
+    };
+
+    group.addEventListener("mouseenter", showHoverTooltip);
+    group.addEventListener("mouseleave", restoreTooltip);
+    group.addEventListener("focus", showHoverTooltip);
+    group.addEventListener("blur", restoreTooltip);
+    group.addEventListener("click", toggleSelectBar);
+    group.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        toggleSelectBar();
+      }
+    });
+
     svg.appendChild(group);
+  }
+
+  if (selectedTooltipText) {
+    elements.chartTooltip.textContent = selectedTooltipText;
+    elements.chartTooltip.hidden = false;
+  } else {
+    elements.chartTooltip.textContent = "";
+    elements.chartTooltip.hidden = true;
   }
 
   elements.weeklyChartContainer.textContent = "";
@@ -2994,9 +5755,566 @@ function renderStudyLog() {
   }
 }
 
+function renderExamPace() {
+  const pace = Core.calculateExamPaceProjection(state.sessions, state.exam, new Date());
+  if (!pace) {
+    elements.insightsExamPace.hidden = true;
+    elements.insightsExamPaceText.textContent = "";
+    return;
+  }
+  elements.insightsExamPaceText.textContent = pace.text;
+  elements.insightsExamPace.hidden = false;
+}
+
+function renderMockTests() {
+  const stats = Core.getMockTestStats(state.mockTests);
+  const hasMocks = stats.count > 0;
+
+  elements.mockTestsEmpty.hidden = hasMocks;
+  elements.mockTestsContent.hidden = !hasMocks;
+
+  if (!hasMocks) {
+    elements.mockChartContainer.textContent = "";
+    elements.mockTestsList.textContent = "";
+    return;
+  }
+
+  elements.mockStatLatest.textContent = stats.latest.percent + "%";
+  elements.mockStatBest.textContent = stats.bestPercent + "%";
+  elements.mockStatAvg.textContent = stats.avgPercent + "%";
+
+  elements.mockStatTrend.classList.remove("is-positive", "is-negative");
+  if (stats.trendDelta === null) {
+    elements.mockStatTrend.textContent = "—";
+  } else if (stats.trendDelta > 0) {
+    elements.mockStatTrend.textContent = "+" + stats.trendDelta + "%";
+    elements.mockStatTrend.classList.add("is-positive");
+  } else if (stats.trendDelta < 0) {
+    elements.mockStatTrend.textContent = stats.trendDelta + "%";
+    elements.mockStatTrend.classList.add("is-negative");
+  } else {
+    elements.mockStatTrend.textContent = "0%";
+  }
+
+  // SVG line chart only when >= 2 mocks exist
+  if (stats.count >= 2) {
+    elements.mockChartWrap.hidden = false;
+    renderMockTrendChart(stats);
+  } else {
+    elements.mockChartWrap.hidden = true;
+    elements.mockChartContainer.textContent = "";
+  }
+
+  // Compact list (newest first)
+  elements.mockTestsList.textContent = "";
+  const desc = Core.sortMockTests(state.mockTests, "desc");
+  for (let i = 0; i < desc.length; i += 1) {
+    const mock = desc[i];
+    const percent = Math.round((mock.score / mock.maxScore) * 1000) / 10;
+
+    const li = document.createElement("li");
+    li.className = "mock-test-row";
+
+    const main = document.createElement("div");
+    main.className = "mock-test-main";
+
+    const titleEl = document.createElement("span");
+    titleEl.className = "mock-test-title";
+    titleEl.textContent = mock.title;
+
+    const metaParts = [Core.formatReadableDate(mock.date)];
+    if (mock.accuracy !== null && mock.accuracy !== undefined) {
+      metaParts.push("Acc " + mock.accuracy + "%");
+    }
+    if (mock.cutoff !== null && mock.cutoff !== undefined) {
+      metaParts.push("Cutoff " + mock.cutoff);
+    }
+    const metaEl = document.createElement("span");
+    metaEl.className = "mock-test-meta tabular-nums";
+    metaEl.textContent = metaParts.join(" · ");
+
+    main.appendChild(titleEl);
+    main.appendChild(metaEl);
+
+    if (mock.note && mock.note.trim().length > 0) {
+      const noteEl = document.createElement("p");
+      noteEl.className = "mock-test-note";
+      noteEl.textContent = mock.note.trim();
+      main.appendChild(noteEl);
+    }
+
+    const right = document.createElement("div");
+    right.className = "mock-test-right";
+
+    const scoreEl = document.createElement("span");
+    scoreEl.className = "mock-test-score tabular-nums";
+    scoreEl.textContent = mock.score + "/" + mock.maxScore + " (" + percent + "%)";
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "icon-btn icon-btn-sm icon-btn-delete";
+    delBtn.setAttribute("aria-label", "Delete mock test " + mock.title);
+    delBtn.appendChild(createTrashIcon());
+    delBtn.addEventListener("click", function () {
+      deleteMockTest(mock.id);
+    });
+
+    right.appendChild(scoreEl);
+    right.appendChild(delBtn);
+
+    li.appendChild(main);
+    li.appendChild(right);
+    elements.mockTestsList.appendChild(li);
+  }
+}
+
+function renderMockTrendChart(stats) {
+  const points = stats.points;
+  const width = Math.max(280, Math.round(elements.mockChartContainer.clientWidth || 480));
+  const height = 180;
+  const padLeft = 36;
+  const padRight = 16;
+  const padTop = 18;
+  const padBottom = 30;
+  const plotW = width - padLeft - padRight;
+  const plotH = height - padTop - padBottom;
+
+  let minY = 100;
+  let maxY = 0;
+  for (let i = 0; i < points.length; i += 1) {
+    if (points[i].percent < minY) minY = points[i].percent;
+    if (points[i].percent > maxY) maxY = points[i].percent;
+  }
+  if (stats.latestCutoffPercent !== null) {
+    if (stats.latestCutoffPercent < minY) minY = stats.latestCutoffPercent;
+    if (stats.latestCutoffPercent > maxY) maxY = stats.latestCutoffPercent;
+  }
+  minY = Math.max(0, Math.floor((minY - 8) / 10) * 10);
+  maxY = Math.min(100, Math.ceil((maxY + 8) / 10) * 10);
+  if (maxY - minY < 20) {
+    minY = Math.max(0, maxY - 20);
+  }
+  const spanY = Math.max(1, maxY - minY);
+
+  const toX = function (idx) {
+    return padLeft + (plotW * idx) / (points.length - 1);
+  };
+  const toY = function (pct) {
+    return padTop + plotH - ((pct - minY) / spanY) * plotH;
+  };
+
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "mock-chart-svg");
+  svg.setAttribute("viewBox", "0 0 " + width + " " + height);
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "Mock test score percentage trend");
+
+  // Baseline + Y ticks
+  const yTicks = [minY, Math.round((minY + maxY) / 2), maxY];
+  for (let i = 0; i < yTicks.length; i += 1) {
+    const ty = toY(yTicks[i]);
+    const grid = document.createElementNS(SVG_NS, "line");
+    grid.setAttribute("class", "chart-grid-line");
+    grid.setAttribute("x1", String(padLeft));
+    grid.setAttribute("y1", ty.toFixed(1));
+    grid.setAttribute("x2", String(width - padRight));
+    grid.setAttribute("y2", ty.toFixed(1));
+    svg.appendChild(grid);
+
+    const lbl = document.createElementNS(SVG_NS, "text");
+    lbl.setAttribute("class", "chart-day-text");
+    lbl.setAttribute("x", String(padLeft - 6));
+    lbl.setAttribute("y", (ty + 3.5).toFixed(1));
+    lbl.setAttribute("text-anchor", "end");
+    lbl.textContent = yTicks[i] + "%";
+    svg.appendChild(lbl);
+  }
+
+  // Cutoff horizontal dashed line
+  if (stats.latestCutoffPercent !== null) {
+    const cy = toY(stats.latestCutoffPercent);
+    const cutLine = document.createElementNS(SVG_NS, "line");
+    cutLine.setAttribute("class", "mock-cutoff-line");
+    cutLine.setAttribute("x1", String(padLeft));
+    cutLine.setAttribute("y1", cy.toFixed(1));
+    cutLine.setAttribute("x2", String(width - padRight));
+    cutLine.setAttribute("y2", cy.toFixed(1));
+    svg.appendChild(cutLine);
+    elements.mockChartCutoffNote.textContent = "Cutoff " + stats.latestCutoffPercent + "%";
+    elements.mockChartCutoffNote.hidden = false;
+  } else {
+    elements.mockChartCutoffNote.textContent = "";
+    elements.mockChartCutoffNote.hidden = true;
+  }
+
+  // Polyline trend
+  const coords = [];
+  for (let i = 0; i < points.length; i += 1) {
+    coords.push(toX(i).toFixed(1) + "," + toY(points[i].percent).toFixed(1));
+  }
+  const pathLine = document.createElementNS(SVG_NS, "polyline");
+  pathLine.setAttribute("class", "mock-trend-line");
+  pathLine.setAttribute("points", coords.join(" "));
+  svg.appendChild(pathLine);
+
+  let selectedTooltip = "";
+  for (let i = 0; i < points.length; i += 1) {
+    const pt = points[i];
+    const px = toX(i);
+    const py = toY(pt.percent);
+    const readout = pt.title + " · " + pt.percent + "% (" + pt.score + "/" + pt.maxScore + ")";
+    const isSelected = state.selectedMockId === pt.id;
+    if (isSelected) {
+      selectedTooltip = readout;
+    }
+
+    const g = document.createElementNS(SVG_NS, "g");
+    g.setAttribute("class", isSelected ? "mock-point-group is-selected" : "mock-point-group");
+    g.setAttribute("tabindex", "0");
+    g.setAttribute("role", "button");
+    g.setAttribute("aria-label", readout);
+
+    const titleEl = document.createElementNS(SVG_NS, "title");
+    titleEl.textContent = readout;
+    g.appendChild(titleEl);
+
+    const hit = document.createElementNS(SVG_NS, "circle");
+    hit.setAttribute("cx", px.toFixed(1));
+    hit.setAttribute("cy", py.toFixed(1));
+    hit.setAttribute("r", "14");
+    hit.setAttribute("fill", "transparent");
+    g.appendChild(hit);
+
+    const dot = document.createElementNS(SVG_NS, "circle");
+    dot.setAttribute("class", "mock-point-dot");
+    dot.setAttribute("cx", px.toFixed(1));
+    dot.setAttribute("cy", py.toFixed(1));
+    dot.setAttribute("r", "4");
+    g.appendChild(dot);
+
+    const showTip = function () {
+      elements.mockChartTooltip.textContent = readout;
+      elements.mockChartTooltip.hidden = false;
+    };
+    const restoreTip = function () {
+      if (selectedTooltip) {
+        elements.mockChartTooltip.textContent = selectedTooltip;
+        elements.mockChartTooltip.hidden = false;
+      } else {
+        elements.mockChartTooltip.textContent = "";
+        elements.mockChartTooltip.hidden = true;
+      }
+    };
+    const toggleSel = function () {
+      state.selectedMockId = state.selectedMockId === pt.id ? "" : pt.id;
+      renderMockTrendChart(stats);
+    };
+
+    g.addEventListener("mouseenter", showTip);
+    g.addEventListener("mouseleave", restoreTip);
+    g.addEventListener("focus", showTip);
+    g.addEventListener("blur", restoreTip);
+    g.addEventListener("click", toggleSel);
+    g.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        toggleSel();
+      }
+    });
+
+    svg.appendChild(g);
+
+    // Date labels on first and last (plus middle if roomy)
+    if (i === 0 || i === points.length - 1 || (points.length >= 5 && i === Math.floor(points.length / 2))) {
+      const dl = document.createElementNS(SVG_NS, "text");
+      dl.setAttribute("class", "chart-day-text");
+      dl.setAttribute("x", px.toFixed(1));
+      dl.setAttribute("y", String(height - 8));
+      dl.setAttribute("text-anchor", i === 0 ? "start" : i === points.length - 1 ? "end" : "middle");
+      dl.textContent = Core.formatReadableDate(pt.date).replace(/ \d{4}$/, "");
+      svg.appendChild(dl);
+    }
+  }
+
+  if (selectedTooltip) {
+    elements.mockChartTooltip.textContent = selectedTooltip;
+    elements.mockChartTooltip.hidden = false;
+  } else {
+    elements.mockChartTooltip.textContent = "";
+    elements.mockChartTooltip.hidden = true;
+  }
+
+  elements.mockChartContainer.textContent = "";
+  elements.mockChartContainer.appendChild(svg);
+}
+
+function openMockDialog() {
+  state.dialogLastFocus = document.activeElement;
+  elements.mockTitleInput.value = "";
+  elements.mockDateInput.value = getLocalDateString(new Date());
+  elements.mockScoreInput.value = "";
+  elements.mockMaxInput.value = "200";
+  elements.mockCutoffInput.value = "";
+  elements.mockAccuracyInput.value = "";
+  elements.mockNoteInput.value = "";
+  setFeedback(elements.mockFormFeedback, "", "");
+  elements.mockDialogBackdrop.hidden = false;
+  elements.mockTitleInput.focus();
+}
+
+function closeMockDialog() {
+  if (elements.mockDialogBackdrop.hidden) {
+    return;
+  }
+  elements.mockDialogBackdrop.hidden = true;
+  if (state.dialogLastFocus && typeof state.dialogLastFocus.focus === "function") {
+    state.dialogLastFocus.focus();
+  }
+  state.dialogLastFocus = null;
+}
+
+function submitMockForm(event) {
+  event.preventDefault();
+  const created = Core.createMockTestRecord(
+    {
+      title: elements.mockTitleInput.value,
+      date: elements.mockDateInput.value,
+      score: elements.mockScoreInput.value,
+      maxScore: elements.mockMaxInput.value,
+      cutoff: elements.mockCutoffInput.value,
+      accuracy: elements.mockAccuracyInput.value,
+      note: elements.mockNoteInput.value,
+    },
+    { crypto: window.crypto, nowMs: Date.now() }
+  );
+  if (!created.valid) {
+    setFeedback(elements.mockFormFeedback, created.error, "error");
+    return;
+  }
+
+  state.mockTests.push(created.mockTest);
+  saveMockTests(state.mockTests);
+  closeMockDialog();
+  if (state.currentView === "insights") {
+    renderMockTests();
+  }
+  showToast("Logged " + created.mockTest.title, { durationMs: TOAST_INFO_DURATION_MS });
+}
+
+function deleteMockTest(mockId) {
+  let removed = null;
+  for (let i = 0; i < state.mockTests.length; i += 1) {
+    if (state.mockTests[i].id === mockId) {
+      removed = state.mockTests[i];
+      break;
+    }
+  }
+  if (!removed) {
+    return;
+  }
+  state.mockTests = state.mockTests.filter(function (m) {
+    return m.id !== mockId;
+  });
+  if (state.selectedMockId === mockId) {
+    state.selectedMockId = "";
+  }
+  saveMockTests(state.mockTests);
+  if (state.currentView === "insights") {
+    renderMockTests();
+  }
+
+  showToast("Deleted " + removed.title, {
+    durationMs: TOAST_UNDO_DURATION_MS,
+    onUndo: function () {
+      if (!state.mockTests.some(function (m) { return m.id === removed.id; })) {
+        state.mockTests.push(removed);
+        saveMockTests(state.mockTests);
+        if (state.currentView === "insights") {
+          renderMockTests();
+        }
+      }
+    },
+  });
+}
+
+function renderRevisionQueue() {
+  const now = new Date();
+  const due = Core.getDueRevisions(state.revisionQueue, now);
+  const upcoming = Core.getUpcomingRevisions(state.revisionQueue, now);
+  const combined = due.concat(upcoming);
+
+  elements.revisionQueueCounts.textContent = due.length + " due · " + upcoming.length + " upcoming";
+  elements.revisionQueueList.textContent = "";
+
+  const hasItems = combined.length > 0;
+  elements.revisionQueueEmpty.hidden = hasItems;
+  elements.revisionQueueList.hidden = !hasItems;
+  if (!hasItems) {
+    return;
+  }
+
+  for (let i = 0; i < combined.length; i += 1) {
+    const item = combined[i];
+    const isDue = i < due.length;
+
+    const li = document.createElement("li");
+    li.className = "revision-queue-row";
+
+    const main = document.createElement("div");
+    main.className = "revision-queue-main";
+
+    const topicLine = document.createElement("div");
+    topicLine.className = "revision-queue-topic-line";
+    topicLine.appendChild(createSubjectDot(item.subject));
+
+    const topicEl = document.createElement("span");
+    topicEl.className = "revision-queue-topic";
+    topicEl.textContent = item.topic;
+    topicLine.appendChild(topicEl);
+
+    const statusTag = document.createElement("span");
+    statusTag.className = item.isOverdue ? "revision-due-tag is-overdue" : "revision-due-tag";
+    if (item.isOverdue) {
+      statusTag.textContent = item.daysOverdue + "d overdue";
+    } else if (isDue) {
+      statusTag.textContent = "Due today";
+    } else {
+      statusTag.textContent = "Due " + Core.formatReadableDate(item.dueDate).replace(/ \d{4}$/, "");
+    }
+    topicLine.appendChild(statusTag);
+
+    const subjEl = document.createElement("span");
+    subjEl.className = "revision-queue-subject";
+    subjEl.textContent = item.subject;
+
+    main.appendChild(topicLine);
+    main.appendChild(subjEl);
+
+    const actions = document.createElement("div");
+    actions.className = "revision-queue-actions";
+
+    const doneBtn = document.createElement("button");
+    doneBtn.type = "button";
+    doneBtn.className = "icon-btn icon-btn-sm";
+    doneBtn.setAttribute("aria-label", "Mark " + item.topic + " as revised");
+    doneBtn.appendChild(createCheckIcon());
+    doneBtn.addEventListener("click", function () {
+      markRevisionDone(item.id);
+    });
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "icon-btn icon-btn-sm icon-btn-delete";
+    delBtn.setAttribute("aria-label", "Delete revision " + item.topic);
+    delBtn.appendChild(createTrashIcon());
+    delBtn.addEventListener("click", function () {
+      deleteRevisionItem(item.id);
+    });
+
+    actions.appendChild(doneBtn);
+    actions.appendChild(delBtn);
+
+    li.appendChild(main);
+    li.appendChild(actions);
+    elements.revisionQueueList.appendChild(li);
+  }
+}
+
+function openRevisionDialog() {
+  state.dialogLastFocus = document.activeElement;
+  elements.revisionSubjectSelect.textContent = "";
+  for (let i = 0; i < state.labels.length; i += 1) {
+    const opt = document.createElement("option");
+    opt.value = state.labels[i];
+    opt.textContent = state.labels[i];
+    if (state.labels[i] === state.selectedLabel) {
+      opt.selected = true;
+    }
+    elements.revisionSubjectSelect.appendChild(opt);
+  }
+  elements.revisionTopicInput.value = "";
+  elements.revisionDueInput.value = Core.addLocalDays(getLocalDateString(new Date()), 1);
+  setFeedback(elements.revisionFormFeedback, "", "");
+  elements.revisionDialogBackdrop.hidden = false;
+  elements.revisionTopicInput.focus();
+}
+
+function closeRevisionDialog() {
+  if (elements.revisionDialogBackdrop.hidden) {
+    return;
+  }
+  elements.revisionDialogBackdrop.hidden = true;
+  if (state.dialogLastFocus && typeof state.dialogLastFocus.focus === "function") {
+    state.dialogLastFocus.focus();
+  }
+  state.dialogLastFocus = null;
+}
+
+function submitRevisionForm(event) {
+  event.preventDefault();
+  const created = Core.createRevisionItem(
+    {
+      subject: elements.revisionSubjectSelect.value,
+      topic: elements.revisionTopicInput.value,
+      dueDate: elements.revisionDueInput.value,
+    },
+    { crypto: window.crypto, nowMs: Date.now(), referenceDate: new Date() }
+  );
+  if (!created.valid) {
+    setFeedback(elements.revisionFormFeedback, created.error, "error");
+    return;
+  }
+
+  state.revisionQueue.push(created.item);
+  saveRevisionQueue(state.revisionQueue);
+  closeRevisionDialog();
+  renderTodayAndStreak();
+  if (state.currentView === "insights") {
+    renderRevisionQueue();
+  }
+  showToast("Scheduled " + created.item.topic, { durationMs: TOAST_INFO_DURATION_MS });
+}
+
 function renderInsights() {
   renderExamCountdown();
+  renderMockTests();
+  renderRevisionQueue();
+  const hasSessions = state.sessions.length > 0;
+
+  elements.insightsEmptyCard.hidden = hasSessions;
+  elements.insightsShareTicketButton.hidden = !hasSessions;
+  elements.insightsKpiGrid.hidden = !hasSessions;
+  elements.heatmapPanel.hidden = !hasSessions;
+  elements.chartPanel.hidden = !hasSessions;
+  elements.studyLogPanel.hidden = !hasSessions;
+
+  if (!hasSessions) {
+    elements.insightsExamPace.hidden = true;
+    elements.subjectBreakdownPanel.hidden = true;
+    elements.sessionModesPanel.hidden = true;
+
+    const countdown = Core.getExamCountdown(state.exam);
+    if (countdown) {
+      let runwayText = "";
+      if (countdown.status === "upcoming") {
+        const dayWord = countdown.daysRemaining === 1 ? "day" : "days";
+        runwayText = countdown.daysRemaining + " " + dayWord + " until " + countdown.name;
+      } else if (countdown.status === "today") {
+        runwayText = countdown.name + " is today";
+      } else {
+        runwayText = countdown.name + " · Target date passed";
+      }
+      elements.insightsEmptyExam.textContent = runwayText;
+      elements.insightsEmptyExam.hidden = false;
+    } else {
+      elements.insightsEmptyExam.textContent = "";
+      elements.insightsEmptyExam.hidden = true;
+    }
+    return;
+  }
+
   renderKpiCards();
+  renderExamPace();
   renderHeatmap();
   renderSubjectBreakdown();
   renderSessionModes();
@@ -3013,12 +6331,16 @@ function renderAll() {
   renderTimerControls();
   renderTimerLive(Date.now());
   renderTodayAndStreak();
-  renderInsights();
+  renderAmbientControls();
+  syncAmbientAudioPlayback();
+  if (state.currentView === "insights") {
+    renderInsights();
+  }
   syncGoalPickerInputs();
   renderThemeToggle();
   renderKeepAwakeToggle();
   renderSoundEnabledToggle();
-  renderInstallBanner();
+  renderInstallSection();
 }
 
 // ==========================================================================
@@ -3063,8 +6385,54 @@ function isTypingInFormField(target) {
 }
 
 function setupEventListeners() {
-  elements.labelChipsScroll.addEventListener("scroll", updateLabelScrollAffordance, {
-    passive: true,
+  // Zen Mode & Procedural Ambient Audio
+  elements.zenToggleButton.addEventListener("click", toggleZenMode);
+  elements.zenExitPill.addEventListener("click", function () {
+    setZenMode(false);
+  });
+  elements.ambientAudioButton.addEventListener("click", function (event) {
+    event.stopPropagation();
+    toggleAmbientPopover();
+  });
+  for (let i = 0; i < elements.ambientModeButtons.length; i += 1) {
+    elements.ambientModeButtons[i].addEventListener("click", function () {
+      setAmbientMode(this.getAttribute("data-ambient-mode"));
+    });
+  }
+  elements.ambientVolumeSlider.addEventListener("input", function () {
+    const vol = Math.max(0, Math.min(1, Number(this.value) / 100));
+    state.audioPrefs = Core.normalizeAudioPrefs({
+      mode: state.audioPrefs.mode,
+      volume: vol,
+      autoPause: state.audioPrefs.autoPause,
+    });
+    saveAudioPrefs(state.audioPrefs);
+    renderAmbientControls();
+    if (state.audioPrefs.mode !== "off" && !state.ambientUnlocked) {
+      if (unlockAudioContext()) {
+        state.ambientUnlocked = true;
+      }
+    }
+    syncAmbientAudioPlayback();
+  });
+  elements.ambientAutopauseToggle.addEventListener("click", function () {
+    state.audioPrefs = Core.normalizeAudioPrefs({
+      mode: state.audioPrefs.mode,
+      volume: state.audioPrefs.volume,
+      autoPause: !state.audioPrefs.autoPause,
+    });
+    saveAudioPrefs(state.audioPrefs);
+    renderAmbientControls();
+    syncAmbientAudioPlayback();
+  });
+  document.addEventListener("click", function (event) {
+    if (
+      !elements.ambientPopover.hidden &&
+      !elements.ambientPopover.contains(event.target) &&
+      !elements.ambientAudioButton.contains(event.target)
+    ) {
+      toggleAmbientPopover(false);
+    }
   });
 
   // Navigation
@@ -3091,6 +6459,24 @@ function setupEventListeners() {
   elements.viewFullLogButton.addEventListener("click", function () {
     switchView("insights", { scrollToStudyLog: true });
   });
+
+  // Manual (offline) session entry triggers
+  elements.panelLogSessionFooterBtn.addEventListener("click", function () {
+    openSessionDialog(null);
+  });
+  elements.logSessionButton.addEventListener("click", function () {
+    openSessionDialog(null);
+  });
+  elements.insightsEmptyLogBtn.addEventListener("click", function () {
+    openSessionDialog(null);
+  });
+  elements.insightsEmptyStartBtn.addEventListener("click", function () {
+    switchView("focus");
+  });
+
+  // Study Ticket triggers
+  elements.insightsShareTicketButton.addEventListener("click", openStudyTicketDialog);
+  elements.panelShareTicketButton.addEventListener("click", openStudyTicketDialog);
 
   // Timer mode segmented toggle (Stopwatch | Study Block)
   for (let i = 0; i < elements.timerModeButtons.length; i += 1) {
@@ -3129,17 +6515,118 @@ function setupEventListeners() {
     setCountdownPreset(parsed.minutes);
   });
 
+  // First-time onboarding events
+  elements.onboardingSkipButton.addEventListener("click", skipOnboarding);
+  for (let i = 0; i < elements.obThemeButtons.length; i += 1) {
+    elements.obThemeButtons[i].addEventListener("click", function () {
+      const choice = this.getAttribute("data-ob-theme");
+      state.onboarding.theme = choice;
+      applyThemePreference(choice);
+      renderOnboardingThemeTiles();
+    });
+  }
+  elements.obStep1Next.addEventListener("click", function () {
+    setOnboardingStep(2);
+  });
+  elements.obCustomExamInput.addEventListener("input", function () {
+    state.onboarding.customExamName = elements.obCustomExamInput.value;
+    setFeedback(elements.obStep2Feedback, "", "");
+  });
+  elements.obExamDateInput.addEventListener("change", function () {
+    state.onboarding.examDate = elements.obExamDateInput.value;
+    setFeedback(elements.obStep2Feedback, "", "");
+  });
+  elements.obStep2Back.addEventListener("click", function () {
+    setOnboardingStep(1);
+  });
+  elements.obStep2Next.addEventListener("click", function () {
+    if (
+      state.onboarding.examPresetId === "custom" &&
+      state.onboarding.customExamName.trim().length === 0
+    ) {
+      setFeedback(elements.obStep2Feedback, "Enter an exam name or pick a preset.", "error");
+      return;
+    }
+    setFeedback(elements.obStep2Feedback, "", "");
+    setOnboardingStep(3);
+  });
+  elements.obAddSubjectForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    const trimmed = elements.obSubjectInput.value.trim();
+    if (trimmed.length === 0) {
+      setFeedback(elements.obStep3Feedback, "Enter a subject name.", "error");
+      return;
+    }
+    if (Core.hasLabelCaseInsensitive(state.onboarding.subjects, trimmed)) {
+      setFeedback(elements.obStep3Feedback, "That subject is already listed.", "error");
+      return;
+    }
+    state.onboarding.subjects.push(trimmed);
+    state.onboarding.selectedSubjects.push(trimmed);
+    state.onboarding.subjectsCustomized = true;
+    elements.obSubjectInput.value = "";
+    setFeedback(elements.obStep3Feedback, "", "");
+    renderOnboardingSubjects();
+  });
+  for (let i = 0; i < elements.obGoalButtons.length; i += 1) {
+    elements.obGoalButtons[i].addEventListener("click", function () {
+      const choice = this.getAttribute("data-ob-goal");
+      state.onboarding.goalChoice = choice;
+      setFeedback(elements.obStep3Feedback, "", "");
+      renderOnboardingGoalControls();
+      if (choice === "custom") {
+        elements.obGoalHours.focus();
+      }
+    });
+  }
+  elements.obStep3Back.addEventListener("click", function () {
+    setOnboardingStep(2);
+  });
+  elements.obFinishButton.addEventListener("click", finishOnboarding);
+  elements.obStep4Back.addEventListener("click", function () {
+    setOnboardingStep(3);
+  });
+  elements.obContinueBrowserButton.addEventListener("click", completeOnboardingToFocus);
+  elements.obInstallAppButton.addEventListener("click", function () {
+    if (!state.deferredInstallPrompt) {
+      return;
+    }
+    const promptEvent = state.deferredInstallPrompt;
+    state.deferredInstallPrompt = null;
+    promptEvent.prompt();
+    Promise.resolve(promptEvent.userChoice)
+      .then(function (choiceResult) {
+        if (choiceResult && choiceResult.outcome === "accepted") {
+          markAppInstalled();
+          completeOnboardingToFocus();
+        } else {
+          renderInstallSection();
+          renderOnboardingInstallStep();
+        }
+      })
+      .catch(function () {
+        renderInstallSection();
+        renderOnboardingInstallStep();
+      });
+  });
+
   // Primary, Finish, and Discard timer controls
   elements.primaryTimerButton.addEventListener("click", toggleStartPauseResume);
   elements.finishTimerButton.addEventListener("click", function () {
     finishSession({ completedBlock: false });
   });
-  elements.takeBreakButton.addEventListener("click", function () {
-    if (state.blockComplete) {
-      startBreak(state.blockComplete.breakMinutes);
-    }
-  });
+  for (let i = 0; i < elements.stampBreakButtons.length; i += 1) {
+    elements.stampBreakButtons[i].addEventListener("click", function () {
+      startBreak(this.getAttribute("data-break-minutes"));
+    });
+  }
+  for (let i = 0; i < elements.stampReviseChips.length; i += 1) {
+    elements.stampReviseChips[i].addEventListener("click", function () {
+      toggleStampRevision(this.getAttribute("data-revise-days"));
+    });
+  }
   elements.keepGoingButton.addEventListener("click", keepGoingFromBlockComplete);
+  elements.blockCompleteUndoButton.addEventListener("click", undoBlockComplete);
   elements.blockCompleteDoneButton.addEventListener("click", dismissBlockComplete);
   elements.skipBreakButton.addEventListener("click", function () {
     finishBreak(false);
@@ -3252,6 +6739,8 @@ function setupEventListeners() {
   // Settings: Target Exam
   elements.examNameInput.addEventListener("input", updateExamFromInputs);
   elements.examDateInput.addEventListener("change", updateExamFromInputs);
+  elements.examNameInput.addEventListener("blur", handleExamInputsBlur);
+  elements.examDateInput.addEventListener("blur", handleExamInputsBlur);
   elements.examClearButton.addEventListener("click", clearExam);
 
   // Settings: Subjects add form
@@ -3277,7 +6766,6 @@ function setupEventListeners() {
     }
     const promptEvent = state.deferredInstallPrompt;
     state.deferredInstallPrompt = null;
-    renderInstallBanner();
     promptEvent.prompt();
     Promise.resolve(promptEvent.userChoice)
       .then(function (choiceResult) {
@@ -3286,21 +6774,48 @@ function setupEventListeners() {
         }
       })
       .catch(function () {})
-      .finally(renderInstallBanner);
+      .finally(renderInstallSection);
   });
 
   elements.dismissInstallButton.addEventListener("click", function () {
     state.installDismissed = true;
-    saveInstallDismissed(true);
-    renderInstallBanner();
+    renderInstallSection();
+  });
+
+  elements.dismissIosHintButton.addEventListener("click", function () {
+    state.iosHintDismissed = true;
+    renderInstallSection();
   });
 
   // Backup export/import
   elements.exportButton.addEventListener("click", exportBackupJson);
+  elements.exportCsvButton.addEventListener("click", exportSessionsCsv);
   elements.importButton.addEventListener("click", function () {
     elements.importFileInput.click();
   });
   elements.importFileInput.addEventListener("change", handleImportFileChange);
+
+  // Mock Tests dialog & triggers
+  elements.logMockButton.addEventListener("click", openMockDialog);
+  elements.mockDialogCloseButton.addEventListener("click", closeMockDialog);
+  elements.mockCancelButton.addEventListener("click", closeMockDialog);
+  elements.mockDialogBackdrop.addEventListener("click", function (event) {
+    if (event.target === elements.mockDialogBackdrop) {
+      closeMockDialog();
+    }
+  });
+  elements.mockTestForm.addEventListener("submit", submitMockForm);
+
+  // Revision Queue dialog & triggers
+  elements.addRevisionButton.addEventListener("click", openRevisionDialog);
+  elements.revisionDialogCloseButton.addEventListener("click", closeRevisionDialog);
+  elements.revisionCancelButton.addEventListener("click", closeRevisionDialog);
+  elements.revisionDialogBackdrop.addEventListener("click", function (event) {
+    if (event.target === elements.revisionDialogBackdrop) {
+      closeRevisionDialog();
+    }
+  });
+  elements.revisionForm.addEventListener("submit", submitRevisionForm);
 
   // Exam Presets dialog
   elements.presetsCloseButton.addEventListener("click", closePresetsDialog);
@@ -3355,13 +6870,50 @@ function setupEventListeners() {
     }
   });
 
-  // Cadence Pro waitlist dialog
-  elements.openProWaitlistButton.addEventListener("click", openProWaitlistDialog);
-  elements.proWaitlistCloseButton.addEventListener("click", closeProWaitlistDialog);
-  elements.proWaitlistBackdrop.addEventListener("click", function (event) {
-    if (event.target === elements.proWaitlistBackdrop) {
-      closeProWaitlistDialog();
+  // Manual Session Entry & Edit dialog
+  elements.sessionDialogCloseButton.addEventListener("click", closeSessionDialog);
+  elements.manualSessionCancelButton.addEventListener("click", closeSessionDialog);
+  elements.sessionDialogBackdrop.addEventListener("click", function (event) {
+    if (event.target === elements.sessionDialogBackdrop) {
+      closeSessionDialog();
     }
+  });
+  elements.manualSessionForm.addEventListener("submit", submitManualSessionForm);
+  elements.manualSessionMinutes.addEventListener("input", renderManualDurationChips);
+  for (let i = 0; i < elements.manualDurationChips.length; i += 1) {
+    elements.manualDurationChips[i].addEventListener("click", function () {
+      elements.manualSessionMinutes.value = this.getAttribute("data-manual-duration");
+      renderManualDurationChips();
+      setFeedback(elements.manualSessionFeedback, "", "");
+    });
+  }
+  for (let i = 0; i < elements.manualModeButtons.length; i += 1) {
+    elements.manualModeButtons[i].addEventListener("click", function () {
+      const choice = Core.normalizeSessionMode(this.getAttribute("data-manual-mode"));
+      state.manualSessionMode = state.manualSessionMode === choice ? null : choice;
+      renderManualSessionMode();
+    });
+  }
+
+  // Daily Study Ticket preview dialog
+  elements.ticketCloseButton.addEventListener("click", closeStudyTicketDialog);
+  elements.ticketBackdrop.addEventListener("click", function (event) {
+    if (event.target === elements.ticketBackdrop) {
+      closeStudyTicketDialog();
+    }
+  });
+  for (let i = 0; i < elements.ticketThemeButtons.length; i += 1) {
+    elements.ticketThemeButtons[i].addEventListener("click", function () {
+      state.ticketTheme = this.getAttribute("data-ticket-theme") === "light" ? "light" : "dark";
+      setFeedback(elements.ticketFeedback, "", "");
+      generateAndPreviewTicket().catch(function () {
+        setFeedback(elements.ticketFeedback, "Could not render ticket preview.", "error");
+      });
+    });
+  }
+  elements.ticketDownloadButton.addEventListener("click", downloadStudyTicket);
+  elements.ticketCopyButton.addEventListener("click", function () {
+    copyStudyTicketImage();
   });
 
   // Confirm dialog
@@ -3379,16 +6931,43 @@ function setupEventListeners() {
     }
   });
 
-  // Keyboard shortcuts
+  // Keyboard shortcuts & modal focus trap
   document.addEventListener("keydown", function (event) {
     resetImmersiveTimer();
 
-    trapTabInOpenDialog(event);
-    if (event.defaultPrevented && event.key === "Tab") {
+    if (event.key === "Tab" && trapFocusInDialog(event)) {
       return;
     }
 
     if (event.key === "Escape") {
+      if (!elements.onboardingBackdrop.hidden) {
+        return;
+      }
+      if (!elements.confirmBackdrop.hidden) {
+        event.preventDefault();
+        closeConfirmDialog();
+        return;
+      }
+      if (!elements.mockDialogBackdrop.hidden) {
+        event.preventDefault();
+        closeMockDialog();
+        return;
+      }
+      if (!elements.revisionDialogBackdrop.hidden) {
+        event.preventDefault();
+        closeRevisionDialog();
+        return;
+      }
+      if (!elements.ticketBackdrop.hidden) {
+        event.preventDefault();
+        closeStudyTicketDialog();
+        return;
+      }
+      if (!elements.sessionDialogBackdrop.hidden) {
+        event.preventDefault();
+        closeSessionDialog();
+        return;
+      }
       if (!elements.durationBackdrop.hidden) {
         event.preventDefault();
         closeDurationDialog();
@@ -3399,19 +6978,19 @@ function setupEventListeners() {
         closePresetsDialog();
         return;
       }
-      if (!elements.proWaitlistBackdrop.hidden) {
-        event.preventDefault();
-        closeProWaitlistDialog();
-        return;
-      }
       if (!elements.shortcutsBackdrop.hidden) {
         event.preventDefault();
         closeShortcutsDialog();
         return;
       }
-      if (!elements.confirmBackdrop.hidden) {
+      if (!elements.ambientPopover.hidden) {
         event.preventDefault();
-        closeConfirmDialog();
+        toggleAmbientPopover(false);
+        return;
+      }
+      if (state.isZenMode) {
+        event.preventDefault();
+        setZenMode(false);
         return;
       }
       if (!elements.inlineAddLabelForm.hidden) {
@@ -3444,10 +7023,8 @@ function setupEventListeners() {
       event.preventDefault();
       toggleStartPauseResume();
     } else if ((event.key === "f" || event.key === "F") && state.currentView === "focus") {
-      if (state.activeSession !== null) {
-        event.preventDefault();
-        finishSession({ completedBlock: false });
-      }
+      event.preventDefault();
+      toggleZenMode();
     } else if (event.key === "l" || event.key === "L") {
       event.preventDefault();
       focusLabelSelector();
@@ -3460,6 +7037,13 @@ function setupEventListeners() {
 
   document.addEventListener("visibilitychange", function () {
     if (!document.hidden) {
+      clearCompletionTimeout();
+      const todayKey = getLocalDateString(new Date());
+      if (todayKey !== state.lastKnownDateKey) {
+        state.lastKnownDateKey = todayKey;
+        invalidateTodayLoggedCache();
+        scheduleMidnightRefresh();
+      }
       renderAll();
       requestWakeLock();
       if (
@@ -3470,11 +7054,11 @@ function setupEventListeners() {
       }
     } else {
       stopAnimationLoop();
+      scheduleCompletionTimeout(Date.now());
     }
   });
 
   window.addEventListener("resize", function () {
-    updateLabelScrollAffordance();
     if (state.currentView !== "insights") {
       return;
     }
@@ -3483,6 +7067,9 @@ function setupEventListeners() {
     }
     state.resizeTimerId = window.setTimeout(function () {
       renderWeeklyChart();
+      if (state.mockTests.length >= 2) {
+        renderMockTrendChart(Core.getMockTestStats(state.mockTests));
+      }
       state.resizeTimerId = null;
     }, 100);
   });
@@ -3494,8 +7081,6 @@ function setupEventListeners() {
 async function init() {
   state.themePreference = loadThemePreference();
   updateThemeColorMeta();
-
-  Storage.requestPersistentStorage(window.navigator);
 
   let hydrated = null;
   try {
@@ -3513,10 +7098,25 @@ async function init() {
         activeSession: null,
         theme: state.themePreference,
         keepAwake: true,
+        soundEnabled: true,
+  audioPrefs: { mode: "off", volume: 0.45, autoPause: true },
+  isZenMode: false,
+  mockTests: [],
+  revisionQueue: [],
+  selectedMockId: "",
+  pendingRevisionId: null,
+  ambientUnlocked: false,
+  ambientBuffers: {},
+  ambientSource: null,
+  ambientFilter: null,
+  ambientGain: null,
+  ambientCurrentMode: "off",
         exam: null,
         labelTargets: {},
         timerMode: "stopwatch",
         countdownMinutes: DEFAULT_COUNTDOWN_MINUTES,
+        breakSession: null,
+        onboardingCompleted: false,
         meta: {},
       },
     };
@@ -3536,6 +7136,9 @@ async function init() {
 
   state.keepAwake = hydrated.data.keepAwake;
   state.soundEnabled = Core.normalizeSoundEnabled(hydrated.data.soundEnabled);
+  state.audioPrefs = Core.normalizeAudioPrefs(hydrated.data.audioPrefs);
+  state.mockTests = Array.isArray(hydrated.data.mockTests) ? hydrated.data.mockTests : [];
+  state.revisionQueue = Array.isArray(hydrated.data.revisionQueue) ? hydrated.data.revisionQueue : [];
   state.labels = hydrated.data.labels;
   state.goalMinutes = hydrated.data.goalMinutes;
   state.timerMode = Core.normalizeTimerMode(hydrated.data.timerMode);
@@ -3543,8 +7146,44 @@ async function init() {
   state.exam = Core.normalizeExam(hydrated.data.exam);
   state.labelTargets = Core.normalizeLabelTargets(hydrated.data.labelTargets, state.labels);
   state.sessions = hydrated.data.sessions;
+  invalidateTodayLoggedCache();
+  state.lastKnownDateKey = getLocalDateString(new Date());
   state.activeSession = hydrated.data.activeSession;
-  state.installDismissed = Boolean(hydrated.data.installDismissed) || loadInstallDismissed();
+  state.onboardingCompleted = Boolean(hydrated.data.onboardingCompleted);
+
+  const restoredBreak = Core.normalizeBreakSession(hydrated.data.breakSession);
+  if (restoredBreak !== null && state.activeSession === null) {
+    const breakState = Core.getBreakCountdownState(restoredBreak, Date.now());
+    if (breakState.isComplete) {
+      state.breakSession = null;
+      saveBreakSession(null);
+    } else {
+      state.breakSession = restoredBreak;
+      state.timerMode = "countdown";
+    }
+  } else {
+    state.breakSession = null;
+    if (restoredBreak !== null) {
+      saveBreakSession(null);
+    }
+  }
+
+  const showOnboarding = Core.shouldShowOnboarding({
+    onboardingCompleted: state.onboardingCompleted,
+    sessions: state.sessions,
+    hasLegacyData: Boolean(hydrated.data.hasLegacyData),
+  });
+
+  // Default fresh installs to Dark theme before displaying Step 1.
+  if (showOnboarding) {
+    const savedTheme = storageClient.getSavedTheme();
+    const hasSavedTheme = savedTheme === "light" || savedTheme === "dark";
+    if (!hasSavedTheme) {
+      state.themePreference = "dark";
+      document.documentElement.setAttribute("data-theme", "dark");
+      updateThemeColorMeta();
+    }
+  }
 
   if (state.activeSession !== null) {
     state.selectedLabel = state.activeSession.label;
@@ -3568,15 +7207,30 @@ async function init() {
   const todayStats = getTodaySecondsWithLive(Date.now());
   state.wasGoalReached = todayStats.totalSeconds >= state.goalMinutes * 60;
 
+  renderChronographTicks();
   setupEventListeners();
+  initCrossTabSync();
   renderStorageWarning();
   renderAll();
   registerServiceWorker();
+  scheduleMidnightRefresh();
 
-  if (state.activeSession !== null && state.activeSession.status === "running") {
-    startAnimationLoop();
-    requestWakeLock();
-    resetImmersiveTimer();
+  if (showOnboarding) {
+    openOnboarding();
+  }
+
+  const isRunningStudy = state.activeSession !== null && state.activeSession.status === "running";
+  const isRunningBreak = state.breakSession !== null;
+  if (isRunningStudy || isRunningBreak) {
+    if (document.hidden) {
+      scheduleCompletionTimeout(Date.now());
+    } else {
+      startAnimationLoop();
+    }
+    if (isRunningStudy) {
+      requestWakeLock();
+      resetImmersiveTimer();
+    }
   }
 }
 

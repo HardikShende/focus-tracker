@@ -35,6 +35,7 @@ describe("Core timer logic & date formatting", () => {
       label: "Coding",
       status: "running",
       startedAt: startMs,
+      startedAtOriginal: startMs,
       elapsedBeforePauseMs: 0,
       mode: null,
     });
@@ -48,6 +49,7 @@ describe("Core timer logic & date formatting", () => {
       label: "Coding",
       status: "paused",
       startedAt: null,
+      startedAtOriginal: startMs,
       elapsedBeforePauseMs: 15_200,
       mode: null,
     });
@@ -262,7 +264,7 @@ describe("IndexedDB storage, migration, idempotency & fallback", () => {
     expect(await client2.getSessions()).toEqual([]);
 
     await client2.saveSetting("theme", "system");
-    expect(ls.getItem("dft_theme")).toBe("system");
+    expect(ls.getItem("dft_theme")).toBeNull();
     client2.close();
   });
 
@@ -321,7 +323,7 @@ describe("IndexedDB storage, migration, idempotency & fallback", () => {
 });
 
 describe("Backup export, validation, migration & duplicate-free import", () => {
-  it("exports version 3 JSON preserving existing schema shape, UUIDs, exam, and labelTargets", () => {
+  it("exports version 4 JSON preserving existing schema shape, UUIDs, exam, labelTargets, mockTests, and revisionQueue", () => {
     const payload = core.buildBackupPayload({
       goalMinutes: 75,
       labels: ["Coding", "Study"],
@@ -341,8 +343,12 @@ describe("Backup export, validation, migration & duplicate-free import", () => {
       "sessions",
       "exam",
       "labelTargets",
+      "mockTests",
+      "revisionQueue",
     ]);
-    expect(payload.version).toBe(3);
+    expect(payload.version).toBe(4);
+    expect(payload.mockTests).toEqual([]);
+    expect(payload.revisionQueue).toEqual([]);
     expect(payload.exportedAt).toBe("2026-12-20T14:00:00.000Z");
     expect(payload.goalMinutes).toBe(75);
     expect(payload.labels).toEqual(["Coding", "Study"]);
@@ -901,50 +907,62 @@ describe("Exam OS upgrade: ring overtime, decimal formatting, heatmap, countdown
   });
 });
 
-describe("Fresh start, General default labels, install dismissal & Study Block custom duration", () => {
-  it("starts fresh storage in Dark with a ready General subject", async () => {
+describe("Onboarding, General default labels & Study Block custom duration", () => {
+  it("uses ['General'] as the fresh-install default and never seeds generic Coding/Study/Editing/Other", async () => {
     expect(core.DEFAULT_LABELS).toEqual(["General"]);
     expect(core.normalizeLabels(null).labels).toEqual(["General"]);
     expect(core.normalizeLabels([]).labels).toEqual(["General"]);
-    expect(core.migrateLegacyLocalStorageSnapshot({}).theme).toBe("dark");
 
     const idb = new IDBFactory();
     const ls = createMemoryLocalStorage();
     const client = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
-    const result = await client.init();
-    expect(result.data.labels).toEqual(["General"]);
-    expect(result.data.theme).toBe("dark");
-    expect(result.data.installDismissed).toBe(false);
-    expect(result.data.hasLegacyData).toBe(false);
+    const res = await client.init();
+    expect(res.data.labels).toEqual(["General"]);
+    expect(res.data.onboardingCompleted).toBe(false);
+    expect(res.data.hasLegacyData).toBe(false);
+    expect(
+      core.shouldShowOnboarding({
+        onboardingCompleted: res.data.onboardingCompleted,
+        sessions: res.data.sessions,
+        hasLegacyData: res.data.hasLegacyData,
+      })
+    ).toBe(true);
     client.close();
   });
 
-  it("persists install prompt dismissal through IndexedDB and its localStorage mirror", async () => {
-    const idb = new IDBFactory();
-    const ls = createMemoryLocalStorage();
-    const client = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
-    await client.init();
-    await client.saveSetting("installDismissed", true);
-    expect(JSON.parse(ls.getItem(core.STORAGE_KEYS.INSTALL_DISMISSED))).toBe(true);
-    client.close();
+  it("gates onboarding off for returning users, legacy migrations, and backup imports", async () => {
+    expect(core.shouldShowOnboarding({ onboardingCompleted: true, sessions: [], hasLegacyData: false })).toBe(false);
+    expect(core.shouldShowOnboarding({ onboardingCompleted: false, sessions: [{ id: "1" }], hasLegacyData: false })).toBe(false);
+    expect(core.shouldShowOnboarding({ onboardingCompleted: false, sessions: [], hasLegacyData: true })).toBe(false);
+    expect(core.shouldShowOnboarding({ onboardingCompleted: false, sessions: [], hasLegacyData: false })).toBe(true);
 
-    const reloadedClient = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
-    const reloaded = await reloadedClient.init();
-    expect(reloaded.data.installDismissed).toBe(true);
-    reloadedClient.close();
-  });
+    // Legacy localStorage migration marks onboardingCompleted = true and preserves legacy labels
+    const idbLegacy = new IDBFactory();
+    const lsLegacy = createMemoryLocalStorage({
+      dft_labels: JSON.stringify(["Polity", "Economy"]),
+    });
+    const clientLegacy = storage.createStorageClient({ indexedDB: idbLegacy, localStorage: lsLegacy });
+    const migrated = await clientLegacy.init();
+    expect(migrated.data.labels).toEqual(["Polity", "Economy"]);
+    expect(migrated.data.onboardingCompleted).toBe(true);
+    expect(migrated.data.hasLegacyData).toBe(true);
+    clientLegacy.close();
 
-  it("persists install prompt dismissal in localStorage fallback mode", async () => {
-    const ls = createMemoryLocalStorage();
-    const client = storage.createStorageClient({ indexedDB: null, localStorage: ls });
-    await client.init();
-    await client.saveSetting("installDismissed", true);
-    client.close();
-
-    const reloadedClient = storage.createStorageClient({ indexedDB: null, localStorage: ls });
-    const reloaded = await reloadedClient.init();
-    expect(reloaded.data.installDismissed).toBe(true);
-    reloadedClient.close();
+    // Backup import on a fresh DB automatically marks onboardingCompleted = true
+    const idbFresh = new IDBFactory();
+    const lsFresh = createMemoryLocalStorage();
+    const clientFresh = storage.createStorageClient({ indexedDB: idbFresh, localStorage: lsFresh });
+    await clientFresh.init();
+    await clientFresh.importData({
+      labels: ["Physics", "Math"],
+      goalMinutes: 240,
+      sessions: [],
+      exam: null,
+      labelTargets: {},
+    });
+    const afterImport = await clientFresh.getSettings();
+    expect(afterImport.onboardingCompleted).toBe(true);
+    clientFresh.close();
   });
 
   it("validates custom Study Block duration updates (1..240 minutes)", () => {
@@ -957,7 +975,129 @@ describe("Fresh start, General default labels, install dismissal & Study Block c
     expect(core.normalizeStudyBlockMinutes("").valid).toBe(false);
     expect(core.normalizeStudyBlockMinutes("abc").valid).toBe(false);
   });
+
+  it("controls onboarding Step 4 and Settings install visibility from install state", () => {
+    // Installed / standalone: 3-step onboarding, Settings install section completely hidden
+    expect(core.getOnboardingStepCount(true)).toBe(3);
+    expect(
+      core.getInstallUiState({
+        isInstalled: true,
+        hasDeferredPrompt: true,
+        installDismissed: false,
+        isIosSafari: false,
+        iosHintDismissed: false,
+      })
+    ).toEqual({
+      showOnboardingInstallStep: false,
+      onboardingStepCount: 3,
+      showSettingsSection: false,
+      showSettingsPromptRow: false,
+      showSettingsIosRow: false,
+      onboardingStep4Mode: "hidden",
+    });
+
+    // Browser mode with deferred beforeinstallprompt: 4 steps, prompt button shown in Step 4 and Settings
+    expect(core.getOnboardingStepCount(false)).toBe(4);
+    expect(
+      core.getInstallUiState({
+        isInstalled: false,
+        hasDeferredPrompt: true,
+        installDismissed: false,
+        isIosSafari: false,
+        iosHintDismissed: false,
+      })
+    ).toEqual({
+      showOnboardingInstallStep: true,
+      onboardingStepCount: 4,
+      showSettingsSection: true,
+      showSettingsPromptRow: true,
+      showSettingsIosRow: false,
+      onboardingStep4Mode: "prompt",
+    });
+
+    // iOS Safari (no beforeinstallprompt): 4 steps, iOS guide in Step 4 and Settings
+    expect(
+      core.getInstallUiState({
+        isInstalled: false,
+        hasDeferredPrompt: false,
+        installDismissed: false,
+        isIosSafari: true,
+        iosHintDismissed: false,
+      })
+    ).toEqual({
+      showOnboardingInstallStep: true,
+      onboardingStepCount: 4,
+      showSettingsSection: true,
+      showSettingsPromptRow: false,
+      showSettingsIosRow: true,
+      onboardingStep4Mode: "ios",
+    });
+
+    // Non-iOS browser with no deferred prompt: 4 steps with manual tip, Settings wrapper hidden
+    expect(
+      core.getInstallUiState({
+        isInstalled: false,
+        hasDeferredPrompt: false,
+        installDismissed: false,
+        isIosSafari: false,
+        iosHintDismissed: false,
+      })
+    ).toEqual({
+      showOnboardingInstallStep: true,
+      onboardingStepCount: 4,
+      showSettingsSection: false,
+      showSettingsPromptRow: false,
+      showSettingsIosRow: false,
+      onboardingStep4Mode: "manual",
+    });
+
+    // Dismissed in Settings: hides Settings install wrapper cleanly
+    expect(
+      core.getInstallUiState({
+        isInstalled: false,
+        hasDeferredPrompt: true,
+        installDismissed: true,
+        isIosSafari: false,
+        iosHintDismissed: false,
+      }).showSettingsSection
+    ).toBe(false);
+  });
+
+  it("detects install platform accurately for iOS (incl. iPadOS desktop UA), Android, and Desktop", () => {
+    expect(
+      core.detectInstallPlatform(
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1",
+        5
+      )
+    ).toBe("ios");
+    expect(
+      core.detectInstallPlatform(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15",
+        5
+      )
+    ).toBe("ios");
+    expect(
+      core.detectInstallPlatform(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15",
+        0
+      )
+    ).toBe("desktop");
+    expect(
+      core.detectInstallPlatform(
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/128.0.0.0 Mobile Safari/537.36",
+        5
+      )
+    ).toBe("android");
+    expect(
+      core.detectInstallPlatform(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/128.0.0.0 Safari/537.36",
+        0
+      )
+    ).toBe("desktop");
+    expect(core.detectInstallPlatform("", 0)).toBe("desktop");
+  });
 });
+
 describe("Block Complete, Break Countdown & Completion Sound", () => {
   it("recommends break minutes based on Study Block duration", () => {
     expect(core.getRecommendedBreakMinutes(25)).toBe(5);
@@ -1016,5 +1156,904 @@ describe("Block Complete, Break Countdown & Completion Sound", () => {
     const reloaded = await client2.init();
     expect(reloaded.data.soundEnabled).toBe(false);
     client2.close();
+  });
+});
+
+describe("v2-redesign fixes: presets, fallback parity, startedAtOriginal, midnight rollover & break persistence", () => {
+  it("includes GATE CS preset alongside UPSC, JEE, NEET, CAT, and USMLE with targets", () => {
+    const ids = core.EXAM_PRESETS.map((p) => p.id);
+    expect(ids).toEqual(expect.arrayContaining(["upsc", "jee", "neet", "cat", "usmle", "gate"]));
+
+    const gate = core.EXAM_PRESETS.find((p) => p.id === "gate");
+    expect(gate.shortName).toBe("GATE");
+    expect(gate.name).toBe("GATE CS");
+    expect(gate.daysAhead).toBeGreaterThan(0);
+    expect(gate.goalMinutes).toBe(360);
+    expect(gate.subjects.length).toBeGreaterThanOrEqual(6);
+    for (const subject of gate.subjects) {
+      expect(gate.labelTargets[subject]).toBeGreaterThan(0);
+    }
+  });
+
+  it("replaces labels and labelTargets on preset switch without stacking and preserves history", () => {
+    const upsc = core.EXAM_PRESETS.find((p) => p.id === "upsc");
+    const gate = core.EXAM_PRESETS.find((p) => p.id === "gate");
+
+    const existingSessions = [
+      { id: "s-pol", date: "2026-12-20", label: "Polity", durationSeconds: 3600, createdAt: 100 },
+      { id: "s-eco", date: "2026-12-20", label: "Economy", durationSeconds: 1800, createdAt: 200 },
+      { id: "s-math", date: "2026-12-20", label: "math", durationSeconds: 900, createdAt: 300 },
+    ];
+    const sessionsSnapshot = JSON.parse(JSON.stringify(existingSessions));
+
+    const plan = core.planExamPresetSwitch(
+      {
+        labels: upsc.subjects.slice(),
+        labelTargets: Object.assign({}, upsc.labelTargets),
+        goalMinutes: upsc.goalMinutes,
+        sessions: existingSessions,
+      },
+      {
+        name: gate.name,
+        date: core.getPresetExamDate(gate.daysAhead, new Date(2026, 11, 23, 12, 0, 0, 0)),
+        goalMinutes: gate.goalMinutes,
+        subjects: gate.subjects,
+        labelTargets: gate.labelTargets,
+      }
+    );
+
+    expect(plan).not.toBeNull();
+    expect(plan.exam.name).toBe("GATE CS");
+    expect(plan.labels).toEqual(gate.subjects);
+    expect(plan.labels).not.toContain("Polity");
+    expect(plan.labels).not.toContain("Economy");
+    expect(plan.labelTargets).toEqual(gate.labelTargets);
+    expect(plan.labelTargets.Polity).toBeUndefined();
+    expect(plan.goalMinutes).toBe(gate.goalMinutes);
+    // "math" matches "Math" case-insensitively, so only Polity & Economy are unmatched.
+    expect(plan.unmatchedSessionSubjects).toEqual(["Polity", "Economy"]);
+    // Past sessions remain completely untouched.
+    expect(existingSessions).toEqual(sessionsSnapshot);
+
+    // Custom preset without explicit labelTargets replaces labels and drops removed targets.
+    const customPlan = core.planExamPresetSwitch(
+      {
+        labels: ["Polity", "Economy"],
+        labelTargets: { Polity: 300, Economy: 180 },
+        goalMinutes: 240,
+        sessions: existingSessions,
+      },
+      {
+        name: "My Exam",
+        date: "2027-04-01",
+        goalMinutes: 300,
+        subjects: ["Polity", "DBMS"],
+      }
+    );
+    expect(customPlan.labels).toEqual(["Polity", "DBMS"]);
+    expect(customPlan.labelTargets).toEqual({ Polity: 300 });
+    expect(customPlan.unmatchedSessionSubjects).toEqual(["Economy", "math"]);
+    expect(core.getUnmatchedSessionSubjects(existingSessions, ["Polity", "Economy", "Math"])).toEqual([]);
+  });
+
+  it("restores and normalizes all settings in localStorage fallback for both init() and getSettings()", async () => {
+    const futureBreak = {
+      durationMinutes: 10,
+      targetDurationMs: 10 * 60 * 1000,
+      breakEndsAt: 1_800_000_600_000,
+    };
+    const ls = createMemoryLocalStorage({
+      dft_labels: JSON.stringify(["DBMS", "OS"]),
+      dft_goal_minutes: JSON.stringify(180),
+      dft_theme: "dark",
+      dft_keep_awake: JSON.stringify(false),
+      dft_sound_enabled: JSON.stringify(false),
+      dft_exam: JSON.stringify({ name: "GATE CS", date: "2027-05-22" }),
+      dft_label_targets: JSON.stringify({ DBMS: 240, OS: 300, Ghost: 120 }),
+      dft_timer_mode: JSON.stringify("countdown"),
+      dft_countdown_minutes: JSON.stringify(90),
+      dft_onboarding_completed: JSON.stringify(true),
+      dft_break_session: JSON.stringify(futureBreak),
+    });
+
+    const client1 = storage.createStorageClient({ indexedDB: null, localStorage: ls });
+    const initRes = await client1.init();
+    expect(initRes.backend).toBe("localstorage");
+    expect(initRes.data.soundEnabled).toBe(false);
+    expect(initRes.data.exam).toEqual({ name: "GATE CS", date: "2027-05-22" });
+    expect(initRes.data.labelTargets).toEqual({ DBMS: 240, OS: 300 });
+    expect(initRes.data.timerMode).toBe("countdown");
+    expect(initRes.data.countdownMinutes).toBe(90);
+    expect(initRes.data.onboardingCompleted).toBe(true);
+    expect(initRes.data.breakSession).toEqual(futureBreak);
+
+    const settings1 = await client1.getSettings();
+    expect(settings1.goalMinutes).toBe(180);
+    expect(settings1.theme).toBe("dark");
+    expect(settings1.keepAwake).toBe(false);
+    expect(settings1.soundEnabled).toBe(false);
+    expect(settings1.exam).toEqual({ name: "GATE CS", date: "2027-05-22" });
+    expect(settings1.labelTargets).toEqual({ DBMS: 240, OS: 300, Ghost: 120 });
+    expect(settings1.timerMode).toBe("countdown");
+    expect(settings1.countdownMinutes).toBe(90);
+    expect(settings1.onboardingCompleted).toBe(true);
+    expect(settings1.breakSession).toEqual(futureBreak);
+
+    // Mutate via saveSetting in fallback mode and verify reopen reads updated values.
+    await client1.saveSetting("soundEnabled", true);
+    await client1.saveSetting("exam", { name: "UPSC", date: "2027-06-01" });
+    await client1.saveSetting("labelTargets", { DBMS: 360 });
+    await client1.saveSetting("timerMode", "stopwatch");
+    await client1.saveSetting("countdownMinutes", 25);
+    await client1.saveSetting("breakSession", null);
+
+    const client2 = storage.createStorageClient({ indexedDB: null, localStorage: ls });
+    const reloaded = await client2.init();
+    expect(reloaded.data.soundEnabled).toBe(true);
+    expect(reloaded.data.exam).toEqual({ name: "UPSC", date: "2027-06-01" });
+    expect(reloaded.data.labelTargets).toEqual({ DBMS: 360 });
+    expect(reloaded.data.timerMode).toBe("stopwatch");
+    expect(reloaded.data.countdownMinutes).toBe(25);
+    expect(reloaded.data.breakSession).toBeNull();
+
+    // Corrupted / invalid fallback values normalize safely to defaults.
+    const badLs = createMemoryLocalStorage({
+      dft_sound_enabled: "{bad",
+      dft_exam: JSON.stringify({ name: "", date: "2027-02-30" }),
+      dft_label_targets: "nope",
+      dft_timer_mode: JSON.stringify("invalid"),
+      dft_countdown_minutes: JSON.stringify(9999),
+      dft_break_session: JSON.stringify({ targetDurationMs: -1, breakEndsAt: 0 }),
+    });
+    const badClient = storage.createStorageClient({ indexedDB: null, localStorage: badLs });
+    const badInit = await badClient.init();
+    expect(badInit.data.soundEnabled).toBe(true);
+    expect(badInit.data.exam).toBeNull();
+    expect(badInit.data.labelTargets).toEqual({});
+    expect(badInit.data.timerMode).toBe("stopwatch");
+    expect(badInit.data.countdownMinutes).toBe(core.DEFAULT_COUNTDOWN_MINUTES);
+    expect(badInit.data.breakSession).toBeNull();
+  });
+
+  it("preserves startedAtOriginal across pause/resume, IDB reopen, backups, and legacy records", async () => {
+    const t0 = new Date(2026, 11, 20, 9, 0, 0, 0).getTime();
+    const run1 = core.createRunningSession("DBMS", t0, "learn");
+    expect(run1.startedAtOriginal).toBe(t0);
+
+    const pause1 = core.pauseRunningSession(run1, t0 + 60_000);
+    expect(pause1.startedAtOriginal).toBe(t0);
+
+    // Simulate a 10-minute break before resuming.
+    const run2 = core.resumePausedSession(pause1, t0 + 600_000);
+    expect(run2.startedAt).toBe(t0 + 600_000);
+    expect(run2.startedAtOriginal).toBe(t0);
+
+    const pause2 = core.pauseRunningSession(run2, t0 + 660_000);
+    expect(pause2.startedAtOriginal).toBe(t0);
+
+    const run3 = core.resumePausedSession(pause2, t0 + 1_200_000);
+    expect(run3.startedAtOriginal).toBe(t0);
+
+    const outcome = core.computeFinishOutcome(run3, t0 + 1_260_000);
+    expect(outcome.shouldSave).toBe(true);
+    expect(outcome.durationSeconds).toBe(180);
+    expect(outcome.savedSession.startedAtOriginal).toBe(t0);
+    expect(outcome.previousActiveSession.startedAtOriginal).toBe(t0);
+
+    // Persists through IndexedDB reopen for both activeSession and saved sessions.
+    const idb = new IDBFactory();
+    const ls = createMemoryLocalStorage();
+    const client1 = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    await client1.init();
+    await client1.saveActiveSession(pause2);
+    await client1.putSession(outcome.savedSession);
+    client1.close();
+
+    const client2 = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    const reloaded = await client2.init();
+    expect(reloaded.data.activeSession.startedAtOriginal).toBe(t0);
+    expect(reloaded.data.sessions[0].startedAtOriginal).toBe(t0);
+    client2.close();
+
+    // Round-trips through JSON backup export/import.
+    const backup = core.buildBackupPayload({
+      goalMinutes: 60,
+      labels: ["DBMS"],
+      sessions: [outcome.savedSession],
+      exportedAt: "2026-12-20T10:00:00.000Z",
+    });
+    const validation = core.validateAndMigrateBackup(backup);
+    expect(validation.valid).toBe(true);
+    expect(validation.data.sessions[0].startedAtOriginal).toBe(t0);
+
+    // Legacy active sessions & records without startedAtOriginal stay valid without fabricating one.
+    const legacyActive = core.normalizeActiveSession({
+      label: "Legacy",
+      status: "paused",
+      startedAt: null,
+      elapsedBeforePauseMs: 5000,
+    });
+    expect(legacyActive.startedAtOriginal).toBeUndefined();
+    const legacyRecord = core.normalizeSessionRecord({
+      id: "leg-1",
+      date: "2026-12-20",
+      label: "Legacy",
+      durationSeconds: 300,
+      createdAt: t0 + 300_000,
+    });
+    expect(legacyRecord.valid).toBe(true);
+    expect(legacyRecord.session.startedAtOriginal).toBeUndefined();
+  });
+
+  it("attributes sessions crossing midnight to their local start date and computes next midnight delay", () => {
+    const startMs = new Date(2026, 11, 20, 23, 45, 0, 0).getTime();
+    const finishMs = new Date(2026, 11, 21, 0, 15, 0, 0).getTime();
+
+    const running = core.createRunningSession("OS", startMs, "practice");
+    const outcome = core.computeFinishOutcome(running, finishMs);
+    expect(outcome.shouldSave).toBe(true);
+    expect(outcome.durationSeconds).toBe(1800);
+    expect(outcome.savedSession.date).toBe("2026-12-20");
+    expect(outcome.savedSession.startedAtOriginal).toBe(startMs);
+    expect(outcome.savedSession.createdAt).toBe(finishMs);
+
+    // Paused before midnight, resumed and finished after midnight -> still attributed to start date.
+    const paused = core.pauseRunningSession(running, new Date(2026, 11, 20, 23, 55, 0, 0).getTime());
+    const resumed = core.resumePausedSession(paused, new Date(2026, 11, 21, 0, 5, 0, 0).getTime());
+    const overnightPaused = core.computeFinishOutcome(
+      resumed,
+      new Date(2026, 11, 21, 0, 25, 0, 0).getTime()
+    );
+    expect(overnightPaused.savedSession.date).toBe("2026-12-20");
+    expect(overnightPaused.savedSession.startedAtOriginal).toBe(startMs);
+    expect(overnightPaused.durationSeconds).toBe(1800);
+
+    // Legacy running session lacking startedAtOriginal also resolves to start date.
+    const legacyRunning = {
+      label: "OS",
+      status: "running",
+      startedAt: new Date(2026, 11, 21, 0, 0, 0, 0).getTime(),
+      elapsedBeforePauseMs: 15 * 60 * 1000,
+      mode: null,
+    };
+    const legacyOutcome = core.computeFinishOutcome(legacyRunning, finishMs);
+    expect(legacyOutcome.savedSession.date).toBe("2026-12-20");
+
+    // Next local midnight helper returns exact ms remaining.
+    const lateEvening = new Date(2026, 11, 20, 23, 59, 30, 0);
+    expect(core.getMsUntilNextLocalMidnight(lateEvening)).toBe(30_000);
+    const exactMidnight = new Date(2026, 11, 21, 0, 0, 0, 0);
+    expect(core.getMsUntilNextLocalMidnight(exactMidnight)).toBe(24 * 60 * 60 * 1000);
+  });
+
+  it("normalizes and persists breakSession across IndexedDB reopen", async () => {
+    expect(core.normalizeBreakSession(null)).toBeNull();
+    expect(core.normalizeBreakSession({ targetDurationMs: 0, breakEndsAt: 1000 })).toBeNull();
+    expect(
+      core.normalizeBreakSession({ durationMinutes: 10, targetDurationMs: 600_000, breakEndsAt: 999_000 })
+    ).toEqual({ durationMinutes: 10, targetDurationMs: 600_000, breakEndsAt: 999_000 });
+
+    const idb = new IDBFactory();
+    const ls = createMemoryLocalStorage();
+    const client1 = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    await client1.init();
+
+    const activeBreak = { durationMinutes: 5, targetDurationMs: 300_000, breakEndsAt: 1_800_000_300_000 };
+    await client1.saveSetting("breakSession", activeBreak);
+    client1.close();
+
+    const client2 = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    const loaded = await client2.init();
+    expect(loaded.data.breakSession).toEqual(activeBreak);
+
+    await client2.saveSetting("breakSession", null);
+    const settings = await client2.getSettings();
+    expect(settings.breakSession).toBeNull();
+    client2.close();
+  });
+
+  it("maps subject names deterministically to 8 muted archival inks and formats readable dates", () => {
+    expect(core.SUBJECT_INKS).toHaveLength(8);
+    const ids = new Set(core.SUBJECT_INKS.map((ink) => ink.id));
+    expect(ids.size).toBe(8);
+    for (const ink of core.SUBJECT_INKS) {
+      expect(ink.dark).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(ink.light).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(ink.name.length).toBeGreaterThan(0);
+    }
+
+    const dbmsA = core.getSubjectInk("DBMS");
+    const dbmsB = core.getSubjectInk("  dbms ");
+    expect(dbmsA).toEqual(dbmsB);
+    expect(ids.has(dbmsA.id)).toBe(true);
+    expect(ids.has(core.getSubjectInk("").id)).toBe(true);
+    expect(ids.has(core.getSubjectInk(null).id)).toBe(true);
+
+    // Distinct names distribute across the archival palette.
+    const seen = new Set(
+      ["Algorithms & DS", "Operating Systems", "DBMS", "Computer Networks", "Polity", "Economy", "Physics", "Biology", "History", "VARC"].map(
+        (name) => core.getSubjectInk(name).id
+      )
+    );
+    expect(seen.size).toBeGreaterThanOrEqual(4);
+
+    // Readable dates format day-first without locale drift.
+    expect(core.formatReadableDate("2027-05-14")).toBe("14 May 2027");
+    expect(core.formatReadableDate("2026-01-05")).toBe("5 Jan 2026");
+    expect(core.formatReadableDate("2026-02-30")).toBe("");
+    expect(core.formatReadableDate("")).toBe("");
+  });
+});
+
+describe("Stage 4B: distinct active inks, Day-1 behind suppression, Exam Pace, manual sessions & Study Ticket", () => {
+  it("assigns distinct SUBJECT_INKS across every active exam preset without collisions", () => {
+    for (const preset of core.EXAM_PRESETS) {
+      const inkMap = core.getActiveSubjectInkMap(preset.subjects);
+      const assignedIds = preset.subjects.map((subject) => core.getSubjectInk(subject, preset.subjects).id);
+      expect(new Set(assignedIds).size).toBe(preset.subjects.length);
+      expect(Object.keys(inkMap)).toHaveLength(preset.subjects.length);
+    }
+
+    // Case-insensitive lookup returns the active slot, while archived labels fall back to deterministic hash.
+    const upsc = core.EXAM_PRESETS.find((p) => p.id === "upsc").subjects;
+    expect(core.getSubjectInk("  polity ", upsc)).toEqual(core.getSubjectInk("Polity", upsc));
+    expect(core.getSubjectInk("Archived Subject", upsc)).toEqual(core.getSubjectInk("Archived Subject"));
+
+    // Lists with >8 active subjects still keep the first 8 distinct and fall back cleanly beyond 8.
+    const tenSubjects = ["S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10"];
+    const firstEight = new Set(tenSubjects.slice(0, 8).map((s) => core.getSubjectInk(s, tenSubjects).id));
+    expect(firstEight.size).toBe(8);
+    expect(core.SUBJECT_INKS.some((ink) => ink.id === core.getSubjectInk("S9", tenSubjects).id)).toBe(true);
+  });
+
+  it("suppresses isBehind badges when total 7-day logged time is 0", () => {
+    const windowDates = [
+      "2026-12-17",
+      "2026-12-18",
+      "2026-12-19",
+      "2026-12-20",
+      "2026-12-21",
+      "2026-12-22",
+      "2026-12-23",
+    ];
+    const zeroWeek = core.calculateSubjectBreakdown(
+      [{ id: "old", date: "2026-12-01", label: "Polity", durationSeconds: 3600, createdAt: 1 }],
+      ["Polity", "Economy"],
+      { Polity: 600, Economy: 480 },
+      windowDates
+    );
+    expect(zeroWeek.every((row) => row.isBehind === false)).toBe(true);
+
+    const activeWeek = core.calculateSubjectBreakdown(
+      [{ id: "now", date: "2026-12-23", label: "Polity", durationSeconds: 3600, createdAt: 2 }],
+      ["Polity", "Economy"],
+      { Polity: 600, Economy: 480 },
+      windowDates
+    );
+    expect(activeWeek.find((row) => row.label === "Economy").isBehind).toBe(true);
+  });
+
+  it("calculates Exam Pace projection from 7-day rolling daily average", () => {
+    const refDate = new Date(2026, 11, 23, 12, 0, 0, 0);
+    const exam = { name: "UPSC Prelims", date: core.getPresetExamDate(142, refDate) };
+
+    // 4.2h/day over 7 days = 29.4h total = 105,840s -> 4.2 * 142 = 596.4 -> ~596h
+    const sessions = [
+      { id: "p1", date: "2026-12-20", label: "Polity", durationSeconds: 50_000, createdAt: 1 },
+      { id: "p2", date: "2026-12-23", label: "Economy", durationSeconds: 55_840, createdAt: 2 },
+      // Ignored: outside 7-day window
+      { id: "old", date: "2026-12-10", label: "History", durationSeconds: 36_000, createdAt: 0 },
+    ];
+
+    const projection = core.calculateExamPaceProjection(sessions, exam, refDate);
+    expect(projection).not.toBeNull();
+    expect(projection.daysRemaining).toBe(142);
+    expect(projection.paceLabel).toBe("4.2h/day");
+    expect(projection.projectedHours).toBe(596);
+    expect(projection.text).toBe("At 4.2h/day pace: ~596h before UPSC Prelims");
+
+    expect(core.calculateExamPaceProjection([], exam, refDate)).toBeNull();
+    expect(core.calculateExamPaceProjection(sessions, null, refDate)).toBeNull();
+    expect(core.calculateExamPaceProjection(sessions, { name: "Today Exam", date: "2026-12-23" }, refDate)).toBeNull();
+    expect(core.calculateExamPaceProjection(sessions, { name: "Past Exam", date: "2026-12-20" }, refDate)).toBeNull();
+  });
+
+  it("validates, creates, and edits manual sessions while preserving immutable fields", () => {
+    expect(core.validateManualSessionInput({ label: "", date: "2026-12-23", durationMinutes: 45 }).valid).toBe(false);
+    expect(core.validateManualSessionInput({ label: "Polity", date: "2026-02-30", durationMinutes: 45 }).valid).toBe(false);
+    expect(core.validateManualSessionInput({ label: "Polity", date: "2026-12-23", durationMinutes: 0 }).valid).toBe(false);
+    expect(core.validateManualSessionInput({ label: "Polity", date: "2026-12-23", durationMinutes: 721 }).valid).toBe(false);
+    expect(core.validateManualSessionInput({ label: "Polity", date: "2026-12-23", durationMinutes: "45.5" }).valid).toBe(false);
+
+    const created = core.createManualSessionRecord(
+      {
+        label: "  Polity ",
+        date: "2026-12-22",
+        durationMinutes: "90",
+        mode: "revise",
+        note: "  Articles 12-35  ",
+      },
+      { nowMs: 1_700_000_500_000 }
+    );
+    expect(created.valid).toBe(true);
+    expect(created.session.id).toMatch(UUID_V4_PATTERN);
+    expect(created.session.label).toBe("Polity");
+    expect(created.session.date).toBe("2026-12-22");
+    expect(created.session.durationSeconds).toBe(5400);
+    expect(created.session.mode).toBe("revise");
+    expect(created.session.note).toBe("Articles 12-35");
+    expect(created.session.createdAt).toBe(1_700_000_500_000);
+
+    const existing = Object.assign({}, created.session, { startedAtOriginal: 1_700_000_000_000 });
+    const edited = core.updateSessionRecord(existing, {
+      label: "Economy",
+      durationMinutes: 60,
+      mode: "practice",
+      note: "PYQ drills",
+    });
+    expect(edited.valid).toBe(true);
+    expect(edited.session.id).toBe(existing.id);
+    expect(edited.session.createdAt).toBe(existing.createdAt);
+    expect(edited.session.startedAtOriginal).toBe(1_700_000_000_000);
+    expect(edited.session.date).toBe("2026-12-22");
+    expect(edited.session.label).toBe("Economy");
+    expect(edited.session.durationSeconds).toBe(3600);
+    expect(edited.session.mode).toBe("practice");
+    expect(edited.session.note).toBe("PYQ drills");
+
+    expect(core.updateSessionRecord(existing, { durationMinutes: 0 }).valid).toBe(false);
+    expect(core.updateSessionRecord(null, { durationMinutes: 30 }).valid).toBe(false);
+  });
+
+  it("builds Study Ticket data using Today scope with Last 7 Days fallback and distinct inks", () => {
+    const refDate = new Date(2026, 11, 23, 12, 0, 0, 0);
+    const labels = core.EXAM_PRESETS.find((p) => p.id === "upsc").subjects;
+    const exam = { name: "UPSC Prelims", date: core.getPresetExamDate(100, refDate) };
+
+    const todayTicket = core.buildStudyTicketData({
+      sessions: [
+        { id: "t1", date: "2026-12-23", label: "Polity", durationSeconds: 5400, createdAt: 1 },
+        { id: "t2", date: "2026-12-23", label: "Economy", durationSeconds: 3600, createdAt: 2 },
+        { id: "y1", date: "2026-12-22", label: "History", durationSeconds: 7200, createdAt: 3 },
+      ],
+      labels,
+      goalMinutes: 240,
+      exam,
+      referenceDate: refDate,
+    });
+    expect(todayTicket.scope).toBe("today");
+    expect(todayTicket.scopeLabel).toBe("TODAY");
+    expect(todayTicket.totalSeconds).toBe(9000);
+    expect(todayTicket.totalFormatted).toBe("2.5h");
+    expect(todayTicket.timedSeconds).toBe(9000);
+    expect(todayTicket.offlineSeconds).toBe(0);
+    expect(todayTicket.hasOffline).toBe(false);
+    expect(todayTicket.splitText).toBe("");
+    expect(todayTicket.goalPercent).toBe(63);
+    expect(todayTicket.examBadgeText).toBe("UPSC PRELIMS · 100D LEFT");
+    expect(todayTicket.topSubjects.map((s) => s.label)).toEqual(["Polity", "Economy"]);
+    expect(todayTicket.topSubjects[0].inkId).not.toBe(todayTicket.topSubjects[1].inkId);
+    expect(todayTicket.footerText).toBe("cadencelog.vercel.app");
+
+    const weekFallbackTicket = core.buildStudyTicketData({
+      sessions: [
+        { id: "w1", date: "2026-12-21", label: "History", durationSeconds: 7200, createdAt: 1 },
+        { id: "w2", date: "2026-12-22", label: "CSAT", durationSeconds: 1800, createdAt: 2 },
+      ],
+      labels,
+      goalMinutes: 120,
+      exam: null,
+      referenceDate: refDate,
+    });
+    expect(weekFallbackTicket.scope).toBe("week");
+    expect(weekFallbackTicket.scopeLabel).toBe("LAST 7 DAYS");
+    expect(weekFallbackTicket.examBadgeText).toBe("");
+    expect(weekFallbackTicket.topSubjects.map((s) => s.label)).toEqual(["History", "CSAT"]);
+  });
+});
+
+describe("Pass 1: Timed vs Offline separation, unified heatmap constant, rename validation & storage helpers", () => {
+  it("tags manual sessions as offline and preserves source through edit and v3 backup round-trip", () => {
+    const created = core.createManualSessionRecord(
+      { label: "Polity", date: "2026-12-23", durationMinutes: 60, note: "Notebook notes" },
+      { nowMs: 1_700_000_000_000 }
+    );
+    expect(created.valid).toBe(true);
+    expect(created.session.source).toBe("offline");
+    expect(core.isOfflineSession(created.session)).toBe(true);
+
+    const edited = core.updateSessionRecord(created.session, { durationMinutes: 90 });
+    expect(edited.valid).toBe(true);
+    expect(edited.session.source).toBe("offline");
+    expect(core.isOfflineSession(edited.session)).toBe(true);
+
+    const timed = {
+      id: "timed-1",
+      date: "2026-12-23",
+      label: "Economy",
+      durationSeconds: 3600,
+      createdAt: 1_700_000_100_000,
+    };
+    expect(core.isOfflineSession(timed)).toBe(false);
+    expect(core.isOfflineSession({ source: "manual" })).toBe(true);
+    expect(core.isOfflineSession({ manual: true })).toBe(true);
+
+    const backup = core.buildBackupPayload({
+      goalMinutes: 120,
+      labels: ["Polity", "Economy"],
+      sessions: [edited.session, timed],
+    });
+    expect(backup.version).toBe(4);
+    const validated = core.validateAndMigrateBackup(backup);
+    expect(validated.valid).toBe(true);
+    expect(validated.data.sessions.find((s) => s.id === edited.session.id).source).toBe("offline");
+    expect(validated.data.sessions.find((s) => s.id === "timed-1").source).toBeUndefined();
+  });
+
+  it("computes and formats Timed vs Offline split and includes it on Study Ticket data", () => {
+    const refDate = new Date(2026, 11, 23, 12, 0, 0, 0);
+    const sessions = [
+      { id: "s1", date: "2026-12-23", label: "Polity", durationSeconds: 4 * 3600, createdAt: 1 },
+      { id: "s2", date: "2026-12-23", label: "Polity", durationSeconds: 2 * 3600, createdAt: 2, source: "offline" },
+      { id: "s3", date: "2026-12-10", label: "History", durationSeconds: 3 * 3600, createdAt: 3, source: "offline" },
+    ];
+
+    const todaySplit = core.calculateTimedOfflineSplit(sessions, ["2026-12-23"]);
+    expect(todaySplit).toEqual({
+      totalSeconds: 6 * 3600,
+      timedSeconds: 4 * 3600,
+      offlineSeconds: 2 * 3600,
+      hasOffline: true,
+    });
+    expect(core.formatTimedOfflineSplit(todaySplit.timedSeconds, todaySplit.offlineSeconds)).toBe(
+      "4h timed · 2h offline"
+    );
+    expect(core.formatTimedOfflineSplit(4 * 3600, 0)).toBe("");
+
+    const ticket = core.buildStudyTicketData({
+      sessions,
+      labels: ["Polity", "History"],
+      goalMinutes: 360,
+      referenceDate: refDate,
+    });
+    expect(ticket.totalSeconds).toBe(6 * 3600);
+    expect(ticket.timedSeconds).toBe(4 * 3600);
+    expect(ticket.offlineSeconds).toBe(2 * 3600);
+    expect(ticket.hasOffline).toBe(true);
+    expect(ticket.splitText).toBe("4h timed · 2h offline");
+  });
+
+  it("unifies HEATMAP_WEEKS to 38 and defaults buildHeatmapGrid to 38 weeks", () => {
+    expect(core.HEATMAP_WEEKS).toBe(38);
+    const grid = core.buildHeatmapGrid([], new Date(2026, 11, 23, 12, 0, 0, 0));
+    expect(grid.weeks).toHaveLength(38);
+    expect(grid.totalDays).toBe(266);
+  });
+
+  it("validates inline subject rename cleanly including case-only rename and duplicate rejection", () => {
+    const labels = ["Polity", "Economy", "History"];
+    expect(core.validateLabelRename(labels, "Polity", "   ").valid).toBe(false);
+    expect(core.validateLabelRename(labels, "Polity", "a".repeat(41)).valid).toBe(false);
+    expect(core.validateLabelRename(labels, "Polity", "economy").valid).toBe(false);
+    expect(core.validateLabelRename(labels, "Polity", "Polity")).toEqual({
+      valid: true,
+      unchanged: true,
+      name: "Polity",
+    });
+    expect(core.validateLabelRename(labels, "Polity", "polity")).toEqual({
+      valid: true,
+      unchanged: false,
+      name: "polity",
+    });
+    expect(core.validateLabelRename(labels, "Polity", "  Constitution  ")).toEqual({
+      valid: true,
+      unchanged: false,
+      name: "Constitution",
+    });
+  });
+
+  it("routes saved theme and app-installed flags through storage client", async () => {
+    const ls = createMemoryLocalStorage();
+    const client = storage.createStorageClient({ indexedDB: null, localStorage: ls });
+    expect(client.getSavedTheme()).toBeNull();
+    expect(client.getAppInstalled()).toBe(false);
+
+    await client.saveSetting("theme", "dark");
+    expect(client.getSavedTheme()).toBe("dark");
+    await client.saveSetting("theme", "system");
+    expect(client.getSavedTheme()).toBeNull();
+
+    expect(client.setAppInstalled(true)).toBe(true);
+    expect(client.getAppInstalled()).toBe(true);
+    expect(client.setAppInstalled(false)).toBe(true);
+    expect(client.getAppInstalled()).toBe(false);
+  });
+});
+
+describe("Pass 2: Mock tests, Revision queue, CSV export, audio prefs & v3->v4 backup compatibility", () => {
+  it("validates, sorts, and calculates stats for mock tests including cutoff and trend delta", () => {
+    expect(core.validateMockTestInput({ title: "", date: "2026-12-23", score: 50, maxScore: 100 }).valid).toBe(false);
+    expect(core.validateMockTestInput({ title: "Mock 1", date: "2026-02-30", score: 50, maxScore: 100 }).valid).toBe(false);
+    expect(core.validateMockTestInput({ title: "Mock 1", date: "2026-12-23", score: 110, maxScore: 100 }).valid).toBe(false);
+    expect(core.validateMockTestInput({ title: "Mock 1", date: "2026-12-23", score: 50, maxScore: 0 }).valid).toBe(false);
+    expect(core.validateMockTestInput({ title: "Mock 1", date: "2026-12-23", score: 50, maxScore: 100, accuracy: 120 }).valid).toBe(false);
+    expect(core.validateMockTestInput({ title: "Mock 1", date: "2026-12-23", score: 50, maxScore: 100, cutoff: 120 }).valid).toBe(false);
+
+    expect(core.getMockTestStats([]).count).toBe(0);
+
+    const m1 = core.createMockTestRecord(
+      { title: "Full Mock 1", date: "2026-12-10", score: 100, maxScore: 200, accuracy: 72, cutoff: 90 },
+      { nowMs: 1000 }
+    );
+    const m2 = core.createMockTestRecord(
+      { title: "Full Mock 2", date: "2026-12-17", score: 130, maxScore: 200, accuracy: 81.5, cutoff: 95 },
+      { nowMs: 2000 }
+    );
+    const m3 = core.createMockTestRecord(
+      { title: "Full Mock 3", date: "2026-12-23", score: 124, maxScore: 200, cutoff: 100, note: "Time pressure in CSAT" },
+      { nowMs: 3000 }
+    );
+    expect(m1.valid && m2.valid && m3.valid).toBe(true);
+
+    const sortedDesc = core.sortMockTests([m1.mockTest, m3.mockTest, m2.mockTest], "desc");
+    expect(sortedDesc.map((m) => m.title)).toEqual(["Full Mock 3", "Full Mock 2", "Full Mock 1"]);
+
+    const stats = core.getMockTestStats([m3.mockTest, m1.mockTest, m2.mockTest]);
+    expect(stats.count).toBe(3);
+    expect(stats.latest.title).toBe("Full Mock 3");
+    expect(stats.latest.percent).toBe(62);
+    expect(stats.bestPercent).toBe(65);
+    expect(stats.avgPercent).toBe(59);
+    expect(stats.trendDelta).toBe(-3);
+    expect(stats.latestCutoffPercent).toBe(50);
+  });
+
+  it("handles revision queue due, overdue, upcoming, completion, snooze, and active session linking", () => {
+    const refDate = new Date(2026, 11, 23, 12, 0, 0, 0);
+
+    const overdue = core.createRevisionItem(
+      { subject: "Polity", topic: "Writs", dueDate: "2026-12-21", intervalDays: 3 },
+      { referenceDate: refDate, nowMs: 1 }
+    );
+    const dueToday = core.createRevisionItem(
+      { subject: "Economy", topic: "", dueDate: "2026-12-23" },
+      { referenceDate: refDate, nowMs: 2 }
+    );
+    const scheduled = core.createRevisionItem(
+      { subject: "History", topic: "1857 Revolt", intervalDays: 7, createdFromSessionId: "sess-1" },
+      { referenceDate: refDate, nowMs: 3 }
+    );
+    expect(dueToday.item.topic).toBe("Economy");
+    expect(scheduled.item.dueDate).toBe("2026-12-30");
+    expect(scheduled.item.createdFromSessionId).toBe("sess-1");
+
+    const doneItem = core.completeRevisionItem(
+      Object.assign({}, overdue.item, { id: "rev-done" }),
+      5000
+    );
+    const queue = [scheduled.item, dueToday.item, overdue.item, doneItem];
+
+    const due = core.getDueRevisions(queue, refDate);
+    expect(due).toHaveLength(2);
+    expect(due[0].topic).toBe("Writs");
+    expect(due[0].isOverdue).toBe(true);
+    expect(due[0].daysOverdue).toBe(2);
+    expect(due[1].topic).toBe("Economy");
+    expect(due[1].isOverdue).toBe(false);
+
+    const upcoming = core.getUpcomingRevisions(queue, refDate);
+    expect(upcoming).toHaveLength(1);
+    expect(upcoming[0].topic).toBe("1857 Revolt");
+
+    const snoozed = core.snoozeRevisionItem(overdue.item, 3, refDate);
+    expect(snoozed.dueDate).toBe("2026-12-26");
+    expect(snoozed.completedAt).toBeNull();
+
+    const running = core.createRunningSession("Polity", 1000, "revise", {
+      note: "Writs",
+      revisionId: overdue.item.id,
+    });
+    const paused = core.pauseRunningSession(running, 5000);
+    const normalized = core.normalizeActiveSession(paused);
+    expect(normalized.revisionId).toBe(overdue.item.id);
+    const resumed = core.resumePausedSession(normalized, 6000);
+    expect(resumed.revisionId).toBe(overdue.item.id);
+    const outcome = core.computeFinishOutcome(resumed, 30000);
+    expect(outcome.previousActiveSession.revisionId).toBe(overdue.item.id);
+  });
+
+  it("exports RFC-4180 CSV with proper escaping and formula-injection neutralization", () => {
+    const startDate = new Date(2026, 11, 23, 9, 5, 0, 0);
+    const sessions = [
+      {
+        id: "c1",
+        date: "2026-12-23",
+        label: "Polity",
+        mode: "revise",
+        durationSeconds: 2700,
+        startedAtOriginal: startDate.getTime(),
+        createdAt: startDate.getTime() + 2700_000,
+        note: 'Chapters "1, 2"\nReview',
+      },
+      {
+        id: "c2",
+        date: "2026-12-23",
+        label: "=SUM(A1)",
+        mode: "practice",
+        source: "offline",
+        durationSeconds: 1800,
+        createdAt: startDate.getTime() + 5000_000,
+        note: "+cmd|'/C calc'!A0",
+      },
+      {
+        id: "c3",
+        date: "2026-12-23",
+        label: "@math",
+        durationSeconds: 900,
+        source: "offline",
+        createdAt: startDate.getTime() + 6000_000,
+        note: "-negative note",
+      },
+    ];
+
+    const csv = core.sessionsToCsv(sessions);
+    const lines = csv.split("\n");
+    expect(lines[0]).toBe("date,start_time,end_time,subject,mode,source,duration_minutes,note");
+    expect(csv).toContain('2026-12-23,09:05,09:50,Polity,revise,timed,45,"Chapters ""1, 2""\nReview"');
+    expect(csv).toContain("2026-12-23,,,\'=SUM(A1),practice,offline,30,'+cmd|'/C calc'!A0");
+    expect(csv).toContain("2026-12-23,,,'@math,,offline,15,'-negative note");
+  });
+
+  it("imports v3 backups without mockTests/revisionQueue while preserving local Pass 2 data and merges v4 backups duplicate-free", () => {
+    const existingMock = core.createMockTestRecord(
+      { title: "Local Mock", date: "2026-12-20", score: 80, maxScore: 100 },
+      { nowMs: 100 }
+    ).mockTest;
+    const existingRev = core.createRevisionItem(
+      { subject: "Polity", topic: "Local Topic", dueDate: "2026-12-25" },
+      { nowMs: 200 }
+    ).item;
+
+    // v3 backup lacking mockTests & revisionQueue
+    const v3Backup = {
+      version: 3,
+      exportedAt: "2026-12-22T10:00:00.000Z",
+      goalMinutes: 180,
+      labels: ["Polity"],
+      sessions: [
+        { id: "old-1", date: "2026-12-21", label: "Polity", durationSeconds: 3600, createdAt: 1 },
+      ],
+      exam: null,
+      labelTargets: {},
+    };
+    const v3Validation = core.validateAndMigrateBackup(v3Backup);
+    expect(v3Validation.valid).toBe(true);
+    expect(v3Validation.hasMockTests).toBe(false);
+    expect(v3Validation.hasRevisionQueue).toBe(false);
+
+    const mergedFromV3 = core.mergeImportedBackup(
+      {
+        goalMinutes: 120,
+        labels: ["Polity"],
+        sessions: [],
+        exam: null,
+        labelTargets: {},
+        mockTests: [existingMock],
+        revisionQueue: [existingRev],
+      },
+      v3Validation
+    );
+    expect(mergedFromV3.sessions).toHaveLength(1);
+    expect(mergedFromV3.mockTests).toEqual([existingMock]);
+    expect(mergedFromV3.revisionQueue).toEqual([existingRev]);
+
+    // v4 backup round-trip and duplicate-free merge
+    const incomingMock = core.createMockTestRecord(
+      { title: "Remote Mock", date: "2026-12-22", score: 150, maxScore: 200 },
+      { nowMs: 300 }
+    ).mockTest;
+    const v4Payload = core.buildBackupPayload({
+      goalMinutes: 180,
+      labels: ["Polity"],
+      sessions: mergedFromV3.sessions,
+      mockTests: [existingMock, incomingMock],
+      revisionQueue: [existingRev],
+    });
+    expect(v4Payload.version).toBe(4);
+
+    const v4Validation = core.validateAndMigrateBackup(v4Payload);
+    expect(v4Validation.valid).toBe(true);
+    const mergedFromV4 = core.mergeImportedBackup(mergedFromV3, v4Validation);
+    expect(mergedFromV4.mockTests).toHaveLength(2);
+    expect(mergedFromV4.addedMocksCount).toBe(1);
+    expect(mergedFromV4.revisionQueue).toHaveLength(1);
+    expect(mergedFromV4.addedRevisionsCount).toBe(0);
+  });
+
+  it("normalizes audio prefs and persists mockTests, revisionQueue, and audioPrefs across IndexedDB reopen and fallback", async () => {
+    expect(core.normalizeAudioPrefs(null)).toEqual({ mode: "off", volume: 0.45, autoPause: true });
+    expect(core.normalizeAudioPrefs({ mode: "rain", volume: 0.72, autoPause: false })).toEqual({
+      mode: "rain",
+      volume: 0.72,
+      autoPause: false,
+    });
+    expect(core.normalizeAudioPrefs({ mode: "invalid", volume: 9, autoPause: "yes" })).toEqual({
+      mode: "off",
+      volume: 0.45,
+      autoPause: true,
+    });
+
+    const mock = core.createMockTestRecord(
+      { title: "Persisted Mock", date: "2026-12-23", score: 90, maxScore: 100 },
+      { nowMs: 100 }
+    ).mockTest;
+    const rev = core.createRevisionItem(
+      { subject: "Economy", topic: "Inflation", dueDate: "2026-12-24" },
+      { nowMs: 200 }
+    ).item;
+
+    // IndexedDB persistence
+    const idb = new IDBFactory();
+    const ls = createMemoryLocalStorage();
+    const c1 = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    await c1.init();
+    await c1.saveSetting("audioPrefs", { mode: "brown", volume: 0.6, autoPause: false });
+    await c1.saveSetting("mockTests", [mock]);
+    await c1.saveSetting("revisionQueue", [rev]);
+    c1.close();
+
+    const c2 = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    const hydrated = await c2.init();
+    expect(hydrated.data.audioPrefs).toEqual({ mode: "brown", volume: 0.6, autoPause: false });
+    expect(hydrated.data.mockTests).toEqual([mock]);
+    expect(hydrated.data.revisionQueue).toEqual([rev]);
+    c2.close();
+
+    // localStorage fallback persistence
+    const fbLs = createMemoryLocalStorage();
+    const fb1 = storage.createStorageClient({ indexedDB: null, localStorage: fbLs });
+    await fb1.init();
+    await fb1.saveSetting("audioPrefs", { mode: "library", volume: 0.3, autoPause: true });
+    await fb1.saveSetting("mockTests", [mock]);
+    await fb1.saveSetting("revisionQueue", [rev]);
+
+    const fb2 = storage.createStorageClient({ indexedDB: null, localStorage: fbLs });
+    const fbHydrated = await fb2.init();
+    expect(fbHydrated.data.audioPrefs).toEqual({ mode: "library", volume: 0.3, autoPause: true });
+    expect(fbHydrated.data.mockTests).toEqual([mock]);
+    expect(fbHydrated.data.revisionQueue).toEqual([rev]);
+  });
+});
+
+describe("Pass 3: Cross-tab sync guards", () => {
+  it("never clobbers a running or paused active timer when syncing from another tab", () => {
+    const localRunning = core.createRunningSession("Polity", 1000, "learn");
+    const localPaused = core.pauseRunningSession(localRunning, 5000);
+    const remoteRunning = core.createRunningSession("Economy", 9000, "revise");
+
+    // Local running/paused must win over remote running or null.
+    expect(core.resolveCrossTabActiveSession(localRunning, remoteRunning)).toBe(localRunning);
+    expect(core.resolveCrossTabActiveSession(localRunning, null)).toBe(localRunning);
+    expect(core.resolveCrossTabActiveSession(localPaused, remoteRunning)).toBe(localPaused);
+    expect(core.resolveCrossTabActiveSession(localPaused, null)).toBe(localPaused);
+
+    // Local idle accepts normalized remote session (or null).
+    expect(core.resolveCrossTabActiveSession(null, remoteRunning)).toEqual({
+      label: "Economy",
+      status: "running",
+      startedAt: 9000,
+      startedAtOriginal: 9000,
+      elapsedBeforePauseMs: 0,
+      mode: "revise",
+    });
+    expect(core.resolveCrossTabActiveSession(null, { invalid: true })).toBeNull();
+  });
+
+  it("ignores malformed or self-originated BroadcastChannel sync messages", () => {
+    expect(core.isCrossTabSyncMessage(null, "tab-a")).toBe(false);
+    expect(core.isCrossTabSyncMessage({ type: "other", sourceId: "tab-b" }, "tab-a")).toBe(false);
+    expect(core.isCrossTabSyncMessage({ type: "sync", sourceId: "" }, "tab-a")).toBe(false);
+    expect(core.isCrossTabSyncMessage({ type: "sync", sourceId: "tab-a" }, "tab-a")).toBe(false);
+    expect(core.isCrossTabSyncMessage({ type: "sync", sourceId: "tab-b" }, "tab-a")).toBe(true);
   });
 });
