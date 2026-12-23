@@ -857,6 +857,45 @@
       return okLabels && okGoal && okSessions;
     }
 
+    function getSavedTheme() {
+      if (!localStorageObj || typeof localStorageObj.getItem !== "function") {
+        return null;
+      }
+      try {
+        const saved = localStorageObj.getItem(DFTCore.STORAGE_KEYS.THEME);
+        return saved === "light" || saved === "dark" ? saved : null;
+      } catch (error) {
+        return null;
+      }
+    }
+
+    function getAppInstalled() {
+      if (!localStorageObj || typeof localStorageObj.getItem !== "function") {
+        return false;
+      }
+      try {
+        return localStorageObj.getItem(DFTCore.STORAGE_KEYS.APP_INSTALLED) === "1";
+      } catch (error) {
+        return false;
+      }
+    }
+
+    function setAppInstalled(installed) {
+      if (!localStorageObj || typeof localStorageObj.setItem !== "function") {
+        return false;
+      }
+      try {
+        if (installed) {
+          localStorageObj.setItem(DFTCore.STORAGE_KEYS.APP_INSTALLED, "1");
+        } else if (typeof localStorageObj.removeItem === "function") {
+          localStorageObj.removeItem(DFTCore.STORAGE_KEYS.APP_INSTALLED);
+        }
+        return true;
+      } catch (error) {
+        return false;
+      }
+    }
+
     function getBackend() {
       return backend;
     }
@@ -871,6 +910,9 @@
     return {
       init: init,
       getBackend: getBackend,
+      getSavedTheme: getSavedTheme,
+      getAppInstalled: getAppInstalled,
+      setAppInstalled: setAppInstalled,
       getSessions: getSessions,
       putSession: putSession,
       deleteSession: deleteSession,

@@ -45,7 +45,7 @@
   const VALID_TIMER_MODES = ["stopwatch", "countdown"];
   const COUNTDOWN_PRESETS_MINUTES = [25, 50, 90, 180];
   const DEFAULT_COUNTDOWN_MINUTES = 50;
-  const HEATMAP_WEEKS = 20;
+  const HEATMAP_WEEKS = 38;
   const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
   // 8 muted archival Subject Inks tuned for Night Desk (dark) and Archival Paper (light).
@@ -311,6 +311,41 @@
       return rawNote;
     }
     return "";
+  }
+
+  function isOfflineSession(session) {
+    if (!session || typeof session !== "object") {
+      return false;
+    }
+    return (
+      session.source === "offline" ||
+      session.source === "manual" ||
+      session.manual === true
+    );
+  }
+
+  function validateLabelRename(labels, oldLabel, rawNewName) {
+    const list = Array.isArray(labels) ? labels : [];
+    const trimmed = typeof rawNewName === "string" ? rawNewName.trim() : "";
+    if (trimmed.length === 0) {
+      return { valid: false, unchanged: false, error: "Enter a subject name." };
+    }
+    if (trimmed.length > 40) {
+      return { valid: false, unchanged: false, error: "Subject name must be 40 characters or fewer." };
+    }
+    if (trimmed === oldLabel) {
+      return { valid: true, unchanged: true, name: trimmed };
+    }
+    const lowerNew = trimmed.toLowerCase();
+    for (let i = 0; i < list.length; i += 1) {
+      if (list[i] === oldLabel) {
+        continue;
+      }
+      if (typeof list[i] === "string" && list[i].toLowerCase() === lowerNew) {
+        return { valid: false, unchanged: false, error: "That subject already exists." };
+      }
+    }
+    return { valid: true, unchanged: false, name: trimmed };
   }
 
   function normalizeTimerMode(rawTimerMode) {
@@ -1103,6 +1138,10 @@
       cleanSession.startedAtOriginal = rawSession.startedAtOriginal;
     }
 
+    if (isOfflineSession(rawSession)) {
+      cleanSession.source = "offline";
+    }
+
     return {
       valid: true,
       session: cleanSession,
@@ -1536,6 +1575,51 @@
     return total;
   }
 
+  function calculateTimedOfflineSplit(sessions, dateStrings) {
+    const allowedDates = Object.create(null);
+    const hasDateFilter = Array.isArray(dateStrings);
+    if (hasDateFilter) {
+      for (let i = 0; i < dateStrings.length; i += 1) {
+        allowedDates[dateStrings[i]] = true;
+      }
+    }
+
+    let timedSeconds = 0;
+    let offlineSeconds = 0;
+    const list = Array.isArray(sessions) ? sessions : [];
+
+    for (let i = 0; i < list.length; i += 1) {
+      const session = list[i];
+      if (!session || typeof session.durationSeconds !== "number" || session.durationSeconds <= 0) {
+        continue;
+      }
+      if (hasDateFilter && !allowedDates[session.date]) {
+        continue;
+      }
+      if (isOfflineSession(session)) {
+        offlineSeconds += session.durationSeconds;
+      } else {
+        timedSeconds += session.durationSeconds;
+      }
+    }
+
+    return {
+      totalSeconds: timedSeconds + offlineSeconds,
+      timedSeconds: timedSeconds,
+      offlineSeconds: offlineSeconds,
+      hasOffline: offlineSeconds > 0,
+    };
+  }
+
+  function formatTimedOfflineSplit(timedSeconds, offlineSeconds) {
+    const safeOffline = Math.max(0, Number(offlineSeconds) || 0);
+    if (safeOffline <= 0) {
+      return "";
+    }
+    const safeTimed = Math.max(0, Number(timedSeconds) || 0);
+    return fmtHours(safeTimed) + " timed · " + fmtHours(safeOffline) + " offline";
+  }
+
   function groupSecondsByDate(sessions) {
     const totalsByDate = Object.create(null);
     for (let i = 0; i < sessions.length; i += 1) {
@@ -1642,7 +1726,7 @@
     return 4;
   }
 
-  // Builds a Monday-aligned 20-week (140-cell) heatmap grid from real stored sessions.
+  // Builds a Monday-aligned 38-week (266-cell) heatmap grid from real stored sessions.
   function buildHeatmapGrid(sessions, referenceDate, numWeeks) {
     const weeksCount = typeof numWeeks === "number" && numWeeks >= 1 ? Math.floor(numWeeks) : HEATMAP_WEEKS;
     const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -2102,6 +2186,7 @@
         createdAt: nowMs,
         mode: val.mode,
         note: val.note,
+        source: "offline",
       },
     };
   }
@@ -2147,6 +2232,10 @@
       updated.startedAtOriginal = existingSession.startedAtOriginal;
     }
 
+    if (isOfflineSession(existingSession)) {
+      updated.source = "offline";
+    }
+
     return {
       valid: true,
       session: updated,
@@ -2187,6 +2276,7 @@
     const scopeLabel = useToday ? "TODAY" : "LAST 7 DAYS";
     const goalSeconds = useToday ? goalMinutes * 60 : goalMinutes * 60 * 7;
     const totalSeconds = calculateTotalSeconds(scopeSessions);
+    const split = calculateTimedOfflineSplit(scopeSessions);
     const goalPercent = goalSeconds > 0 ? Math.min(999, Math.round((totalSeconds / goalSeconds) * 100)) : 0;
     const streakDays = calculateStreak(sessionList, goalMinutes, refDate);
     const examCountdown = getExamCountdown(opts.exam, refDate);
@@ -2234,6 +2324,10 @@
       dateLabel: dateLabel,
       totalSeconds: totalSeconds,
       totalFormatted: totalSeconds < 3600 && totalSeconds > 0 ? fmtSessionDur(totalSeconds) : fmtHours(totalSeconds),
+      timedSeconds: split.timedSeconds,
+      offlineSeconds: split.offlineSeconds,
+      hasOffline: split.hasOffline,
+      splitText: formatTimedOfflineSplit(split.timedSeconds, split.offlineSeconds),
       goalSeconds: goalSeconds,
       goalPercent: goalPercent,
       goalRatioText: fmtRatio(totalSeconds, goalSeconds),
@@ -2533,6 +2627,8 @@
     normalizeSessionMode: normalizeSessionMode,
     formatSessionModeLabel: formatSessionModeLabel,
     normalizeSessionNote: normalizeSessionNote,
+    isOfflineSession: isOfflineSession,
+    validateLabelRename: validateLabelRename,
     normalizeTimerMode: normalizeTimerMode,
     normalizeCountdownMinutes: normalizeCountdownMinutes,
     normalizeStudyBlockMinutes: normalizeStudyBlockMinutes,
@@ -2582,6 +2678,8 @@
     calculateDailyGoalRingProgress: calculateDailyGoalRingProgress,
     getCountdownState: getCountdownState,
     calculateTotalSeconds: calculateTotalSeconds,
+    calculateTimedOfflineSplit: calculateTimedOfflineSplit,
+    formatTimedOfflineSplit: formatTimedOfflineSplit,
     groupSecondsByDate: groupSecondsByDate,
     calculateStreak: calculateStreak,
     calculateBestStreak: calculateBestStreak,

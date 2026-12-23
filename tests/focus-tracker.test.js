@@ -1621,6 +1621,10 @@ describe("Stage 4B: distinct active inks, Day-1 behind suppression, Exam Pace, m
     expect(todayTicket.scopeLabel).toBe("TODAY");
     expect(todayTicket.totalSeconds).toBe(9000);
     expect(todayTicket.totalFormatted).toBe("2.5h");
+    expect(todayTicket.timedSeconds).toBe(9000);
+    expect(todayTicket.offlineSeconds).toBe(0);
+    expect(todayTicket.hasOffline).toBe(false);
+    expect(todayTicket.splitText).toBe("");
     expect(todayTicket.goalPercent).toBe(63);
     expect(todayTicket.examBadgeText).toBe("UPSC PRELIMS · 100D LEFT");
     expect(todayTicket.topSubjects.map((s) => s.label)).toEqual(["Polity", "Economy"]);
@@ -1641,5 +1645,123 @@ describe("Stage 4B: distinct active inks, Day-1 behind suppression, Exam Pace, m
     expect(weekFallbackTicket.scopeLabel).toBe("LAST 7 DAYS");
     expect(weekFallbackTicket.examBadgeText).toBe("");
     expect(weekFallbackTicket.topSubjects.map((s) => s.label)).toEqual(["History", "CSAT"]);
+  });
+});
+
+describe("Pass 1: Timed vs Offline separation, unified heatmap constant, rename validation & storage helpers", () => {
+  it("tags manual sessions as offline and preserves source through edit and v3 backup round-trip", () => {
+    const created = core.createManualSessionRecord(
+      { label: "Polity", date: "2026-12-23", durationMinutes: 60, note: "Notebook notes" },
+      { nowMs: 1_700_000_000_000 }
+    );
+    expect(created.valid).toBe(true);
+    expect(created.session.source).toBe("offline");
+    expect(core.isOfflineSession(created.session)).toBe(true);
+
+    const edited = core.updateSessionRecord(created.session, { durationMinutes: 90 });
+    expect(edited.valid).toBe(true);
+    expect(edited.session.source).toBe("offline");
+    expect(core.isOfflineSession(edited.session)).toBe(true);
+
+    const timed = {
+      id: "timed-1",
+      date: "2026-12-23",
+      label: "Economy",
+      durationSeconds: 3600,
+      createdAt: 1_700_000_100_000,
+    };
+    expect(core.isOfflineSession(timed)).toBe(false);
+    expect(core.isOfflineSession({ source: "manual" })).toBe(true);
+    expect(core.isOfflineSession({ manual: true })).toBe(true);
+
+    const backup = core.buildBackupPayload({
+      goalMinutes: 120,
+      labels: ["Polity", "Economy"],
+      sessions: [edited.session, timed],
+    });
+    expect(backup.version).toBe(3);
+    const validated = core.validateAndMigrateBackup(backup);
+    expect(validated.valid).toBe(true);
+    expect(validated.data.sessions.find((s) => s.id === edited.session.id).source).toBe("offline");
+    expect(validated.data.sessions.find((s) => s.id === "timed-1").source).toBeUndefined();
+  });
+
+  it("computes and formats Timed vs Offline split and includes it on Study Ticket data", () => {
+    const refDate = new Date(2026, 11, 23, 12, 0, 0, 0);
+    const sessions = [
+      { id: "s1", date: "2026-12-23", label: "Polity", durationSeconds: 4 * 3600, createdAt: 1 },
+      { id: "s2", date: "2026-12-23", label: "Polity", durationSeconds: 2 * 3600, createdAt: 2, source: "offline" },
+      { id: "s3", date: "2026-12-10", label: "History", durationSeconds: 3 * 3600, createdAt: 3, source: "offline" },
+    ];
+
+    const todaySplit = core.calculateTimedOfflineSplit(sessions, ["2026-12-23"]);
+    expect(todaySplit).toEqual({
+      totalSeconds: 6 * 3600,
+      timedSeconds: 4 * 3600,
+      offlineSeconds: 2 * 3600,
+      hasOffline: true,
+    });
+    expect(core.formatTimedOfflineSplit(todaySplit.timedSeconds, todaySplit.offlineSeconds)).toBe(
+      "4h timed · 2h offline"
+    );
+    expect(core.formatTimedOfflineSplit(4 * 3600, 0)).toBe("");
+
+    const ticket = core.buildStudyTicketData({
+      sessions,
+      labels: ["Polity", "History"],
+      goalMinutes: 360,
+      referenceDate: refDate,
+    });
+    expect(ticket.totalSeconds).toBe(6 * 3600);
+    expect(ticket.timedSeconds).toBe(4 * 3600);
+    expect(ticket.offlineSeconds).toBe(2 * 3600);
+    expect(ticket.hasOffline).toBe(true);
+    expect(ticket.splitText).toBe("4h timed · 2h offline");
+  });
+
+  it("unifies HEATMAP_WEEKS to 38 and defaults buildHeatmapGrid to 38 weeks", () => {
+    expect(core.HEATMAP_WEEKS).toBe(38);
+    const grid = core.buildHeatmapGrid([], new Date(2026, 11, 23, 12, 0, 0, 0));
+    expect(grid.weeks).toHaveLength(38);
+    expect(grid.totalDays).toBe(266);
+  });
+
+  it("validates inline subject rename cleanly including case-only rename and duplicate rejection", () => {
+    const labels = ["Polity", "Economy", "History"];
+    expect(core.validateLabelRename(labels, "Polity", "   ").valid).toBe(false);
+    expect(core.validateLabelRename(labels, "Polity", "a".repeat(41)).valid).toBe(false);
+    expect(core.validateLabelRename(labels, "Polity", "economy").valid).toBe(false);
+    expect(core.validateLabelRename(labels, "Polity", "Polity")).toEqual({
+      valid: true,
+      unchanged: true,
+      name: "Polity",
+    });
+    expect(core.validateLabelRename(labels, "Polity", "polity")).toEqual({
+      valid: true,
+      unchanged: false,
+      name: "polity",
+    });
+    expect(core.validateLabelRename(labels, "Polity", "  Constitution  ")).toEqual({
+      valid: true,
+      unchanged: false,
+      name: "Constitution",
+    });
+  });
+
+  it("routes saved theme and app-installed flags through storage client", async () => {
+    const ls = createMemoryLocalStorage();
+    const client = storage.createStorageClient({ indexedDB: null, localStorage: ls });
+    expect(client.getSavedTheme()).toBeNull();
+    expect(client.getAppInstalled()).toBe(false);
+
+    await client.saveSetting("theme", "dark");
+    expect(client.getSavedTheme()).toBe("dark");
+    await client.saveSetting("theme", "system");
+    expect(client.getSavedTheme()).toBeNull();
+
+    expect(client.setAppInstalled(true)).toBe(true);
+    expect(client.getAppInstalled()).toBe(true);
+    expect(client.setAppInstalled(false)).toBe(true);
+    expect(client.getAppInstalled()).toBe(false);
   });
 });

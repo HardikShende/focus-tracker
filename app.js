@@ -18,7 +18,7 @@ const NOTE_SAVE_DEBOUNCE_MS = 300;
 const SVG_NS = "http://www.w3.org/2000/svg";
 const RING_RADIUS = 158;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
-const HEATMAP_DISPLAY_WEEKS = 38; // Fills the 880px Insights card cleanly with ~17.5px squares
+const HEATMAP_WEEKS = Core.HEATMAP_WEEKS;
 
 const elements = {
   storageWarning: document.getElementById("storage-warning"),
@@ -85,13 +85,13 @@ const elements = {
 
   // Desktop right Today rail
   panelTodayDate: document.getElementById("panel-today-date"),
+  panelTodaySplit: document.getElementById("panel-today-split"),
   panelTodayTotal: document.getElementById("panel-today-total"),
   panelGoalRatioButton: document.getElementById("panel-goal-ratio-button"),
   panelGoalBar: document.getElementById("panel-goal-bar"),
   panelGoalFill: document.getElementById("panel-goal-fill"),
   panelGoalOvertimeFill: document.getElementById("panel-goal-overtime-fill"),
   panelTodayEmpty: document.getElementById("panel-today-empty"),
-  panelLogSessionEmptyBtn: document.getElementById("panel-log-session-empty-btn"),
   panelLogSessionFooterBtn: document.getElementById("panel-log-session-footer-btn"),
   panelShareTicketButton: document.getElementById("panel-share-ticket-button"),
   panelSessionsList: document.getElementById("panel-sessions-list"),
@@ -312,6 +312,7 @@ const state = {
   logFilterSubject: "all",
   selectedChartDate: "",
   editingSessionId: null,
+  editingLabelName: null,
   manualSessionMode: null,
   ticketTheme: "dark",
   ticketData: null,
@@ -418,11 +419,6 @@ function saveKeepAwake(enabled) {
 
 function saveSoundEnabled(enabled) {
   const flag = Boolean(enabled);
-  try {
-    window.localStorage.setItem(STORAGE_KEYS.SOUND_ENABLED, flag ? "true" : "false");
-  } catch (error) {
-    // Ignore storage error.
-  }
   return persistPromise(storageClient.saveSetting("soundEnabled", flag));
 }
 
@@ -589,12 +585,7 @@ function maybeRequestPersistentStorage() {
 // 4. Theme, PWA & Wake Lock
 // ==========================================================================
 function loadThemePreference() {
-  try {
-    const saved = window.localStorage.getItem(STORAGE_KEYS.THEME);
-    return Core.normalizeThemePreference(saved);
-  } catch (error) {
-    return "system";
-  }
+  return Core.normalizeThemePreference(storageClient.getSavedTheme());
 }
 
 function applyThemePreference(preference) {
@@ -637,19 +628,11 @@ function isAppInstalled() {
   ) {
     return true;
   }
-  try {
-    return window.localStorage.getItem(STORAGE_KEYS.APP_INSTALLED) === "1";
-  } catch (error) {
-    return false;
-  }
+  return storageClient.getAppInstalled();
 }
 
 function markAppInstalled() {
-  try {
-    window.localStorage.setItem(STORAGE_KEYS.APP_INSTALLED, "1");
-  } catch (error) {
-    // Ignore storage quota/access errors.
-  }
+  storageClient.setAppInstalled(true);
   state.deferredInstallPrompt = null;
   renderInstallSection();
 }
@@ -1565,11 +1548,53 @@ function addCustomLabel(rawInput, feedbackElement) {
   }
 
   renderLabels();
-  renderStudyLog();
+  if (state.currentView === "insights") {
+    renderStudyLog();
+  }
   if (state.activeSession === null && state.currentView === "focus") {
     window.requestAnimationFrame(function () {
       scrollActiveSubjectPillIntoView();
     });
+  }
+  return true;
+}
+
+function renameLabel(oldLabel, rawNewName) {
+  const validation = Core.validateLabelRename(state.labels, oldLabel, rawNewName);
+  if (!validation.valid) {
+    setFeedback(elements.settingsLabelFeedback, validation.error, "error");
+    return false;
+  }
+
+  state.editingLabelName = null;
+  setFeedback(elements.settingsLabelFeedback, "", "");
+
+  if (validation.unchanged) {
+    renderLabels();
+    return true;
+  }
+
+  const nextName = validation.name;
+  const idx = state.labels.indexOf(oldLabel);
+  if (idx === -1) {
+    renderLabels();
+    return false;
+  }
+
+  state.labels[idx] = nextName;
+  state.labelTargets = Core.syncLabelTargetsOnRename(state.labelTargets, oldLabel, nextName);
+  saveLabels(state.labels);
+  saveLabelTargets(state.labelTargets);
+
+  if (state.selectedLabel === oldLabel) {
+    state.selectedLabel = nextName;
+  }
+
+  renderLabels();
+  renderTimerLive(Date.now());
+  if (state.currentView === "insights") {
+    renderSubjectBreakdown();
+    renderStudyLog();
   }
   return true;
 }
@@ -1583,6 +1608,9 @@ function deleteLabel(labelToDelete) {
   state.labels = state.labels.filter(function (label) {
     return label !== labelToDelete;
   });
+  if (state.editingLabelName === labelToDelete) {
+    state.editingLabelName = null;
+  }
   state.labelTargets = Core.syncLabelTargetsOnDelete(state.labelTargets, labelToDelete);
   saveLabels(state.labels);
   saveLabelTargets(state.labelTargets);
@@ -1593,8 +1621,10 @@ function deleteLabel(labelToDelete) {
 
   setFeedback(elements.settingsLabelFeedback, "", "");
   renderLabels();
-  renderSubjectBreakdown();
-  renderStudyLog();
+  if (state.currentView === "insights") {
+    renderSubjectBreakdown();
+    renderStudyLog();
+  }
 }
 
 function updateLabelTarget(labelName, rawHours, inputElement) {
@@ -1618,7 +1648,9 @@ function updateLabelTarget(labelName, rawHours, inputElement) {
   state.labelTargets = nextTargets;
   saveLabelTargets(state.labelTargets);
   setFeedback(elements.settingsLabelFeedback, "", "");
-  renderSubjectBreakdown();
+  if (state.currentView === "insights") {
+    renderSubjectBreakdown();
+  }
   return true;
 }
 
@@ -2644,8 +2676,8 @@ function openSessionDialog(sessionToEdit) {
     elements.manualSessionNote.value = Core.normalizeSessionNote(sessionToEdit.note);
   } else {
     state.editingSessionId = null;
-    elements.sessionDialogTitle.textContent = "Log session";
-    elements.manualSessionSaveButton.textContent = "Save session";
+    elements.sessionDialogTitle.textContent = "Log offline session";
+    elements.manualSessionSaveButton.textContent = "Save offline session";
     const defaultLabel = state.selectedLabel || state.labels[0] || "General";
     populateManualSubjectOptions(defaultLabel);
     elements.manualSessionDate.value = getLocalDateString(new Date());
@@ -2866,7 +2898,8 @@ function renderStudyTicketCanvas(ticketData, themeMode) {
   const subjectCount = Math.max(0, ticketData.topSubjects.length);
   const subjectsBlockHeight = subjectCount > 0 ? 74 + subjectCount * 78 : 80;
   const examBadgeHeight = ticketData.examBadgeText ? 74 : 0;
-  const height = 740 + examBadgeHeight + subjectsBlockHeight;
+  const splitHeight = ticketData.hasOffline && ticketData.splitText ? 34 : 0;
+  const height = 740 + examBadgeHeight + splitHeight + subjectsBlockHeight;
 
   const canvas = document.createElement("canvas");
   canvas.width = width;
@@ -2980,7 +3013,18 @@ function renderStudyTicketCanvas(ticketData, themeMode) {
     ctx.fillStyle = palette.accent;
     ctx.fillText(ticketData.streakDays + "d streak", innerRight, y);
   }
-  y += 56;
+  y += 38;
+
+  // Explicit Timed vs. Offline breakout when offline sessions are present
+  if (ticketData.hasOffline && ticketData.splitText) {
+    ctx.font = "500 18px " + monoFont;
+    ctx.fillStyle = palette.muted;
+    ctx.textAlign = "left";
+    ctx.fillText(ticketData.splitText, innerX, y);
+    y += 34;
+  } else {
+    y += 18;
+  }
 
   drawTicketDivider(ctx, innerX, innerRight, y, palette.dash, true);
   y += 40;
@@ -3494,19 +3538,80 @@ function renderLabels() {
     }
   }
 
-  // Settings subject rows (Subject Ink dot + name, weekly target input, delete button)
+  // Settings subject rows (Subject Ink dot + inline rename, weekly target input, edit/delete buttons)
   elements.settingsLabelsList.textContent = "";
+  let renameInputToFocus = null;
   for (let i = 0; i < state.labels.length; i += 1) {
     const labelText = state.labels[i];
+    const isEditing = state.editingLabelName === labelText;
     const row = document.createElement("li");
     row.className = "manage-label-row";
 
-    const nameSpan = document.createElement("span");
-    nameSpan.className = "manage-label-name";
-    nameSpan.appendChild(createSubjectDot(labelText));
-    const nameText = document.createElement("span");
-    nameText.textContent = labelText;
-    nameSpan.appendChild(nameText);
+    if (isEditing) {
+      const renameInput = document.createElement("input");
+      renameInput.type = "text";
+      renameInput.className = "text-input manage-label-rename-input";
+      renameInput.value = labelText;
+      renameInput.maxLength = 40;
+      renameInput.autocomplete = "off";
+      renameInput.setAttribute("aria-label", "Rename subject " + labelText);
+
+      let settled = false;
+      renameInput.addEventListener("keydown", function (event) {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          if (settled) {
+            return;
+          }
+          const ok = renameLabel(labelText, renameInput.value);
+          if (ok) {
+            settled = true;
+          } else {
+            renameInput.focus();
+            renameInput.select();
+          }
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          settled = true;
+          state.editingLabelName = null;
+          setFeedback(elements.settingsLabelFeedback, "", "");
+          renderLabels();
+        }
+      });
+      renameInput.addEventListener("blur", function () {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        const ok = renameLabel(labelText, renameInput.value);
+        if (!ok) {
+          state.editingLabelName = null;
+          renderLabels();
+        }
+      });
+
+      const dotWrap = document.createElement("span");
+      dotWrap.className = "manage-label-name";
+      dotWrap.appendChild(createSubjectDot(labelText));
+      dotWrap.appendChild(renameInput);
+      row.appendChild(dotWrap);
+      renameInputToFocus = renameInput;
+    } else {
+      const nameBtn = document.createElement("button");
+      nameBtn.type = "button";
+      nameBtn.className = "manage-label-rename-btn";
+      nameBtn.setAttribute("aria-label", "Rename subject " + labelText);
+      nameBtn.appendChild(createSubjectDot(labelText));
+      const nameText = document.createElement("span");
+      nameText.textContent = labelText;
+      nameBtn.appendChild(nameText);
+      nameBtn.addEventListener("click", function () {
+        state.editingLabelName = labelText;
+        setFeedback(elements.settingsLabelFeedback, "", "");
+        renderLabels();
+      });
+      row.appendChild(nameBtn);
+    }
 
     const targetInput = document.createElement("input");
     targetInput.type = "number";
@@ -3528,6 +3633,24 @@ function renderLabels() {
       }
     });
 
+    const actions = document.createElement("div");
+    actions.className = "manage-label-actions";
+
+    const editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.className = "icon-btn icon-btn-sm";
+    editBtn.setAttribute("aria-label", "Edit subject name " + labelText);
+    editBtn.appendChild(createPencilIcon());
+    editBtn.addEventListener("mousedown", function (event) {
+      // Prevent blur on an open rename input from firing before click toggles state.
+      event.preventDefault();
+    });
+    editBtn.addEventListener("click", function () {
+      state.editingLabelName = isEditing ? null : labelText;
+      setFeedback(elements.settingsLabelFeedback, "", "");
+      renderLabels();
+    });
+
     const deleteBtn = document.createElement("button");
     deleteBtn.type = "button";
     deleteBtn.className = "icon-btn icon-btn-sm icon-btn-delete";
@@ -3546,10 +3669,17 @@ function renderLabels() {
       });
     });
 
-    row.appendChild(nameSpan);
+    actions.appendChild(editBtn);
+    actions.appendChild(deleteBtn);
+
     row.appendChild(targetInput);
-    row.appendChild(deleteBtn);
+    row.appendChild(actions);
     elements.settingsLabelsList.appendChild(row);
+  }
+
+  if (renameInputToFocus) {
+    renameInputToFocus.focus();
+    renameInputToFocus.select();
   }
 }
 
@@ -4025,6 +4155,13 @@ function createSessionRowElement(session) {
     titleRow.appendChild(modeTag);
   }
 
+  if (Core.isOfflineSession(session)) {
+    const offlineTag = document.createElement("span");
+    offlineTag.className = "session-offline-tag";
+    offlineTag.textContent = "Offline";
+    titleRow.appendChild(offlineTag);
+  }
+
   const timeEl = document.createElement("span");
   timeEl.className = "session-time tabular-nums";
   timeEl.textContent = formatSessionStartTime(session);
@@ -4101,12 +4238,20 @@ function renderTodayAndStreak() {
     : friendlyDate;
   elements.panelTodayTotal.textContent = totalFormatted;
 
+  const todaySplit = Core.calculateTimedOfflineSplit(todaySessions);
+  const todaySplitText = Core.formatTimedOfflineSplit(
+    todaySplit.timedSeconds,
+    todaySplit.offlineSeconds
+  );
+  elements.panelTodaySplit.textContent = todaySplitText;
+  elements.panelTodaySplit.hidden = !todaySplit.hasOffline;
+
   elements.panelSessionsList.textContent = "";
   const hasTodaySessions = todaySessions.length > 0;
   elements.panelTodayEmpty.hidden = hasTodaySessions;
   elements.panelSessionsList.hidden = !hasTodaySessions;
   elements.panelShareTicketButton.hidden = !hasTodaySessions;
-  elements.panelLogSessionFooterBtn.hidden = !hasTodaySessions;
+  elements.panelLogSessionFooterBtn.hidden = false;
   if (hasTodaySessions) {
     for (let i = 0; i < todaySessions.length; i += 1) {
       elements.panelSessionsList.appendChild(createSessionRowElement(todaySessions[i]));
@@ -4141,8 +4286,16 @@ function renderKpiCards() {
   const streakDays = Core.calculateStreak(state.sessions, state.goalMinutes);
   const bestStreak = Core.calculateBestStreak(state.sessions, state.goalMinutes);
 
+  const weekSplit = Core.calculateTimedOfflineSplit(state.sessions, dateStrings);
+  const weekSplitText = Core.formatTimedOfflineSplit(
+    weekSplit.timedSeconds,
+    weekSplit.offlineSeconds
+  );
+
   elements.statWeekTotal.textContent = Core.fmtHours(weekTotalSeconds);
-  elements.statWeekSessions.textContent = formatSessionCount(weekSessionCount);
+  elements.statWeekSessions.textContent = weekSplit.hasOffline
+    ? weekSplitText
+    : formatSessionCount(weekSessionCount);
   elements.statWeekAverage.textContent = Core.fmtHours(averageSeconds);
   elements.statWeekGoal.textContent = "Goal " + Core.fmtHours(state.goalMinutes * 60);
   elements.statStreak.textContent = streakDays + "d";
@@ -4150,7 +4303,7 @@ function renderKpiCards() {
 }
 
 function renderHeatmap() {
-  const gridData = Core.buildHeatmapGrid(state.sessions, new Date(), HEATMAP_DISPLAY_WEEKS);
+  const gridData = Core.buildHeatmapGrid(state.sessions, new Date(), HEATMAP_WEEKS);
   elements.heatmapContainer.textContent = "";
 
   // Find today's readout as quiet default.
@@ -4752,7 +4905,9 @@ function renderAll() {
   renderTimerControls();
   renderTimerLive(Date.now());
   renderTodayAndStreak();
-  renderInsights();
+  if (state.currentView === "insights") {
+    renderInsights();
+  }
   syncGoalPickerInputs();
   renderThemeToggle();
   renderKeepAwakeToggle();
@@ -4827,10 +4982,7 @@ function setupEventListeners() {
     switchView("insights", { scrollToStudyLog: true });
   });
 
-  // Manual session entry triggers
-  elements.panelLogSessionEmptyBtn.addEventListener("click", function () {
-    openSessionDialog(null);
-  });
+  // Manual (offline) session entry triggers
   elements.panelLogSessionFooterBtn.addEventListener("click", function () {
     openSessionDialog(null);
   });
@@ -5478,13 +5630,8 @@ async function init() {
 
   // Default fresh installs to Dark theme before displaying Step 1.
   if (showOnboarding) {
-    let hasSavedTheme = false;
-    try {
-      const savedTheme = window.localStorage.getItem(STORAGE_KEYS.THEME);
-      hasSavedTheme = savedTheme === "light" || savedTheme === "dark";
-    } catch (err) {
-      hasSavedTheme = false;
-    }
+    const savedTheme = storageClient.getSavedTheme();
+    const hasSavedTheme = savedTheme === "light" || savedTheme === "dark";
     if (!hasSavedTheme) {
       state.themePreference = "dark";
       document.documentElement.setAttribute("data-theme", "dark");

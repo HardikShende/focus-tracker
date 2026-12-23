@@ -1,6 +1,6 @@
 // Service Worker for Cadence
 // Bump CACHE_NAME whenever any app-shell asset changes so old caches are removed.
-const CACHE_NAME = "dft-shell-v26";
+const CACHE_NAME = "dft-shell-v27";
 
 const APP_SHELL_CORE = [
   "/",
@@ -99,8 +99,8 @@ self.addEventListener("fetch", function (event) {
           if (networkResponse && networkResponse.ok && networkResponse.type === "basic") {
             const copy = networkResponse.clone();
             caches.open(CACHE_NAME).then(function (cache) {
-              cache.put(cacheKey, copy);
-            });
+              return cache.put(cacheKey, copy).catch(function () {});
+            }).catch(function () {});
           }
           return networkResponse;
         })
@@ -130,8 +130,8 @@ self.addEventListener("fetch", function (event) {
         if (networkResponse && networkResponse.ok && networkResponse.type === "basic") {
           const copy = networkResponse.clone();
           caches.open(CACHE_NAME).then(function (cache) {
-            cache.put(requestUrl.pathname, copy);
-          });
+            return cache.put(requestUrl.pathname, copy).catch(function () {});
+          }).catch(function () {});
         }
         return networkResponse;
       });
