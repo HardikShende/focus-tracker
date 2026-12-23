@@ -184,13 +184,20 @@ const elements = {
   settingsLabelInput: document.getElementById("settings-label-input"),
   settingsLabelFeedback: document.getElementById("settings-label-feedback"),
 
-  // Install prompt
+  // Install prompt & deferred post-session banner
+  installBanner: document.getElementById("install-banner"),
+  installBannerButton: document.getElementById("install-banner-button"),
+  installBannerDismiss: document.getElementById("install-banner-dismiss"),
+  installBannerGuide: document.getElementById("install-banner-guide"),
   installSection: document.getElementById("install-section"),
   installPromptRow: document.getElementById("install-prompt-row"),
   installAppButton: document.getElementById("install-app-button"),
   dismissInstallButton: document.getElementById("dismiss-install-button"),
   iosInstallHint: document.getElementById("ios-install-hint"),
   dismissIosHintButton: document.getElementById("dismiss-ios-hint-button"),
+  installManualRow: document.getElementById("install-manual-row"),
+  installManualButton: document.getElementById("install-manual-button"),
+  installManualGuide: document.getElementById("install-manual-guide"),
 
   // Backup
   exportButton: document.getElementById("export-button"),
@@ -212,30 +219,20 @@ const elements = {
   customBlockMinutes: document.getElementById("custom-block-minutes"),
   customDurationFeedback: document.getElementById("custom-duration-feedback"),
 
-  // First-time onboarding
+  // First-time onboarding (2 steps)
   onboardingBackdrop: document.getElementById("onboarding-backdrop"),
   onboardingSkipButton: document.getElementById("onboarding-skip-button"),
   onboardingSegments: document.querySelectorAll("[data-ob-seg]"),
   obSteps: {
     1: document.getElementById("ob-step-1"),
     2: document.getElementById("ob-step-2"),
-    3: document.getElementById("ob-step-3"),
-    4: document.getElementById("ob-step-4"),
   },
-  obInstallPromptWrap: document.getElementById("ob-install-prompt-wrap"),
-  obInstallAppButton: document.getElementById("ob-install-app-button"),
-  obInstallGuideCard: document.getElementById("ob-install-guide-card"),
-  obStep4Back: document.getElementById("ob-step-4-back"),
-  obContinueBrowserButton: document.getElementById("ob-continue-browser-button"),
-  obThemeButtons: document.querySelectorAll("[data-ob-theme]"),
-  obStep1Next: document.getElementById("ob-step-1-next"),
   obExamGrid: document.getElementById("ob-exam-grid"),
   obCustomExamWrap: document.getElementById("ob-custom-exam-wrap"),
   obCustomExamInput: document.getElementById("ob-custom-exam-input"),
   obExamDateInput: document.getElementById("ob-exam-date-input"),
-  obStep2Feedback: document.getElementById("ob-step-2-feedback"),
-  obStep2Back: document.getElementById("ob-step-2-back"),
-  obStep2Next: document.getElementById("ob-step-2-next"),
+  obStep1Feedback: document.getElementById("ob-step-1-feedback"),
+  obStep1Next: document.getElementById("ob-step-1-next"),
   obSubjectsList: document.getElementById("ob-subjects-list"),
   obAddSubjectForm: document.getElementById("ob-add-subject-form"),
   obSubjectInput: document.getElementById("ob-subject-input"),
@@ -243,8 +240,8 @@ const elements = {
   obCustomGoalWrap: document.getElementById("ob-custom-goal-wrap"),
   obGoalHours: document.getElementById("ob-goal-hours"),
   obGoalMinutes: document.getElementById("ob-goal-minutes"),
-  obStep3Feedback: document.getElementById("ob-step-3-feedback"),
-  obStep3Back: document.getElementById("ob-step-3-back"),
+  obStep2Feedback: document.getElementById("ob-step-2-feedback"),
+  obStep2Back: document.getElementById("ob-step-2-back"),
   obFinishButton: document.getElementById("ob-finish-button"),
 
   // Exam Presets dialog
@@ -342,7 +339,7 @@ const state = {
   sessionNoteDraft: "",
   exam: null,
   labelTargets: {},
-  themePreference: "system",
+  themePreference: "dark",
   keepAwake: true,
   soundEnabled: true,
   audioPrefs: { mode: "off", volume: 0.45, autoPause: true },
@@ -365,15 +362,14 @@ const state = {
   onboardingCompleted: false,
   onboarding: {
     step: 1,
-    theme: "dark",
-    examPresetId: "upsc", // preset id | "custom" | null
+    examPresetId: null, // preset id | "custom" | null
     customExamName: "",
     examDate: "",
     subjects: [],
     selectedSubjects: [],
     subjectsCustomized: false,
-    goalChoice: "480", // "120" | "240" | "360" | "480" | "custom"
-    customGoalHours: 7,
+    goalChoice: "240", // "120" | "240" | "360" | "480" | "custom"
+    customGoalHours: 4,
     customGoalMinutes: 0,
   },
   logFilterSubject: "all",
@@ -420,6 +416,9 @@ const state = {
   immersiveTimeoutId: null,
   deferredInstallPrompt: null,
   installDismissed: false,
+  installBannerDismissed: false,
+  installBannerGuideOpen: false,
+  installManualGuideOpen: false,
   iosHintDismissed: false,
   dialogOnConfirm: null,
   dialogLastFocus: null,
@@ -482,6 +481,9 @@ async function reloadStateFromStorage() {
     state.labelTargets = Core.normalizeLabelTargets(remoteSettings.labelTargets, state.labels);
     state.mockTests = Array.isArray(remoteSettings.mockTests) ? remoteSettings.mockTests : [];
     state.revisionQueue = Array.isArray(remoteSettings.revisionQueue) ? remoteSettings.revisionQueue : [];
+    state.installBannerDismissed = Core.normalizeInstallBannerDismissed(
+      remoteSettings.installBannerDismissed
+    );
 
     const nextTheme = Core.normalizeThemePreference(remoteSettings.theme);
     if (nextTheme !== state.themePreference) {
@@ -1087,6 +1089,15 @@ function saveOnboardingCompleted(completed) {
   return persistPromise(storageClient.saveSetting("onboardingCompleted", Boolean(completed)));
 }
 
+function saveInstallBannerDismissed(dismissed) {
+  return persistPromise(
+    storageClient.saveSetting("installBannerDismissed", Boolean(dismissed)).then(function (ok) {
+      if (ok) broadcastSync("settings");
+      return ok;
+    })
+  );
+}
+
 function saveBreakSession(breakSession) {
   return persistPromise(storageClient.saveSetting("breakSession", breakSession));
 }
@@ -1167,26 +1178,12 @@ window.addEventListener("beforeinstallprompt", function (event) {
     return;
   }
   state.deferredInstallPrompt = event;
-  state.installDismissed = false;
+  state.installBannerGuideOpen = false;
   renderInstallSection();
-  if (
-    elements.onboardingBackdrop &&
-    !elements.onboardingBackdrop.hidden &&
-    state.onboarding.step === 4
-  ) {
-    renderOnboardingInstallStep();
-  }
 });
 
 window.addEventListener("appinstalled", function () {
   markAppInstalled();
-  if (
-    elements.onboardingBackdrop &&
-    !elements.onboardingBackdrop.hidden &&
-    state.onboarding.step === 4
-  ) {
-    renderOnboardingInstallStep();
-  }
 });
 
 if (window.matchMedia) {
@@ -2795,14 +2792,6 @@ function syncOnboardingSubjectsFromPreset() {
   state.onboarding.subjectsCustomized = false;
 }
 
-function renderOnboardingThemeTiles() {
-  for (let i = 0; i < elements.obThemeButtons.length; i += 1) {
-    const btn = elements.obThemeButtons[i];
-    const choice = btn.getAttribute("data-ob-theme");
-    btn.setAttribute("aria-pressed", choice === state.onboarding.theme ? "true" : "false");
-  }
-}
-
 function renderOnboardingExamGrid() {
   elements.obExamGrid.textContent = "";
 
@@ -2827,7 +2816,7 @@ function renderOnboardingExamGrid() {
     card.addEventListener("click", function () {
       state.onboarding.examPresetId = preset.id;
       syncOnboardingSubjectsFromPreset();
-      setFeedback(elements.obStep2Feedback, "", "");
+      setFeedback(elements.obStep1Feedback, "", "");
       renderOnboardingExamGrid();
     });
     elements.obExamGrid.appendChild(card);
@@ -2835,7 +2824,7 @@ function renderOnboardingExamGrid() {
 
   const customCard = document.createElement("button");
   customCard.type = "button";
-  customCard.className = "ob-exam-card";
+  customCard.className = "ob-exam-card ob-exam-card-custom";
   customCard.setAttribute("data-ob-exam", "custom");
   customCard.setAttribute("aria-pressed", state.onboarding.examPresetId === "custom" ? "true" : "false");
 
@@ -2852,7 +2841,7 @@ function renderOnboardingExamGrid() {
   customCard.addEventListener("click", function () {
     state.onboarding.examPresetId = "custom";
     syncOnboardingSubjectsFromPreset();
-    setFeedback(elements.obStep2Feedback, "", "");
+    setFeedback(elements.obStep1Feedback, "", "");
     renderOnboardingExamGrid();
     elements.obCustomExamInput.focus();
   });
@@ -2876,7 +2865,7 @@ function renderOnboardingSubjects() {
       const idx = state.onboarding.selectedSubjects.indexOf(subjectName);
       if (idx !== -1) {
         if (state.onboarding.selectedSubjects.length <= 1) {
-          setFeedback(elements.obStep3Feedback, "Keep at least one subject selected.", "error");
+          setFeedback(elements.obStep2Feedback, "Keep at least one subject selected.", "error");
           return;
         }
         state.onboarding.selectedSubjects.splice(idx, 1);
@@ -2884,7 +2873,7 @@ function renderOnboardingSubjects() {
         state.onboarding.selectedSubjects.push(subjectName);
       }
       state.onboarding.subjectsCustomized = true;
-      setFeedback(elements.obStep3Feedback, "", "");
+      setFeedback(elements.obStep2Feedback, "", "");
       renderOnboardingSubjects();
     });
     elements.obSubjectsList.appendChild(pill);
@@ -2905,177 +2894,70 @@ function renderOnboardingGoalControls() {
   }
 }
 
-function createInstallStepIcon(iconName) {
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("class", "ob-step-icon");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.75");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-
-  const specs = {
-    share: [
-      ["path", { d: "M12 3v12" }],
-      ["polyline", { points: "7 8 12 3 17 8" }],
-      ["path", { d: "M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" }],
-    ],
-    "plus-square": [
-      ["rect", { x: "3", y: "3", width: "18", height: "18", rx: "3" }],
-      ["line", { x1: "12", y1: "8", x2: "12", y2: "16" }],
-      ["line", { x1: "8", y1: "12", x2: "16", y2: "12" }],
-    ],
-    "dots-vertical": [
-      ["circle", { cx: "12", cy: "5", r: "1.5", fill: "currentColor", stroke: "none" }],
-      ["circle", { cx: "12", cy: "12", r: "1.5", fill: "currentColor", stroke: "none" }],
-      ["circle", { cx: "12", cy: "19", r: "1.5", fill: "currentColor", stroke: "none" }],
-    ],
-    download: [
-      ["path", { d: "M12 3v12" }],
-      ["polyline", { points: "7 10 12 15 17 10" }],
-      ["path", { d: "M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" }],
-    ],
-    "install-bar": [
-      ["rect", { x: "3", y: "4", width: "18", height: "13", rx: "2" }],
-      ["path", { d: "M12 7v6" }],
-      ["polyline", { points: "9.5 10.5 12 13 14.5 10.5" }],
-      ["line", { x1: "8", y1: "20", x2: "16", y2: "20" }],
-    ],
-    menu: [
-      ["line", { x1: "4", y1: "7", x2: "20", y2: "7" }],
-      ["line", { x1: "4", y1: "12", x2: "20", y2: "12" }],
-      ["line", { x1: "4", y1: "17", x2: "20", y2: "17" }],
-    ],
-  };
-
-  const primitives = specs[iconName] || specs.menu;
-  for (let i = 0; i < primitives.length; i += 1) {
-    const el = document.createElementNS(SVG_NS, primitives[i][0]);
-    const attrs = primitives[i][1];
-    const keys = Object.keys(attrs);
-    for (let j = 0; j < keys.length; j += 1) {
-      el.setAttribute(keys[j], attrs[keys[j]]);
-    }
-    svg.appendChild(el);
-  }
-  return svg;
-}
-
 function getInstallGuideSteps(platform) {
   if (platform === "ios") {
     return [
-      {
-        icon: "share",
-        segments: [
-          ["strong", "Tap Share"],
-          ["text", " at the bottom of Safari"],
-        ],
-      },
-      {
-        icon: "plus-square",
-        segments: [["strong", 'Tap "Add to Home Screen"']],
-      },
+      [["strong", "Tap Share"], ["text", " in Safari"]],
+      [["strong", 'Tap "Add to Home Screen"']],
     ];
   }
   if (platform === "android") {
     return [
-      {
-        icon: "dots-vertical",
-        segments: [
-          ["strong", "Tap the menu"],
-          ["text", " in the top-right corner"],
-        ],
-      },
-      {
-        icon: "download",
-        segments: [
-          ["strong", 'Tap "Install app"'],
-          ["text", " or "],
-          ["strong", '"Add to Home screen"'],
-        ],
-      },
+      [["strong", "Open browser menu"], ["text", " in the top-right corner"]],
+      [["strong", 'Tap "Install app"'], ["text", " or "], ["strong", '"Add to Home screen"']],
     ];
   }
   return [
-    {
-      icon: "install-bar",
-      segments: [
-        ["strong", "Click the Install icon"],
-        ["text", " in your address bar"],
-      ],
-    },
-    {
-      icon: "menu",
-      segments: [
-        ["strong", "Or open the browser menu"],
-        ["text", " and click "],
-        ["strong", '"Install Cadence"'],
-      ],
-    },
+    [["strong", "Open browser menu"], ["text", " or click the install icon in the address bar"]],
+    [["strong", 'Choose "Install Cadence"'], ["text", " to launch standalone"]],
   ];
 }
 
-function renderOnboardingInstallStep() {
-  const hasPrompt = !isAppInstalled() && state.deferredInstallPrompt !== null;
-  elements.obInstallPromptWrap.hidden = !hasPrompt;
-
-  if (hasPrompt) {
-    elements.obInstallGuideCard.hidden = true;
-    elements.obInstallGuideCard.textContent = "";
-    elements.obInstallGuideCard.removeAttribute("data-platform");
+function populateInstallGuide(container) {
+  if (!container) {
     return;
   }
-
   const platform = Core.detectInstallPlatform(
     window.navigator.userAgent,
     window.navigator.maxTouchPoints
   );
   const steps = getInstallGuideSteps(platform);
-  elements.obInstallGuideCard.textContent = "";
-  elements.obInstallGuideCard.setAttribute("data-platform", platform);
+  container.textContent = "";
+  container.setAttribute("data-platform", platform);
 
   for (let i = 0; i < steps.length; i += 1) {
-    const step = steps[i];
     const row = document.createElement("div");
-    row.className = "ob-install-guide-step";
-    row.setAttribute("role", "listitem");
+    row.className = "install-banner-guide-step";
 
     const num = document.createElement("span");
-    num.className = "ob-step-num tabular-nums";
+    num.className = "install-banner-step-num tabular-nums";
     num.textContent = String(i + 1);
 
-    const icon = createInstallStepIcon(step.icon);
-
     const copy = document.createElement("span");
-    copy.className = "ob-step-copy";
-    for (let j = 0; j < step.segments.length; j += 1) {
-      const part = step.segments[j];
-      if (part[0] === "strong") {
+    copy.className = "install-banner-guide-copy";
+    const segments = steps[i];
+    for (let j = 0; j < segments.length; j += 1) {
+      if (segments[j][0] === "strong") {
         const strong = document.createElement("strong");
-        strong.textContent = part[1];
+        strong.textContent = segments[j][1];
         copy.appendChild(strong);
       } else {
-        copy.appendChild(document.createTextNode(part[1]));
+        copy.appendChild(document.createTextNode(segments[j][1]));
       }
     }
 
     row.appendChild(num);
-    row.appendChild(icon);
     row.appendChild(copy);
-    elements.obInstallGuideCard.appendChild(row);
+    container.appendChild(row);
   }
-
-  elements.obInstallGuideCard.hidden = false;
 }
 
 function setOnboardingStep(stepNumber) {
-  const stepCount = Core.getOnboardingStepCount(isAppInstalled());
+  const stepCount = Core.getOnboardingStepCount();
   const clampedStep = Math.min(stepCount, Math.max(1, stepNumber));
   state.onboarding.step = clampedStep;
 
-  for (let i = 1; i <= 4; i += 1) {
+  for (let i = 1; i <= stepCount; i += 1) {
     elements.obSteps[i].hidden = i !== clampedStep;
   }
   for (let i = 0; i < elements.onboardingSegments.length; i += 1) {
@@ -3084,28 +2966,22 @@ function setOnboardingStep(stepNumber) {
     elements.onboardingSegments[i].classList.toggle("is-active", segNum <= clampedStep);
   }
 
-  elements.obFinishButton.textContent = stepCount === 3 ? "Start Focusing" : "Continue";
-
   if (clampedStep === 1) {
-    renderOnboardingThemeTiles();
-  } else if (clampedStep === 2) {
     renderOnboardingExamGrid();
     elements.obCustomExamInput.value = state.onboarding.customExamName;
     elements.obExamDateInput.value = state.onboarding.examDate;
-  } else if (clampedStep === 3) {
+  } else if (clampedStep === 2) {
     renderOnboardingSubjects();
     renderOnboardingGoalControls();
-  } else if (clampedStep === 4) {
-    renderOnboardingInstallStep();
+    if (state.onboarding.examPresetId === "custom") {
+      elements.obSubjectInput.focus();
+    }
   }
   elements.onboardingBackdrop.scrollTop = 0;
 }
 
 function openOnboarding() {
   state.onboarding.step = 1;
-  state.onboarding.theme = state.themePreference === "light" || state.themePreference === "system"
-    ? state.themePreference
-    : "dark";
   state.onboarding.examPresetId = null;
   state.onboarding.customExamName = "";
   state.onboarding.examDate = "";
@@ -3129,7 +3005,6 @@ function closeOnboarding() {
 function skipOnboarding() {
   state.onboardingCompleted = true;
   saveOnboardingCompleted(true);
-  applyThemePreference(state.onboarding.theme || "dark");
   if (state.labels.length === 0) {
     state.labels = ["General"];
     saveLabels(state.labels);
@@ -3143,7 +3018,7 @@ function skipOnboarding() {
 function saveOnboardingPreferences() {
   const chosenSubjects = state.onboarding.selectedSubjects.slice();
   if (chosenSubjects.length === 0) {
-    setFeedback(elements.obStep3Feedback, "Select at least one subject.", "error");
+    setFeedback(elements.obStep2Feedback, "Select at least one subject.", "error");
     return false;
   }
 
@@ -3154,7 +3029,7 @@ function saveOnboardingPreferences() {
       elements.obGoalMinutes.value
     );
     if (!parsedGoal.valid) {
-      setFeedback(elements.obStep3Feedback, parsedGoal.error, "error");
+      setFeedback(elements.obStep2Feedback, parsedGoal.error, "error");
       return false;
     }
     nextGoalMinutes = parsedGoal.totalMinutes;
@@ -3174,7 +3049,6 @@ function saveOnboardingPreferences() {
       ? { name: examName, date: examDate }
       : null;
 
-  applyThemePreference(state.onboarding.theme || "dark");
   state.labels = chosenSubjects;
   state.selectedLabel = chosenSubjects[0];
   state.goalMinutes = nextGoalMinutes;
@@ -3209,11 +3083,7 @@ function finishOnboarding() {
   if (!saveOnboardingPreferences()) {
     return;
   }
-  if (isAppInstalled()) {
-    completeOnboardingToFocus();
-  } else {
-    setOnboardingStep(4);
-  }
+  completeOnboardingToFocus();
 }
 
 function renderPresetsGrid() {
@@ -4048,14 +3918,57 @@ function renderSoundEnabledToggle() {
 function renderInstallSection() {
   const ui = Core.getInstallUiState({
     isInstalled: isAppInstalled(),
+    sessionCount: state.sessions.length,
+    bannerDismissed: state.installBannerDismissed,
     hasDeferredPrompt: state.deferredInstallPrompt !== null,
     installDismissed: state.installDismissed,
     isIosSafari: isIosSafari(),
     iosHintDismissed: state.iosHintDismissed,
   });
 
+  if (elements.installBanner) {
+    elements.installBanner.hidden = !ui.showInstallBanner;
+    if (!ui.showInstallBanner) {
+      state.installBannerGuideOpen = false;
+      elements.installBannerGuide.hidden = true;
+      elements.installBannerButton.setAttribute("aria-expanded", "false");
+    } else if (ui.installBannerMode === "prompt") {
+      state.installBannerGuideOpen = false;
+      elements.installBannerGuide.hidden = true;
+      elements.installBannerButton.textContent = "Install";
+      elements.installBannerButton.setAttribute("aria-expanded", "false");
+    } else {
+      elements.installBannerButton.textContent = "Install";
+      elements.installBannerButton.setAttribute(
+        "aria-expanded",
+        state.installBannerGuideOpen ? "true" : "false"
+      );
+      if (state.installBannerGuideOpen) {
+        populateInstallGuide(elements.installBannerGuide);
+        elements.installBannerGuide.hidden = false;
+      } else {
+        elements.installBannerGuide.hidden = true;
+      }
+    }
+  }
+
   elements.installPromptRow.hidden = !ui.showSettingsPromptRow;
   elements.iosInstallHint.hidden = !ui.showSettingsIosRow;
+  if (elements.installManualRow) {
+    elements.installManualRow.hidden = !ui.showSettingsManualRow;
+    if (!ui.showSettingsManualRow) {
+      state.installManualGuideOpen = false;
+      elements.installManualGuide.hidden = true;
+      elements.installManualButton.setAttribute("aria-expanded", "false");
+    } else if (state.installManualGuideOpen) {
+      populateInstallGuide(elements.installManualGuide);
+      elements.installManualGuide.hidden = false;
+      elements.installManualButton.setAttribute("aria-expanded", "true");
+    } else {
+      elements.installManualGuide.hidden = true;
+      elements.installManualButton.setAttribute("aria-expanded", "false");
+    }
+  }
   elements.installSection.hidden = !ui.showSettingsSection;
 }
 
@@ -6515,100 +6428,60 @@ function setupEventListeners() {
     setCountdownPreset(parsed.minutes);
   });
 
-  // First-time onboarding events
+  // First-time onboarding events (2 steps)
   elements.onboardingSkipButton.addEventListener("click", skipOnboarding);
-  for (let i = 0; i < elements.obThemeButtons.length; i += 1) {
-    elements.obThemeButtons[i].addEventListener("click", function () {
-      const choice = this.getAttribute("data-ob-theme");
-      state.onboarding.theme = choice;
-      applyThemePreference(choice);
-      renderOnboardingThemeTiles();
-    });
-  }
-  elements.obStep1Next.addEventListener("click", function () {
-    setOnboardingStep(2);
-  });
   elements.obCustomExamInput.addEventListener("input", function () {
     state.onboarding.customExamName = elements.obCustomExamInput.value;
-    setFeedback(elements.obStep2Feedback, "", "");
+    setFeedback(elements.obStep1Feedback, "", "");
   });
   elements.obExamDateInput.addEventListener("change", function () {
     state.onboarding.examDate = elements.obExamDateInput.value;
-    setFeedback(elements.obStep2Feedback, "", "");
+    setFeedback(elements.obStep1Feedback, "", "");
   });
-  elements.obStep2Back.addEventListener("click", function () {
-    setOnboardingStep(1);
-  });
-  elements.obStep2Next.addEventListener("click", function () {
+  elements.obStep1Next.addEventListener("click", function () {
     if (
       state.onboarding.examPresetId === "custom" &&
       state.onboarding.customExamName.trim().length === 0
     ) {
-      setFeedback(elements.obStep2Feedback, "Enter an exam name or pick a preset.", "error");
+      setFeedback(elements.obStep1Feedback, "Enter an exam name or pick a preset.", "error");
       return;
     }
-    setFeedback(elements.obStep2Feedback, "", "");
-    setOnboardingStep(3);
+    setFeedback(elements.obStep1Feedback, "", "");
+    setOnboardingStep(2);
   });
   elements.obAddSubjectForm.addEventListener("submit", function (event) {
     event.preventDefault();
     const trimmed = elements.obSubjectInput.value.trim();
     if (trimmed.length === 0) {
-      setFeedback(elements.obStep3Feedback, "Enter a subject name.", "error");
+      setFeedback(elements.obStep2Feedback, "Enter a subject name.", "error");
       return;
     }
     if (Core.hasLabelCaseInsensitive(state.onboarding.subjects, trimmed)) {
-      setFeedback(elements.obStep3Feedback, "That subject is already listed.", "error");
+      setFeedback(elements.obStep2Feedback, "That subject is already listed.", "error");
       return;
     }
     state.onboarding.subjects.push(trimmed);
     state.onboarding.selectedSubjects.push(trimmed);
     state.onboarding.subjectsCustomized = true;
     elements.obSubjectInput.value = "";
-    setFeedback(elements.obStep3Feedback, "", "");
+    setFeedback(elements.obStep2Feedback, "", "");
     renderOnboardingSubjects();
   });
   for (let i = 0; i < elements.obGoalButtons.length; i += 1) {
     elements.obGoalButtons[i].addEventListener("click", function () {
       const choice = this.getAttribute("data-ob-goal");
       state.onboarding.goalChoice = choice;
-      setFeedback(elements.obStep3Feedback, "", "");
+      setFeedback(elements.obStep2Feedback, "", "");
       renderOnboardingGoalControls();
       if (choice === "custom") {
         elements.obGoalHours.focus();
       }
     });
   }
-  elements.obStep3Back.addEventListener("click", function () {
-    setOnboardingStep(2);
+  elements.obStep2Back.addEventListener("click", function () {
+    setOnboardingStep(1);
   });
   elements.obFinishButton.addEventListener("click", finishOnboarding);
-  elements.obStep4Back.addEventListener("click", function () {
-    setOnboardingStep(3);
-  });
-  elements.obContinueBrowserButton.addEventListener("click", completeOnboardingToFocus);
-  elements.obInstallAppButton.addEventListener("click", function () {
-    if (!state.deferredInstallPrompt) {
-      return;
-    }
-    const promptEvent = state.deferredInstallPrompt;
-    state.deferredInstallPrompt = null;
-    promptEvent.prompt();
-    Promise.resolve(promptEvent.userChoice)
-      .then(function (choiceResult) {
-        if (choiceResult && choiceResult.outcome === "accepted") {
-          markAppInstalled();
-          completeOnboardingToFocus();
-        } else {
-          renderInstallSection();
-          renderOnboardingInstallStep();
-        }
-      })
-      .catch(function () {
-        renderInstallSection();
-        renderOnboardingInstallStep();
-      });
-  });
 
   // Primary, Finish, and Discard timer controls
   elements.primaryTimerButton.addEventListener("click", toggleStartPauseResume);
@@ -6759,6 +6632,37 @@ function setupEventListeners() {
     }
   });
 
+  // Deferred post-session install banner controls
+  if (elements.installBannerButton) {
+    elements.installBannerButton.addEventListener("click", function () {
+      if (state.deferredInstallPrompt) {
+        const promptEvent = state.deferredInstallPrompt;
+        state.deferredInstallPrompt = null;
+        promptEvent.prompt();
+        Promise.resolve(promptEvent.userChoice)
+          .then(function (choiceResult) {
+            if (choiceResult && choiceResult.outcome === "accepted") {
+              markAppInstalled();
+            }
+          })
+          .catch(function () {})
+          .finally(renderInstallSection);
+        return;
+      }
+      state.installBannerGuideOpen = !state.installBannerGuideOpen;
+      renderInstallSection();
+    });
+  }
+
+  if (elements.installBannerDismiss) {
+    elements.installBannerDismiss.addEventListener("click", function () {
+      state.installBannerDismissed = true;
+      state.installBannerGuideOpen = false;
+      saveInstallBannerDismissed(true);
+      renderInstallSection();
+    });
+  }
+
   // Settings install button & dismiss controls
   elements.installAppButton.addEventListener("click", function () {
     if (!state.deferredInstallPrompt) {
@@ -6786,6 +6690,13 @@ function setupEventListeners() {
     state.iosHintDismissed = true;
     renderInstallSection();
   });
+
+  if (elements.installManualButton) {
+    elements.installManualButton.addEventListener("click", function () {
+      state.installManualGuideOpen = !state.installManualGuideOpen;
+      renderInstallSection();
+    });
+  }
 
   // Backup export/import
   elements.exportButton.addEventListener("click", exportBackupJson);
@@ -7117,6 +7028,7 @@ async function init() {
         countdownMinutes: DEFAULT_COUNTDOWN_MINUTES,
         breakSession: null,
         onboardingCompleted: false,
+        installBannerDismissed: false,
         meta: {},
       },
     };
@@ -7150,6 +7062,9 @@ async function init() {
   state.lastKnownDateKey = getLocalDateString(new Date());
   state.activeSession = hydrated.data.activeSession;
   state.onboardingCompleted = Boolean(hydrated.data.onboardingCompleted);
+  state.installBannerDismissed = Core.normalizeInstallBannerDismissed(
+    hydrated.data.installBannerDismissed
+  );
 
   const restoredBreak = Core.normalizeBreakSession(hydrated.data.breakSession);
   if (restoredBreak !== null && state.activeSession === null) {
@@ -7173,17 +7088,6 @@ async function init() {
     sessions: state.sessions,
     hasLegacyData: Boolean(hydrated.data.hasLegacyData),
   });
-
-  // Default fresh installs to Dark theme before displaying Step 1.
-  if (showOnboarding) {
-    const savedTheme = storageClient.getSavedTheme();
-    const hasSavedTheme = savedTheme === "light" || savedTheme === "dark";
-    if (!hasSavedTheme) {
-      state.themePreference = "dark";
-      document.documentElement.setAttribute("data-theme", "dark");
-      updateThemeColorMeta();
-    }
-  }
 
   if (state.activeSession !== null) {
     state.selectedLabel = state.activeSession.label;

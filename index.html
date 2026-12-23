@@ -22,16 +22,18 @@
   <link rel="preload" href="fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/geist-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
 
-  <!-- Apply saved theme override before CSS paints to avoid theme flash -->
+  <!-- Apply saved theme override before CSS paints to avoid theme flash (fresh installs default to dark) -->
   <script>
     (function () {
       try {
         var saved = window.localStorage.getItem("dft_theme");
         if (saved === "light" || saved === "dark") {
           document.documentElement.setAttribute("data-theme", saved);
+        } else {
+          document.documentElement.setAttribute("data-theme", "dark");
         }
       } catch (e) {
-        // Ignore storage errors; CSS prefers-color-scheme still applies.
+        document.documentElement.setAttribute("data-theme", "dark");
       }
     })();
   </script>
@@ -98,6 +100,32 @@
     <!-- Main Workspace -->
     <div class="main-area">
       <p id="storage-warning" class="storage-warning" role="alert" hidden></p>
+
+      <!-- Deferred Post-Session Install Banner (hidden until >= 1 logged session, not installed, not dismissed) -->
+      <div id="install-banner" class="install-banner" role="region" aria-label="Install Cadence" hidden>
+        <div class="install-banner-row">
+          <div class="install-banner-copy">
+            <span class="install-banner-title">Install Cadence</span>
+            <span class="install-banner-sub">Offline focus, full-screen, no browser bar.</span>
+          </div>
+          <div class="install-banner-actions">
+            <button
+              type="button"
+              id="install-banner-button"
+              class="btn btn-primary btn-compact"
+              aria-expanded="false"
+              aria-controls="install-banner-guide"
+            >Install</button>
+            <button type="button" id="install-banner-dismiss" class="icon-btn icon-btn-sm" aria-label="Dismiss install banner">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div id="install-banner-guide" class="install-banner-guide" role="note" hidden></div>
+      </div>
 
       <!-- ================================================================
            VIEW: FOCUS
@@ -481,10 +509,10 @@
             </button>
           </header>
 
-          <!-- Editorial Insights Empty State (shown when total logged sessions === 0) -->
+          <!-- Insights Empty State (shown when total logged sessions === 0) -->
           <section id="insights-empty-card" class="panel insights-empty-card" aria-labelledby="insights-empty-title" hidden>
-            <span class="insights-empty-eyebrow">Archival Ledger</span>
-            <h2 id="insights-empty-title" class="insights-empty-title">Your ledger starts with one block.</h2>
+            <span class="insights-empty-eyebrow">STUDY INSIGHTS</span>
+            <h2 id="insights-empty-title" class="insights-empty-title">Start your first session.</h2>
             <p id="insights-empty-exam" class="insights-empty-exam tabular-nums" hidden></p>
             <p class="insights-empty-copy">
               Complete a focus block or log study time you finished offline. Consistency heatmaps, targets, and exam pace unlock after your first entry.
@@ -730,9 +758,9 @@
                 <span class="setting-label" id="theme-label">Appearance</span>
               </div>
               <div class="segmented" role="group" aria-labelledby="theme-label">
-                <button type="button" class="segmented-btn" data-theme-choice="system" aria-pressed="true">System</button>
+                <button type="button" class="segmented-btn" data-theme-choice="system" aria-pressed="false">System</button>
                 <button type="button" class="segmented-btn" data-theme-choice="light" aria-pressed="false">Light</button>
-                <button type="button" class="segmented-btn" data-theme-choice="dark" aria-pressed="false">Dark</button>
+                <button type="button" class="segmented-btn" data-theme-choice="dark" aria-pressed="true">Dark</button>
               </div>
             </div>
 
@@ -830,7 +858,7 @@
             <p id="settings-label-feedback" class="feedback-line setting-feedback" aria-live="polite"></p>
           </div>
 
-          <!-- Install App Row (shown only when available or on iOS Safari) -->
+          <!-- Install App Row (kept available in Settings when not installed) -->
           <div id="install-section" class="settings-group install-group" hidden>
             <div class="setting-row" id="install-prompt-row" hidden>
               <div class="setting-copy">
@@ -849,6 +877,7 @@
             <div class="setting-row" id="ios-install-hint" hidden>
               <div class="setting-copy">
                 <span class="setting-label">Install on iPhone or iPad</span>
+                <span class="setting-hint">Share → Add to Home Screen</span>
               </div>
               <button type="button" id="dismiss-ios-hint-button" class="icon-btn" aria-label="Dismiss install hint">
                 <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -856,6 +885,21 @@
                   <line x1="6" y1="6" x2="18" y2="18"></line>
                 </svg>
               </button>
+            </div>
+            <div class="setting-row setting-row-stack" id="install-manual-row" hidden>
+              <div class="setting-row-inline-inner">
+                <div class="setting-copy">
+                  <span class="setting-label">Install app</span>
+                </div>
+                <button
+                  type="button"
+                  id="install-manual-button"
+                  class="btn btn-secondary btn-compact"
+                  aria-expanded="false"
+                  aria-controls="install-manual-guide"
+                >How to install</button>
+              </div>
+              <div id="install-manual-guide" class="install-banner-guide install-settings-guide" role="note" hidden></div>
             </div>
           </div>
 
@@ -1094,7 +1138,7 @@
     </div>
   </div>
 
-  <!-- First-Time Onboarding Overlay -->
+  <!-- First-Time Onboarding Overlay (2 steps) -->
   <div id="onboarding-backdrop" class="onboarding-backdrop" hidden>
     <div
       id="onboarding-card"
@@ -1107,54 +1151,13 @@
         <div id="onboarding-progress" class="onboarding-progress" aria-label="Setup progress">
           <span class="onboarding-segment is-active" data-ob-seg="1"></span>
           <span class="onboarding-segment" data-ob-seg="2"></span>
-          <span class="onboarding-segment" data-ob-seg="3"></span>
-          <span class="onboarding-segment" data-ob-seg="4"></span>
         </div>
         <button type="button" id="onboarding-skip-button" class="onboarding-skip-btn">Skip</button>
       </div>
 
-      <!-- Step 1: Appearance -->
+      <!-- Step 1: Target Exam -->
       <div id="ob-step-1" class="ob-step">
-        <h2 id="onboarding-heading" class="ob-title">Choose your appearance</h2>
-        <div class="ob-theme-grid" role="group" aria-label="Appearance theme">
-          <button type="button" class="ob-theme-tile" data-ob-theme="dark" aria-pressed="true">
-            <span class="ob-theme-preview ob-preview-dark" aria-hidden="true">
-              <span class="ob-preview-card">
-                <span class="ob-preview-line"></span>
-                <span class="ob-preview-accent"></span>
-              </span>
-            </span>
-            <span class="ob-theme-label">Dark</span>
-          </button>
-          <button type="button" class="ob-theme-tile" data-ob-theme="light" aria-pressed="false">
-            <span class="ob-theme-preview ob-preview-light" aria-hidden="true">
-              <span class="ob-preview-card">
-                <span class="ob-preview-line"></span>
-                <span class="ob-preview-accent"></span>
-              </span>
-            </span>
-            <span class="ob-theme-label">Light</span>
-          </button>
-          <button type="button" class="ob-theme-tile" data-ob-theme="system" aria-pressed="false">
-            <span class="ob-theme-preview ob-preview-system" aria-hidden="true">
-              <span class="ob-preview-half ob-preview-dark">
-                <span class="ob-preview-card"><span class="ob-preview-accent"></span></span>
-              </span>
-              <span class="ob-preview-half ob-preview-light">
-                <span class="ob-preview-card"><span class="ob-preview-accent"></span></span>
-              </span>
-            </span>
-            <span class="ob-theme-label">System</span>
-          </button>
-        </div>
-        <div class="ob-actions ob-actions-end">
-          <button type="button" id="ob-step-1-next" class="btn btn-primary ob-btn">Continue</button>
-        </div>
-      </div>
-
-      <!-- Step 2: Target Exam -->
-      <div id="ob-step-2" class="ob-step" hidden>
-        <h2 class="ob-title">What are you preparing for?</h2>
+        <h2 id="onboarding-heading" class="ob-title">What are you preparing for?</h2>
         <div id="ob-exam-grid" class="ob-exam-grid" role="group" aria-label="Target exam presets">
           <!-- Populated by app.js -->
         </div>
@@ -1170,22 +1173,21 @@
           >
         </div>
         <div class="ob-field">
-          <label for="ob-exam-date-input" class="ob-field-label">Exam date</label>
+          <label for="ob-exam-date-input" class="ob-field-label">Exam date (optional)</label>
           <input
             type="date"
             id="ob-exam-date-input"
             class="text-input ob-input tabular-nums"
           >
         </div>
-        <p id="ob-step-2-feedback" class="feedback-line" aria-live="polite"></p>
-        <div class="ob-actions">
-          <button type="button" id="ob-step-2-back" class="btn btn-quiet ob-btn">Back</button>
-          <button type="button" id="ob-step-2-next" class="btn btn-primary ob-btn">Continue</button>
+        <p id="ob-step-1-feedback" class="feedback-line" aria-live="polite"></p>
+        <div class="ob-actions ob-actions-end">
+          <button type="button" id="ob-step-1-next" class="btn btn-primary ob-btn">Continue</button>
         </div>
       </div>
 
-      <!-- Step 3: Subjects & Daily Goal -->
-      <div id="ob-step-3" class="ob-step" hidden>
+      <!-- Step 2: Subjects & Daily Goal -->
+      <div id="ob-step-2" class="ob-step" hidden>
         <h2 class="ob-title">Your subjects &amp; daily goal</h2>
         <div class="ob-section">
           <span class="ob-field-label">Subjects</span>
@@ -1248,33 +1250,10 @@
             </div>
           </div>
         </div>
-        <p id="ob-step-3-feedback" class="feedback-line" aria-live="polite"></p>
+        <p id="ob-step-2-feedback" class="feedback-line" aria-live="polite"></p>
         <div class="ob-actions">
-          <button type="button" id="ob-step-3-back" class="btn btn-quiet ob-btn">Back</button>
-          <button type="button" id="ob-finish-button" class="btn btn-primary ob-btn">Continue</button>
-        </div>
-      </div>
-
-      <!-- Step 4: Install App (shown only when not already installed) -->
-      <div id="ob-step-4" class="ob-step" hidden>
-        <div class="ob-header-copy">
-          <h2 class="ob-title">Install for offline focus</h2>
-          <p class="ob-subtitle">Open full-screen from your home screen with zero browser clutter.</p>
-        </div>
-
-        <div id="ob-install-prompt-wrap" class="ob-install-block" hidden>
-          <button type="button" id="ob-install-app-button" class="btn btn-primary ob-btn ob-install-primary-btn">
-            Install Cadence
-          </button>
-        </div>
-
-        <div id="ob-install-guide-card" class="ob-install-guide-card" role="list" aria-label="Install instructions" hidden>
-          <!-- Populated safely by app.js based on platform -->
-        </div>
-
-        <div class="ob-actions">
-          <button type="button" id="ob-step-4-back" class="btn btn-quiet ob-btn">Back</button>
-          <button type="button" id="ob-continue-browser-button" class="btn btn-secondary ob-btn">Continue in browser</button>
+          <button type="button" id="ob-step-2-back" class="btn btn-quiet ob-btn">Back</button>
+          <button type="button" id="ob-finish-button" class="btn btn-primary ob-btn">Start Studying</button>
         </div>
       </div>
     </div>

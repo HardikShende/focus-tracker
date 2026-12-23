@@ -291,6 +291,7 @@
       const rawTimerMode = safeReadLocalJson("dft_timer_mode", { allowRawString: true });
       const rawCountdownMinutes = safeReadLocalJson("dft_countdown_minutes");
       const rawOnboardingCompleted = safeReadLocalJson("dft_onboarding_completed");
+      const rawInstallBannerDismissed = safeReadLocalJson("dft_install_banner_dismissed");
       const rawBreakSession = safeReadLocalJson("dft_break_session");
 
       return {
@@ -303,6 +304,7 @@
         timerMode: DFTCore.normalizeTimerMode(rawTimerMode),
         countdownMinutes: DFTCore.normalizeCountdownMinutes(rawCountdownMinutes),
         onboardingCompleted: DFTCore.normalizeOnboardingCompleted(rawOnboardingCompleted),
+        installBannerDismissed: DFTCore.normalizeInstallBannerDismissed(rawInstallBannerDismissed),
         breakSession: DFTCore.normalizeBreakSession(rawBreakSession),
       };
     }
@@ -413,6 +415,9 @@
       const timerMode = DFTCore.normalizeTimerMode(settingsMap.timerMode);
       const countdownMinutes = DFTCore.normalizeCountdownMinutes(settingsMap.countdownMinutes);
       const breakSession = DFTCore.normalizeBreakSession(settingsMap.breakSession);
+      const installBannerDismissed = DFTCore.normalizeInstallBannerDismissed(
+        settingsMap.installBannerDismissed
+      );
       // Infer completed onboarding for existing DBs that predate the flag and already have user data.
       let onboardingCompleted = false;
       if (settingsMap.onboardingCompleted === true) {
@@ -447,6 +452,7 @@
         countdownMinutes: countdownMinutes,
         breakSession: breakSession,
         onboardingCompleted: onboardingCompleted,
+        installBannerDismissed: installBannerDismissed,
         hasLegacyData: false,
         meta: metaMap,
       };
@@ -544,6 +550,7 @@
             countdownMinutes: fallbackSettings.countdownMinutes,
             breakSession: fallbackSettings.breakSession,
             onboardingCompleted: fallbackOnboarding,
+            installBannerDismissed: fallbackSettings.installBannerDismissed,
             hasLegacyData: Boolean(fallbackData.hasLegacyData),
             meta: {
               schemaVersion: DFTCore.SCHEMA_VERSION,
@@ -596,6 +603,7 @@
             countdownMinutes: DFTCore.DEFAULT_COUNTDOWN_MINUTES,
             breakSession: null,
             onboardingCompleted: hasLegacyData,
+            installBannerDismissed: false,
             hasLegacyData: hasLegacyData,
             meta: {
               schemaVersion: DFTCore.SCHEMA_VERSION,
@@ -722,6 +730,9 @@
           countdownMinutes: DFTCore.normalizeCountdownMinutes(map.countdownMinutes),
           breakSession: DFTCore.normalizeBreakSession(map.breakSession),
           onboardingCompleted: DFTCore.normalizeOnboardingCompleted(map.onboardingCompleted),
+          installBannerDismissed: DFTCore.normalizeInstallBannerDismissed(
+            map.installBannerDismissed
+          ),
         };
       }
       const legacyRead = readLegacyLocalStorageSnapshot(localStorageObj);
@@ -743,6 +754,7 @@
           fallbackSettings.onboardingCompleted ||
           Boolean(data.hasLegacyData) ||
           data.sessions.length > 0,
+        installBannerDismissed: fallbackSettings.installBannerDismissed,
       };
     }
 
@@ -804,6 +816,9 @@
       }
       if (key === "onboardingCompleted") {
         return safeWriteLocalJson("dft_onboarding_completed", Boolean(value));
+      }
+      if (key === "installBannerDismissed") {
+        return safeWriteLocalJson("dft_install_banner_dismissed", Boolean(value));
       }
       if (key === "theme") {
         return true;

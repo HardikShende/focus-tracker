@@ -908,17 +908,25 @@ describe("Exam OS upgrade: ring overtime, decimal formatting, heatmap, countdown
 });
 
 describe("Onboarding, General default labels & Study Block custom duration", () => {
-  it("uses ['General'] as the fresh-install default and never seeds generic Coding/Study/Editing/Other", async () => {
+  it("uses ['General'] and dark theme as fresh-install defaults and never seeds generic Coding/Study/Editing/Other", async () => {
     expect(core.DEFAULT_LABELS).toEqual(["General"]);
     expect(core.normalizeLabels(null).labels).toEqual(["General"]);
     expect(core.normalizeLabels([]).labels).toEqual(["General"]);
+    expect(core.normalizeThemePreference(null)).toBe("dark");
+    expect(core.normalizeThemePreference(undefined)).toBe("dark");
+    expect(core.normalizeThemePreference("invalid")).toBe("dark");
+    expect(core.normalizeThemePreference("light")).toBe("light");
+    expect(core.normalizeThemePreference("dark")).toBe("dark");
+    expect(core.normalizeThemePreference("system")).toBe("system");
 
     const idb = new IDBFactory();
     const ls = createMemoryLocalStorage();
     const client = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
     const res = await client.init();
     expect(res.data.labels).toEqual(["General"]);
+    expect(res.data.theme).toBe("dark");
     expect(res.data.onboardingCompleted).toBe(false);
+    expect(res.data.installBannerDismissed).toBe(false);
     expect(res.data.hasLegacyData).toBe(false);
     expect(
       core.shouldShowOnboarding({
@@ -976,12 +984,24 @@ describe("Onboarding, General default labels & Study Block custom duration", () 
     expect(core.normalizeStudyBlockMinutes("abc").valid).toBe(false);
   });
 
-  it("controls onboarding Step 4 and Settings install visibility from install state", () => {
-    // Installed / standalone: 3-step onboarding, Settings install section completely hidden
-    expect(core.getOnboardingStepCount(true)).toBe(3);
+  it("uses a 2-step onboarding flow and gates deferred install banner on sessions, install mode, and dismissal", () => {
+    // Onboarding is strictly 2 steps regardless of installed state
+    expect(core.getOnboardingStepCount(true)).toBe(2);
+    expect(core.getOnboardingStepCount(false)).toBe(2);
+
+    // 0 sessions -> banner strictly hidden even with deferred prompt or iOS Safari
+    expect(
+      core.shouldShowInstallBanner({
+        sessionCount: 0,
+        isInstalled: false,
+        bannerDismissed: false,
+      })
+    ).toBe(false);
     expect(
       core.getInstallUiState({
-        isInstalled: true,
+        isInstalled: false,
+        sessionCount: 0,
+        bannerDismissed: false,
         hasDeferredPrompt: true,
         installDismissed: false,
         isIosSafari: false,
@@ -989,78 +1009,155 @@ describe("Onboarding, General default labels & Study Block custom duration", () 
       })
     ).toEqual({
       showOnboardingInstallStep: false,
-      onboardingStepCount: 3,
-      showSettingsSection: false,
-      showSettingsPromptRow: false,
+      onboardingStepCount: 2,
+      showInstallBanner: false,
+      installBannerMode: "hidden",
+      showSettingsSection: true,
+      showSettingsPromptRow: true,
       showSettingsIosRow: false,
-      onboardingStep4Mode: "hidden",
+      showSettingsManualRow: false,
     });
 
-    // Browser mode with deferred beforeinstallprompt: 4 steps, prompt button shown in Step 4 and Settings
-    expect(core.getOnboardingStepCount(false)).toBe(4);
+    // >= 1 session in Chromium with beforeinstallprompt -> banner shown in prompt mode
+    expect(
+      core.shouldShowInstallBanner({
+        sessionCount: 1,
+        isInstalled: false,
+        bannerDismissed: false,
+      })
+    ).toBe(true);
     expect(
       core.getInstallUiState({
         isInstalled: false,
+        sessionCount: 1,
+        bannerDismissed: false,
         hasDeferredPrompt: true,
         installDismissed: false,
         isIosSafari: false,
         iosHintDismissed: false,
       })
     ).toEqual({
-      showOnboardingInstallStep: true,
-      onboardingStepCount: 4,
+      showOnboardingInstallStep: false,
+      onboardingStepCount: 2,
+      showInstallBanner: true,
+      installBannerMode: "prompt",
       showSettingsSection: true,
       showSettingsPromptRow: true,
       showSettingsIosRow: false,
-      onboardingStep4Mode: "prompt",
+      showSettingsManualRow: false,
     });
 
-    // iOS Safari (no beforeinstallprompt): 4 steps, iOS guide in Step 4 and Settings
+    // >= 1 session on iOS Safari -> banner shown in ios guide mode
     expect(
       core.getInstallUiState({
         isInstalled: false,
+        sessionCount: 2,
+        bannerDismissed: false,
         hasDeferredPrompt: false,
         installDismissed: false,
         isIosSafari: true,
         iosHintDismissed: false,
       })
     ).toEqual({
-      showOnboardingInstallStep: true,
-      onboardingStepCount: 4,
+      showOnboardingInstallStep: false,
+      onboardingStepCount: 2,
+      showInstallBanner: true,
+      installBannerMode: "ios",
       showSettingsSection: true,
       showSettingsPromptRow: false,
       showSettingsIosRow: true,
-      onboardingStep4Mode: "ios",
+      showSettingsManualRow: false,
     });
 
-    // Non-iOS browser with no deferred prompt: 4 steps with manual tip, Settings wrapper hidden
+    // >= 1 session on browser without beforeinstallprompt -> banner shown in manual guide mode and Settings keeps manual option
     expect(
       core.getInstallUiState({
         isInstalled: false,
+        sessions: [{ id: "s1" }],
+        bannerDismissed: false,
         hasDeferredPrompt: false,
         installDismissed: false,
         isIosSafari: false,
         iosHintDismissed: false,
       })
     ).toEqual({
-      showOnboardingInstallStep: true,
-      onboardingStepCount: 4,
-      showSettingsSection: false,
+      showOnboardingInstallStep: false,
+      onboardingStepCount: 2,
+      showInstallBanner: true,
+      installBannerMode: "manual",
+      showSettingsSection: true,
       showSettingsPromptRow: false,
       showSettingsIosRow: false,
-      onboardingStep4Mode: "manual",
+      showSettingsManualRow: true,
     });
 
-    // Dismissed in Settings: hides Settings install wrapper cleanly
+    // Dismissed banner -> hidden, while Settings keeps manual Install option available
     expect(
       core.getInstallUiState({
         isInstalled: false,
+        sessionCount: 3,
+        bannerDismissed: true,
         hasDeferredPrompt: true,
-        installDismissed: true,
+        installDismissed: false,
         isIosSafari: false,
         iosHintDismissed: false,
-      }).showSettingsSection
-    ).toBe(false);
+      })
+    ).toEqual({
+      showOnboardingInstallStep: false,
+      onboardingStepCount: 2,
+      showInstallBanner: false,
+      installBannerMode: "hidden",
+      showSettingsSection: true,
+      showSettingsPromptRow: true,
+      showSettingsIosRow: false,
+      showSettingsManualRow: false,
+    });
+
+    // Installed / standalone -> both banner and Settings install section completely hidden
+    expect(
+      core.getInstallUiState({
+        isInstalled: true,
+        sessionCount: 10,
+        bannerDismissed: false,
+        hasDeferredPrompt: true,
+        installDismissed: false,
+        isIosSafari: false,
+        iosHintDismissed: false,
+      })
+    ).toEqual({
+      showOnboardingInstallStep: false,
+      onboardingStepCount: 2,
+      showInstallBanner: false,
+      installBannerMode: "hidden",
+      showSettingsSection: false,
+      showSettingsPromptRow: false,
+      showSettingsIosRow: false,
+      showSettingsManualRow: false,
+    });
+  });
+
+  it("persists installBannerDismissed through storage client in IndexedDB and localStorage fallback", async () => {
+    const idb = new IDBFactory();
+    const ls = createMemoryLocalStorage();
+    const client1 = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    const initial = await client1.init();
+    expect(initial.data.installBannerDismissed).toBe(false);
+
+    await client1.saveSetting("installBannerDismissed", true);
+    client1.close();
+
+    const client2 = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    const reloaded = await client2.init();
+    expect(reloaded.data.installBannerDismissed).toBe(true);
+    expect((await client2.getSettings()).installBannerDismissed).toBe(true);
+    client2.close();
+
+    const fallbackLs = createMemoryLocalStorage();
+    const fallback1 = storage.createStorageClient({ indexedDB: null, localStorage: fallbackLs });
+    expect((await fallback1.init()).data.installBannerDismissed).toBe(false);
+    await fallback1.saveSetting("installBannerDismissed", true);
+    expect(fallbackLs.getItem("dft_install_banner_dismissed")).toBe("true");
+    expect((await fallback1.getSettings()).installBannerDismissed).toBe(true);
   });
 
   it("detects install platform accurately for iOS (incl. iPadOS desktop UA), Android, and Desktop", () => {

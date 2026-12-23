@@ -417,8 +417,29 @@
     return "desktop";
   }
 
-  function getOnboardingStepCount(isInstalled) {
-    return isInstalled === true ? 3 : 4;
+  function normalizeInstallBannerDismissed(rawValue) {
+    return rawValue === true;
+  }
+
+  function shouldShowInstallBanner(options) {
+    const opts = options || {};
+    if (opts.isInstalled === true) {
+      return false;
+    }
+    if (opts.bannerDismissed === true || opts.installDismissed === true) {
+      return false;
+    }
+    const sessionCount =
+      typeof opts.sessionCount === "number"
+        ? opts.sessionCount
+        : Array.isArray(opts.sessions)
+          ? opts.sessions.length
+          : 0;
+    return sessionCount >= 1;
+  }
+
+  function getOnboardingStepCount() {
+    return 2;
   }
 
   function getInstallUiState(options) {
@@ -426,30 +447,39 @@
     if (opts.isInstalled === true) {
       return {
         showOnboardingInstallStep: false,
-        onboardingStepCount: 3,
+        onboardingStepCount: 2,
+        showInstallBanner: false,
+        installBannerMode: "hidden",
         showSettingsSection: false,
         showSettingsPromptRow: false,
         showSettingsIosRow: false,
-        onboardingStep4Mode: "hidden",
+        showSettingsManualRow: false,
       };
     }
+
+    const showInstallBanner = shouldShowInstallBanner(opts);
+    const installBannerMode = !showInstallBanner
+      ? "hidden"
+      : opts.hasDeferredPrompt
+        ? "prompt"
+        : opts.isIosSafari
+          ? "ios"
+          : "manual";
 
     const showSettingsPromptRow = Boolean(opts.hasDeferredPrompt) && !opts.installDismissed;
     const showSettingsIosRow =
       !showSettingsPromptRow && Boolean(opts.isIosSafari) && !opts.iosHintDismissed;
-    const onboardingStep4Mode = opts.hasDeferredPrompt
-      ? "prompt"
-      : opts.isIosSafari
-        ? "ios"
-        : "manual";
+    const showSettingsManualRow = !showSettingsPromptRow && !showSettingsIosRow;
 
     return {
-      showOnboardingInstallStep: true,
-      onboardingStepCount: 4,
-      showSettingsSection: showSettingsPromptRow || showSettingsIosRow,
+      showOnboardingInstallStep: false,
+      onboardingStepCount: 2,
+      showInstallBanner: showInstallBanner,
+      installBannerMode: installBannerMode,
+      showSettingsSection: showSettingsPromptRow || showSettingsIosRow || showSettingsManualRow,
       showSettingsPromptRow: showSettingsPromptRow,
       showSettingsIosRow: showSettingsIosRow,
-      onboardingStep4Mode: onboardingStep4Mode,
+      showSettingsManualRow: showSettingsManualRow,
     };
   }
 
@@ -989,10 +1019,10 @@
   }
 
   function normalizeThemePreference(rawTheme) {
-    if (rawTheme === "light" || rawTheme === "dark") {
+    if (rawTheme === "light" || rawTheme === "dark" || rawTheme === "system") {
       return rawTheme;
     }
-    return "system";
+    return "dark";
   }
 
   function normalizeKeepAwake(rawValue) {
@@ -3309,6 +3339,8 @@
     normalizeOnboardingCompleted: normalizeOnboardingCompleted,
     shouldShowOnboarding: shouldShowOnboarding,
     detectInstallPlatform: detectInstallPlatform,
+    normalizeInstallBannerDismissed: normalizeInstallBannerDismissed,
+    shouldShowInstallBanner: shouldShowInstallBanner,
     getOnboardingStepCount: getOnboardingStepCount,
     getInstallUiState: getInstallUiState,
     minutesToHoursMinutes: minutesToHoursMinutes,
