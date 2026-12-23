@@ -2708,13 +2708,6 @@ button,
   font-size: 14px;
 }
 
-.manage-label-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  flex: 0 0 auto;
-}
-
 .label-target-input {
   flex: 0 0 56px;
   width: 56px;

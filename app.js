@@ -4040,7 +4040,7 @@ function renderLabels() {
     }
   }
 
-  // Settings subject rows (Subject Ink dot + inline rename, weekly target input, edit/delete buttons)
+  // Settings subject rows (Subject Ink dot + inline rename, weekly target input, delete button)
   elements.settingsLabelsList.textContent = "";
   let renameInputToFocus = null;
   for (let i = 0; i < state.labels.length; i += 1) {
@@ -4135,24 +4135,6 @@ function renderLabels() {
       }
     });
 
-    const actions = document.createElement("div");
-    actions.className = "manage-label-actions";
-
-    const editBtn = document.createElement("button");
-    editBtn.type = "button";
-    editBtn.className = "icon-btn icon-btn-sm";
-    editBtn.setAttribute("aria-label", "Edit subject name " + labelText);
-    editBtn.appendChild(createPencilIcon());
-    editBtn.addEventListener("mousedown", function (event) {
-      // Prevent blur on an open rename input from firing before click toggles state.
-      event.preventDefault();
-    });
-    editBtn.addEventListener("click", function () {
-      state.editingLabelName = isEditing ? null : labelText;
-      setFeedback(elements.settingsLabelFeedback, "", "");
-      renderLabels();
-    });
-
     const deleteBtn = document.createElement("button");
     deleteBtn.type = "button";
     deleteBtn.className = "icon-btn icon-btn-sm icon-btn-delete";
@@ -4171,11 +4153,8 @@ function renderLabels() {
       });
     });
 
-    actions.appendChild(editBtn);
-    actions.appendChild(deleteBtn);
-
     row.appendChild(targetInput);
-    row.appendChild(actions);
+    row.appendChild(deleteBtn);
     elements.settingsLabelsList.appendChild(row);
   }
 
