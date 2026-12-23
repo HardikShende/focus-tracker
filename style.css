@@ -1419,46 +1419,120 @@ button,
 
 .timer-actions-row {
   width: 100%;
-  max-width: 300px;
+  max-width: 280px;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
+  transition: opacity var(--duration-fast) var(--ease-out);
+}
+
+.timer-actions[data-state="running"] .timer-actions-row {
+  opacity: 0.75;
+}
+
+.timer-actions[data-state="running"] .timer-actions-row:hover,
+.timer-actions[data-state="running"] .timer-actions-row:focus-within {
+  opacity: 1;
 }
 
 .btn-timer-primary {
-  min-width: 152px;
+  min-width: 136px;
   height: 44px;
   padding: 0 24px;
-  border-radius: 8px;
-  font-size: 15px;
+  border-radius: var(--radius-pill);
+  font-size: 14px;
   font-weight: 600;
 }
 
 .btn-timer-secondary {
-  min-width: 120px;
+  min-width: 112px;
   height: 44px;
   padding: 0 20px;
-  border-radius: 8px;
+  border-radius: var(--radius-pill);
   font-size: 14px;
   font-weight: 500;
 }
 
-/* Equal-width balanced pair when Pause/Resume and Finish are shown together */
+/* Equal-width balanced pills when Pause/Resume and Finish are shown together */
 .timer-actions.has-secondary .btn-timer-primary,
 .timer-actions.has-secondary .btn-timer-secondary {
   flex: 1 1 0;
   min-width: 0;
-  max-width: 145px;
-  padding: 0 16px;
+  max-width: 132px;
+  padding: 0 18px;
+}
+
+/* Running state restraint: monochrome Pause & ghost Finish */
+.timer-actions[data-state="running"] .btn-timer-primary {
+  background-color: var(--surface);
+  border-color: var(--border);
+  color: rgba(242, 239, 233, 0.85);
+  font-weight: 500;
+  letter-spacing: 0;
+  box-shadow: none;
+}
+
+:root[data-theme="light"] .timer-actions[data-state="running"] .btn-timer-primary {
+  color: rgba(22, 22, 22, 0.85);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .timer-actions[data-state="running"] .btn-timer-primary {
+    color: rgba(22, 22, 22, 0.85);
+  }
+}
+
+.timer-actions[data-state="running"] .btn-timer-primary:hover:not(:disabled) {
+  background-color: var(--surface-2);
+  border-color: var(--muted);
+  color: var(--text);
+  filter: none;
+  transform: translateY(-0.5px);
+}
+
+.timer-actions[data-state="running"] .btn-timer-primary:active:not(:disabled) {
+  transform: translateY(0.5px);
+  filter: none;
+  box-shadow: none;
+}
+
+.timer-actions.has-secondary .btn-timer-secondary {
+  background-color: transparent;
+  border-color: var(--border);
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.timer-actions.has-secondary .btn-timer-secondary:hover:not(:disabled) {
+  background-color: transparent;
+  border-color: var(--muted);
+  color: var(--text);
+}
+
+@media (min-width: 1024px) {
+  .btn-timer-primary,
+  .btn-timer-secondary {
+    height: 38px;
+    font-size: 13.5px;
+  }
 }
 
 .btn-timer-discard {
-  min-height: 32px;
-  padding: 4px 14px;
-  font-size: 13px;
+  min-height: 28px;
+  padding: 2px 10px;
+  font-size: 12.5px;
   font-weight: 500;
   color: var(--muted);
+  opacity: 0.78;
+  transition: color var(--duration-fast) var(--ease-out),
+    opacity var(--duration-fast) var(--ease-out);
+}
+
+.btn-timer-discard:hover:not(:disabled),
+.btn-timer-discard:focus-visible {
+  color: var(--danger-text);
+  opacity: 1;
 }
 
 /* Physical Study Stamp Completion Debrief (Study Block & Stopwatch finish) */

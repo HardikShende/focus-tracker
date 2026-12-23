@@ -4743,6 +4743,12 @@ function renderTimerControls() {
     return;
   }
 
+  const timerState = session === null
+    ? "idle"
+    : session.status === "running"
+      ? "running"
+      : "paused";
+  elements.timerActions.setAttribute("data-state", timerState);
   elements.timerActions.classList.toggle("has-secondary", session !== null);
 
   if (session === null) {
