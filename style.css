@@ -954,6 +954,7 @@ body[data-hydrated="pending"] #panel-today-total {
 /* Subject pills row */
 .label-strip-wrapper {
   position: relative;
+  isolation: isolate;
   width: 100%;
   min-width: 0;
   max-width: 100%;
@@ -994,7 +995,7 @@ body[data-hydrated="pending"] #panel-today-total {
   flex: 0 0 auto;
 }
 
-/* Mobile horizontal scroll edge fade cues */
+/* Mobile horizontal scroll edge fade cues (mounted on non-scrolling outer wrapper) */
 @media (max-width: 767px) {
   .label-strip-wrapper::after,
   .label-strip-wrapper::before {
@@ -1005,18 +1006,19 @@ body[data-hydrated="pending"] #panel-today-total {
     width: 32px;
     pointer-events: none;
     z-index: 2;
+    transform: translateZ(0);
     opacity: 0;
     transition: opacity var(--duration-fast) var(--ease-out);
   }
 
   .label-strip-wrapper::before {
     left: 0;
-    background: linear-gradient(to right, var(--bg), transparent);
+    background: linear-gradient(to right, var(--bg) 0%, var(--bg) 22%, transparent 100%);
   }
 
   .label-strip-wrapper::after {
     right: 0;
-    background: linear-gradient(to left, var(--bg), transparent);
+    background: linear-gradient(to left, var(--bg) 0%, var(--bg) 22%, transparent 100%);
   }
 
   .label-strip-wrapper.has-overflow-left::before {

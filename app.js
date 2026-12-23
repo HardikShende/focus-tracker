@@ -2346,6 +2346,7 @@ function commitExamPreset(plan) {
   if (state.currentView === "focus") {
     window.requestAnimationFrame(function () {
       scrollActiveSubjectPillIntoView();
+      updateLabelStripScrollCue();
     });
   } else {
     state.pendingScrollActiveChip = true;
@@ -3893,12 +3894,14 @@ function switchView(viewName, options) {
 
   if (viewName === "focus") {
     resetImmersiveTimer();
-    if (state.pendingScrollActiveChip) {
-      state.pendingScrollActiveChip = false;
-      window.requestAnimationFrame(function () {
+    const shouldScrollActive = state.pendingScrollActiveChip;
+    state.pendingScrollActiveChip = false;
+    window.requestAnimationFrame(function () {
+      if (shouldScrollActive) {
         scrollActiveSubjectPillIntoView({ instant: true });
-      });
-    }
+      }
+      updateLabelStripScrollCue();
+    });
   } else {
     setZenMode(false);
     toggleAmbientPopover(false);
@@ -4091,9 +4094,13 @@ function updateLabelStripScrollCue() {
   }
   const scroller = elements.labelChipsScroll;
   const maxScroll = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
-  const hasOverflow = maxScroll > 2;
+  const hasOverflow = scroller.scrollWidth > scroller.clientWidth + 2;
   elements.labelStripWrapper.classList.toggle("has-overflow-left", hasOverflow && scroller.scrollLeft > 2);
   elements.labelStripWrapper.classList.toggle("has-overflow-right", hasOverflow && scroller.scrollLeft < maxScroll - 2);
+}
+
+function scheduleLabelStripScrollCueUpdate() {
+  window.requestAnimationFrame(updateLabelStripScrollCue);
 }
 
 function scrollActiveSubjectPillIntoView(options) {
@@ -5153,7 +5160,7 @@ function renderKpiCards() {
     weekTotalSeconds += totalsByDate[dateStrings[i]] || 0;
   }
   const weekSessionCount = Core.countSessionsInDates(state.sessions, dateStrings);
-  const averageSeconds = Math.round(weekTotalSeconds / 7);
+  const dailyAverage = Core.calculateDailyAverage(state.sessions, new Date(), 7);
   const streakDays = Core.calculateStreak(state.sessions, state.goalMinutes);
   const bestStreak = Core.calculateBestStreak(state.sessions, state.goalMinutes);
 
@@ -5167,7 +5174,7 @@ function renderKpiCards() {
   elements.statWeekSessions.textContent = weekSplit.hasOffline
     ? weekSplitText
     : formatSessionCount(weekSessionCount);
-  elements.statWeekAverage.textContent = Core.fmtHours(averageSeconds);
+  elements.statWeekAverage.textContent = dailyAverage.label;
   elements.statWeekGoal.textContent = "Goal " + Core.fmtHours(state.goalMinutes * 60);
   elements.statStreak.textContent = streakDays + "d";
   elements.statBestStreak.textContent = "Best " + bestStreak + "d";
@@ -7015,6 +7022,22 @@ function setupEventListeners() {
 
   if (elements.labelChipsScroll) {
     elements.labelChipsScroll.addEventListener("scroll", updateLabelStripScrollCue, { passive: true });
+    if (typeof window.ResizeObserver === "function") {
+      const stripObserver = new window.ResizeObserver(function () {
+        updateLabelStripScrollCue();
+      });
+      stripObserver.observe(elements.labelChipsScroll);
+      if (elements.labelChips) {
+        stripObserver.observe(elements.labelChips);
+      }
+    }
+  }
+  if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+    document.fonts.ready.then(function () {
+      if (state.currentView === "focus") {
+        scheduleLabelStripScrollCueUpdate();
+      }
+    });
   }
 
   window.addEventListener("pageshow", function (event) {

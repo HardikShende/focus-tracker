@@ -2197,51 +2197,11 @@
     return dates;
   }
 
-  // Exam Pace insight projection gated on >= 3 distinct active days AND >= 1.0 total hour.
-  function calculateExamPaceProjection(sessions, exam, referenceDate) {
-    const countdown = getExamCountdown(exam, referenceDate);
-    if (!countdown || countdown.status !== "upcoming") {
-      return null;
-    }
-
+  // Elapsed calendar days since the user's first logged session, clamped to [1, maxDays].
+  function getElapsedWindowDays(sessions, referenceDate, maxDays) {
+    const windowSize = Math.max(1, Math.floor(Number(maxDays) || 7));
     const sessionList = Array.isArray(sessions) ? sessions : [];
-    const windowDates = getLastNDaysDateStrings(7, referenceDate);
-    const totalsByDate = groupSecondsByDate(sessionList);
-    let weekTotalSeconds = 0;
-    let activeDays = 0;
-    for (let i = 0; i < windowDates.length; i += 1) {
-      const daySeconds = totalsByDate[windowDates[i]] || 0;
-      if (daySeconds > 0) {
-        activeDays += 1;
-        weekTotalSeconds += daySeconds;
-      }
-    }
-
-    if (weekTotalSeconds <= 0) {
-      return null;
-    }
-
-    if (activeDays < 3 || weekTotalSeconds < 3600) {
-      const gatedText =
-        activeDays < 3
-          ? "Log 3 active days to project total study hours before " + countdown.name
-          : "Log at least 1h across 3 active days to project total study hours before " + countdown.name;
-      return {
-        gated: true,
-        examName: countdown.name,
-        daysRemaining: countdown.daysRemaining,
-        activeDays: activeDays,
-        weekTotalSeconds: weekTotalSeconds,
-        dailyAverageSeconds: 0,
-        dailyAverageHours: 0,
-        projectedHours: null,
-        paceLabel: null,
-        text: gatedText,
-      };
-    }
-
-    // Use elapsed days since the user's first logged session (clamped 1..7) so brand-new
-    // users on Days 3–6 see their true daily average instead of a 7-day diluted number.
+    const windowDates = getLastNDaysDateStrings(windowSize, referenceDate);
     let earliestDate = "";
     for (let i = 0; i < sessionList.length; i += 1) {
       const s = sessionList[i];
@@ -2251,27 +2211,99 @@
         }
       }
     }
+    if (earliestDate === "") {
+      return windowSize;
+    }
     const refDateStr = windowDates[windowDates.length - 1];
     const daysSinceFirst =
-      earliestDate !== ""
-        ? Math.floor((getLocalNoonTimestamp(refDateStr) - getLocalNoonTimestamp(earliestDate)) / MS_PER_DAY) + 1
-        : 7;
-    const elapsedWindowDays = Math.max(1, Math.min(7, daysSinceFirst));
+      Math.floor((getLocalNoonTimestamp(refDateStr) - getLocalNoonTimestamp(earliestDate)) / MS_PER_DAY) + 1;
+    return Math.max(1, Math.min(windowSize, daysSinceFirst));
+  }
 
-    const dailyAverageSeconds = weekTotalSeconds / elapsedWindowDays;
-    const dailyAverageHours = dailyAverageSeconds / 3600;
+  // Format non-zero hour quantities so tiny values show "<0.1h" instead of rounding to "0h".
+  function formatNonZeroHours(totalSeconds) {
+    const safe = Math.max(0, Number(totalSeconds) || 0);
+    if (safe <= 0) {
+      return "0h";
+    }
+    const roundedValue = fmtHourValue(safe);
+    return roundedValue === "0" ? "<0.1h" : roundedValue + "h";
+  }
+
+  // Rolling daily average using elapsed days since the first logged session (clamped 1..numDays).
+  function calculateDailyAverage(sessions, referenceDate, numDays) {
+    const windowSize = Math.max(1, Math.floor(Number(numDays) || 7));
+    const sessionList = Array.isArray(sessions) ? sessions : [];
+    const windowDates = getLastNDaysDateStrings(windowSize, referenceDate);
+    const totalsByDate = groupSecondsByDate(sessionList);
+    let windowTotalSeconds = 0;
+    let activeDays = 0;
+    for (let i = 0; i < windowDates.length; i += 1) {
+      const daySeconds = totalsByDate[windowDates[i]] || 0;
+      if (daySeconds > 0) {
+        activeDays += 1;
+        windowTotalSeconds += daySeconds;
+      }
+    }
+
+    const elapsedWindowDays = getElapsedWindowDays(sessionList, referenceDate, windowSize);
+    const dailyAverageSeconds = windowTotalSeconds > 0 ? windowTotalSeconds / elapsedWindowDays : 0;
+    const label = windowTotalSeconds > 0 ? formatNonZeroHours(dailyAverageSeconds) : "0h";
+
+    return {
+      windowTotalSeconds: windowTotalSeconds,
+      activeDays: activeDays,
+      elapsedWindowDays: elapsedWindowDays,
+      dailyAverageSeconds: dailyAverageSeconds,
+      label: label,
+    };
+  }
+
+  // Exam Pace insight projection gated on >= 3 distinct active days AND >= 1.0 total hour.
+  function calculateExamPaceProjection(sessions, exam, referenceDate) {
+    const countdown = getExamCountdown(exam, referenceDate);
+    if (!countdown || countdown.status !== "upcoming") {
+      return null;
+    }
+
+    const sessionList = Array.isArray(sessions) ? sessions : [];
+    const avg = calculateDailyAverage(sessionList, referenceDate, 7);
+
+    if (avg.windowTotalSeconds <= 0) {
+      return null;
+    }
+
+    if (avg.activeDays < 3 || avg.windowTotalSeconds < 3600) {
+      const gatedText =
+        avg.activeDays < 3
+          ? "Log 3 active days to project total study hours before " + countdown.name
+          : "Log at least 1h across 3 active days to project total study hours before " + countdown.name;
+      return {
+        gated: true,
+        examName: countdown.name,
+        daysRemaining: countdown.daysRemaining,
+        activeDays: avg.activeDays,
+        weekTotalSeconds: avg.windowTotalSeconds,
+        dailyAverageSeconds: 0,
+        dailyAverageHours: 0,
+        projectedHours: null,
+        paceLabel: null,
+        text: gatedText,
+      };
+    }
+
+    const dailyAverageHours = avg.dailyAverageSeconds / 3600;
     const projectedHours = Math.round(dailyAverageHours * countdown.daysRemaining);
-    const roundedPaceValue = fmtHourValue(dailyAverageSeconds);
-    const paceLabel = (roundedPaceValue === "0" && dailyAverageHours > 0 ? "<0.1h" : roundedPaceValue + "h") + "/day";
+    const paceLabel = avg.label + "/day";
 
     return {
       gated: false,
       examName: countdown.name,
       daysRemaining: countdown.daysRemaining,
-      activeDays: activeDays,
-      elapsedWindowDays: elapsedWindowDays,
-      weekTotalSeconds: weekTotalSeconds,
-      dailyAverageSeconds: dailyAverageSeconds,
+      activeDays: avg.activeDays,
+      elapsedWindowDays: avg.elapsedWindowDays,
+      weekTotalSeconds: avg.windowTotalSeconds,
+      dailyAverageSeconds: avg.dailyAverageSeconds,
       dailyAverageHours: dailyAverageHours,
       projectedHours: projectedHours,
       paceLabel: paceLabel,
@@ -3477,6 +3509,9 @@
     calculateSubjectBreakdown: calculateSubjectBreakdown,
     calculateModeSplit: calculateModeSplit,
     getLastNDaysDateStrings: getLastNDaysDateStrings,
+    getElapsedWindowDays: getElapsedWindowDays,
+    formatNonZeroHours: formatNonZeroHours,
+    calculateDailyAverage: calculateDailyAverage,
     calculateExamPaceProjection: calculateExamPaceProjection,
     validateManualSessionInput: validateManualSessionInput,
     createManualSessionRecord: createManualSessionRecord,

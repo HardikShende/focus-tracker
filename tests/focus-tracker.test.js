@@ -1792,6 +1792,57 @@ describe("Stage 4B: distinct active inks, Day-1 behind suppression, Exam Pace, m
     expect(core.calculateExamPaceProjection(sessions, { name: "Past Exam", date: "2026-12-20" }, refDate)).toBeNull();
   });
 
+  it("computes Daily Average using elapsed days since first session and shows <0.1h for tiny non-zero totals", () => {
+    const refDate = new Date(2026, 11, 23, 12, 0, 0, 0);
+
+    // No sessions -> 0h
+    expect(core.calculateDailyAverage([], refDate, 7).label).toBe("0h");
+
+    // Day 1: 20 minutes (1200s) -> elapsedWindowDays = 1 -> 0.3h (never diluted to 0h by / 7)
+    const dayOneAvg = core.calculateDailyAverage(
+      [{ id: "d1", date: "2026-12-23", label: "Math", durationSeconds: 1200, createdAt: 1 }],
+      refDate,
+      7
+    );
+    expect(dayOneAvg.elapsedWindowDays).toBe(1);
+    expect(dayOneAvg.label).toBe("0.3h");
+
+    // Tiny non-zero session (2 minutes = 120s) on Day 1 -> <0.1h
+    const tinyDayOne = core.calculateDailyAverage(
+      [{ id: "t1", date: "2026-12-23", label: "Math", durationSeconds: 120, createdAt: 1 }],
+      refDate,
+      7
+    );
+    expect(tinyDayOne.elapsedWindowDays).toBe(1);
+    expect(tinyDayOne.label).toBe("<0.1h");
+
+    // Tiny non-zero session in a 7+ day window -> <0.1h
+    const tinyWeek = core.calculateDailyAverage(
+      [
+        { id: "old", date: "2026-12-10", label: "Math", durationSeconds: 600, createdAt: 1 },
+        { id: "now", date: "2026-12-23", label: "Math", durationSeconds: 300, createdAt: 2 },
+      ],
+      refDate,
+      7
+    );
+    expect(tinyWeek.elapsedWindowDays).toBe(7);
+    expect(tinyWeek.label).toBe("<0.1h");
+
+    // 7+ days elapsed -> full 7-day average (105,840s / 7 = 4.2h)
+    const fullWeek = core.calculateDailyAverage(
+      [
+        { id: "w0", date: "2026-12-10", label: "History", durationSeconds: 36_000, createdAt: 0 },
+        { id: "w1", date: "2026-12-17", label: "History", durationSeconds: 10_000, createdAt: 1 },
+        { id: "w2", date: "2026-12-20", label: "Polity", durationSeconds: 40_000, createdAt: 2 },
+        { id: "w3", date: "2026-12-23", label: "Economy", durationSeconds: 55_840, createdAt: 3 },
+      ],
+      refDate,
+      7
+    );
+    expect(fullWeek.elapsedWindowDays).toBe(7);
+    expect(fullWeek.label).toBe("4.2h");
+  });
+
   it("validates, creates, and edits manual sessions while preserving immutable fields", () => {
     expect(core.validateManualSessionInput({ label: "", date: "2026-12-23", durationMinutes: 45 }).valid).toBe(false);
     expect(core.validateManualSessionInput({ label: "Polity", date: "2026-02-30", durationMinutes: 45 }).valid).toBe(false);
