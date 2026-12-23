@@ -107,12 +107,87 @@
           <div class="focus-header-group">
             <header class="view-header focus-view-header">
               <h1 id="focus-heading" class="view-title">Focus</h1>
-              <button
-                type="button"
-                id="focus-exam-countdown"
-                class="exam-countdown-pill exam-countdown-line tabular-nums"
-              >Set exam</button>
+              <div class="focus-header-actions">
+                <div class="ambient-control">
+                  <button
+                    type="button"
+                    id="ambient-audio-button"
+                    class="icon-btn icon-btn-sm focus-tool-btn"
+                    aria-label="Ambient soundscape"
+                    aria-haspopup="true"
+                    aria-expanded="false"
+                    aria-controls="ambient-popover"
+                    title="Ambient soundscape"
+                  >
+                    <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                      <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                      <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                    </svg>
+                    <span id="ambient-active-dot" class="ambient-active-dot" aria-hidden="true" hidden></span>
+                  </button>
+                  <div id="ambient-popover" class="ambient-popover" role="region" aria-label="Ambient soundscape controls" hidden>
+                    <span class="ambient-popover-heading">Soundscape</span>
+                    <div class="ambient-mode-grid" role="group" aria-label="Ambient sound mode">
+                      <button type="button" class="ambient-mode-btn" data-ambient-mode="off" aria-pressed="true">Off</button>
+                      <button type="button" class="ambient-mode-btn" data-ambient-mode="brown" aria-pressed="false">Brown Noise</button>
+                      <button type="button" class="ambient-mode-btn" data-ambient-mode="rain" aria-pressed="false">Soft Rain</button>
+                      <button type="button" class="ambient-mode-btn" data-ambient-mode="library" aria-pressed="false">Library Hum</button>
+                    </div>
+                    <label class="ambient-volume-row" for="ambient-volume-slider">
+                      <span class="ambient-volume-label">Volume</span>
+                      <input
+                        type="range"
+                        id="ambient-volume-slider"
+                        class="ambient-volume-slider"
+                        min="0"
+                        max="100"
+                        step="1"
+                        value="45"
+                        aria-label="Ambient sound volume"
+                      >
+                      <span id="ambient-volume-value" class="ambient-volume-value tabular-nums">45%</span>
+                    </label>
+                    <div class="ambient-autopause-row">
+                      <span id="ambient-autopause-label" class="ambient-autopause-label">Auto-pause during breaks / idle</span>
+                      <button
+                        type="button"
+                        id="ambient-autopause-toggle"
+                        class="toggle-switch toggle-switch-sm"
+                        role="switch"
+                        aria-checked="true"
+                        aria-labelledby="ambient-autopause-label"
+                      >
+                        <span class="toggle-thumb" aria-hidden="true"></span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  id="zen-toggle-button"
+                  class="icon-btn icon-btn-sm focus-tool-btn"
+                  aria-label="Enter Zen Mode (F)"
+                  aria-pressed="false"
+                  title="Zen Mode (F)"
+                >
+                  <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="15 3 21 3 21 9"></polyline>
+                    <polyline points="9 21 3 21 3 15"></polyline>
+                    <line x1="21" y1="3" x2="14" y2="10"></line>
+                    <line x1="3" y1="21" x2="10" y2="14"></line>
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  id="focus-exam-countdown"
+                  class="exam-countdown-pill exam-countdown-line tabular-nums"
+                >Set exam</button>
+              </div>
             </header>
+            <button type="button" id="zen-exit-pill" class="zen-exit-pill" aria-label="Exit Zen Mode">
+              Exit Zen · Esc
+            </button>
 
             <!-- Horizontally scrollable subject pills (hidden while a session, break, or block summary is active) -->
             <div id="label-strip-wrapper" class="label-strip-wrapper">
@@ -333,6 +408,18 @@
                   </div>
                 </div>
 
+                <div class="stamp-revise-group" role="group" aria-label="Schedule spaced repetition revision">
+                  <div class="stamp-revise-header">
+                    <span class="stamp-revise-label">Revise again</span>
+                    <span id="stamp-revise-status" class="stamp-revise-status" aria-live="polite" hidden>Scheduled</span>
+                  </div>
+                  <div class="stamp-revise-row">
+                    <button type="button" class="stamp-revise-chip tabular-nums" data-revise-days="1" aria-pressed="false">+1d</button>
+                    <button type="button" class="stamp-revise-chip tabular-nums" data-revise-days="3" aria-pressed="false">+3d</button>
+                    <button type="button" class="stamp-revise-chip tabular-nums" data-revise-days="7" aria-pressed="false">+7d</button>
+                  </div>
+                </div>
+
                 <div class="block-complete-actions">
                   <button type="button" id="keep-going-button" class="btn btn-secondary block-complete-secondary">
                     Keep going (+15m)
@@ -487,6 +574,64 @@
             </div>
             <div id="session-modes-bar" class="session-modes-bar" role="img" aria-label="Study balance distribution"></div>
             <div id="session-modes-legend" class="session-modes-legend tabular-nums"></div>
+          </section>
+
+          <!-- Mock Tests Score Tracker & Trend Chart -->
+          <section id="mock-tests-panel" class="panel mock-tests-panel" aria-labelledby="mock-tests-heading">
+            <div class="panel-header mock-tests-header">
+              <h2 id="mock-tests-heading" class="panel-title">Mock Tests</h2>
+              <button type="button" id="log-mock-button" class="btn btn-secondary btn-compact">
+                + Log mock
+              </button>
+            </div>
+            <p id="mock-tests-empty" class="mock-empty-line">
+              No mock tests logged yet — log a full-length or sectional score to track your trend
+            </p>
+            <div id="mock-tests-content" class="mock-tests-content" hidden>
+              <div id="mock-summary-pills" class="mock-summary-pills">
+                <div class="mock-pill">
+                  <span class="mock-pill-label">Latest</span>
+                  <span id="mock-stat-latest" class="mock-pill-value tabular-nums">—</span>
+                </div>
+                <div class="mock-pill">
+                  <span class="mock-pill-label">Best</span>
+                  <span id="mock-stat-best" class="mock-pill-value tabular-nums">—</span>
+                </div>
+                <div class="mock-pill">
+                  <span class="mock-pill-label">Average</span>
+                  <span id="mock-stat-avg" class="mock-pill-value tabular-nums">—</span>
+                </div>
+                <div class="mock-pill">
+                  <span class="mock-pill-label">Trend</span>
+                  <span id="mock-stat-trend" class="mock-pill-value tabular-nums">—</span>
+                </div>
+              </div>
+              <div id="mock-chart-wrap" class="mock-chart-wrap" hidden>
+                <div class="mock-chart-meta">
+                  <span id="mock-chart-tooltip" class="chart-tooltip tabular-nums" aria-live="polite" hidden></span>
+                  <span id="mock-chart-cutoff-note" class="panel-meta tabular-nums" hidden></span>
+                </div>
+                <div id="mock-chart-container" class="mock-chart-container"></div>
+              </div>
+              <ul id="mock-tests-list" class="mock-tests-list" aria-label="Recent mock tests"></ul>
+            </div>
+          </section>
+
+          <!-- Spaced-Repetition Revision Queue -->
+          <section id="revision-queue-panel" class="panel revision-queue-panel" aria-labelledby="revision-queue-heading">
+            <div class="panel-header revision-queue-header">
+              <div class="revision-queue-title-group">
+                <h2 id="revision-queue-heading" class="panel-title">Revision Queue</h2>
+                <span id="revision-queue-counts" class="panel-meta tabular-nums">0 due · 0 upcoming</span>
+              </div>
+              <button type="button" id="add-revision-button" class="btn btn-secondary btn-compact">
+                + Add topic
+              </button>
+            </div>
+            <p id="revision-queue-empty" class="mock-empty-line">
+              No revisions scheduled yet — tap +1d, +3d, or +7d after a session to queue a topic
+            </p>
+            <ul id="revision-queue-list" class="revision-queue-list" aria-label="Scheduled revisions" hidden></ul>
           </section>
 
           <!-- Daily Trend (7 days) -->
@@ -732,6 +877,17 @@
 
             <div class="setting-row setting-row-inline">
               <div class="setting-copy">
+                <span class="setting-label">Export CSV</span>
+              </div>
+              <button type="button" id="export-csv-button" class="btn btn-quiet btn-compact">
+                Export
+              </button>
+            </div>
+
+            <div class="setting-divider"></div>
+
+            <div class="setting-row setting-row-inline">
+              <div class="setting-copy">
                 <span class="setting-label">Import JSON</span>
               </div>
               <button type="button" id="import-button" class="btn btn-quiet btn-compact">
@@ -758,6 +914,28 @@
               </button>
             </div>
             <p id="backup-feedback" class="feedback-line setting-feedback" aria-live="polite"></p>
+          </div>
+
+          <!-- Cadence Cloud Waitlist -->
+          <div class="settings-section-header">
+            <span class="settings-section-heading">Cadence Cloud</span>
+            <span class="cloud-badge">Coming Soon</span>
+          </div>
+          <div class="settings-group cloud-waitlist-card">
+            <p class="cloud-waitlist-copy">
+              Local study tracking, timers, exports, and analytics stay free and offline forever. Cadence Cloud is an optional upcoming service for server-backed sync and accountability.
+            </p>
+            <ul class="cloud-feature-list">
+              <li>Cross-device cloud sync</li>
+              <li>iOS &amp; Android companion app</li>
+              <li>Live exam accountability rooms</li>
+            </ul>
+            <a
+              href="https://tally.so/r/2jkqp9"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-secondary btn-compact cloud-cta-btn"
+            >Join Waitlist</a>
           </div>
         </div>
       </section>
@@ -796,6 +974,14 @@
           <div id="panel-goal-fill" class="progress-fill"></div>
           <div id="panel-goal-overtime-fill" class="progress-overtime-fill"></div>
         </div>
+      </div>
+
+      <div id="panel-revision-section" class="panel-revision-section" hidden>
+        <div class="panel-revision-header">
+          <span class="panel-revision-title">Due for Revision</span>
+          <span id="panel-revision-count" class="panel-revision-count tabular-nums">0</span>
+        </div>
+        <ul id="panel-revision-list" class="panel-revision-list" aria-label="Due revisions"></ul>
       </div>
 
       <div class="right-panel-sessions">
@@ -1161,7 +1347,7 @@
           <dd>Space</dd>
         </div>
         <div class="shortcuts-item">
-          <dt>Finish session</dt>
+          <dt>Toggle Zen Mode</dt>
           <dd>F</dd>
         </div>
         <div class="shortcuts-item">
@@ -1173,7 +1359,7 @@
           <dd>?</dd>
         </div>
         <div class="shortcuts-item">
-          <dt>Close dialog</dt>
+          <dt>Exit Zen or close dialog</dt>
           <dd>Esc</dd>
         </div>
       </dl>
@@ -1298,6 +1484,106 @@
         <button type="button" id="ticket-copy-button" class="btn btn-secondary">Copy Image</button>
         <button type="button" id="ticket-download-button" class="btn btn-primary">Download PNG</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Log Mock Test Dialog -->
+  <div id="mock-dialog-backdrop" class="dialog-backdrop" hidden>
+    <div
+      id="mock-dialog"
+      class="dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="mock-dialog-title"
+    >
+      <div class="dialog-header">
+        <h2 id="mock-dialog-title" class="dialog-title">Log mock test</h2>
+        <button type="button" id="mock-dialog-close-button" class="icon-btn icon-btn-sm" aria-label="Close mock test dialog">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <form id="mock-test-form" class="manual-session-form" novalidate>
+        <label class="custom-field">
+          <span class="custom-field-label">Test name</span>
+          <input type="text" id="mock-title-input" class="text-input" placeholder="e.g. Full Mock 4" maxlength="80" autocomplete="off">
+        </label>
+        <div class="manual-session-row">
+          <label class="custom-field">
+            <span class="custom-field-label">Date</span>
+            <input type="date" id="mock-date-input" class="text-input tabular-nums">
+          </label>
+          <label class="custom-field">
+            <span class="custom-field-label">Score</span>
+            <input type="number" id="mock-score-input" class="text-input tabular-nums" min="0" step="0.25" inputmode="decimal" placeholder="112">
+          </label>
+        </div>
+        <div class="manual-session-row">
+          <label class="custom-field">
+            <span class="custom-field-label">Max score</span>
+            <input type="number" id="mock-max-input" class="text-input tabular-nums" min="1" step="1" inputmode="decimal" placeholder="200">
+          </label>
+          <label class="custom-field">
+            <span class="custom-field-label">Cutoff (optional)</span>
+            <input type="number" id="mock-cutoff-input" class="text-input tabular-nums" min="0" step="0.25" inputmode="decimal" placeholder="95">
+          </label>
+        </div>
+        <label class="custom-field">
+          <span class="custom-field-label">Accuracy % (optional)</span>
+          <input type="number" id="mock-accuracy-input" class="text-input tabular-nums" min="0" max="100" step="0.1" inputmode="decimal" placeholder="78.5">
+        </label>
+        <label class="custom-field">
+          <span class="custom-field-label">Note (optional)</span>
+          <input type="text" id="mock-note-input" class="text-input" placeholder="Weak areas or takeaways" maxlength="240" autocomplete="off">
+        </label>
+        <p id="mock-form-feedback" class="feedback-line" aria-live="polite"></p>
+        <div class="dialog-actions">
+          <button type="button" id="mock-cancel-button" class="btn btn-quiet">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save mock</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add Revision Topic Dialog -->
+  <div id="revision-dialog-backdrop" class="dialog-backdrop" hidden>
+    <div
+      id="revision-dialog"
+      class="dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="revision-dialog-title"
+    >
+      <div class="dialog-header">
+        <h2 id="revision-dialog-title" class="dialog-title">Add revision topic</h2>
+        <button type="button" id="revision-dialog-close-button" class="icon-btn icon-btn-sm" aria-label="Close revision dialog">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <form id="revision-form" class="manual-session-form" novalidate>
+        <label class="custom-field">
+          <span class="custom-field-label">Subject</span>
+          <select id="revision-subject-select" class="text-input manual-session-select"></select>
+        </label>
+        <label class="custom-field">
+          <span class="custom-field-label">Topic</span>
+          <input type="text" id="revision-topic-input" class="text-input" placeholder="e.g. Fundamental Rights" maxlength="240" autocomplete="off">
+        </label>
+        <label class="custom-field">
+          <span class="custom-field-label">Due date</span>
+          <input type="date" id="revision-due-input" class="text-input tabular-nums">
+        </label>
+        <p id="revision-form-feedback" class="feedback-line" aria-live="polite"></p>
+        <div class="dialog-actions">
+          <button type="button" id="revision-cancel-button" class="btn btn-quiet">Cancel</button>
+          <button type="submit" class="btn btn-primary">Schedule</button>
+        </div>
+      </form>
     </div>
   </div>
 

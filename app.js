@@ -35,6 +35,15 @@ const elements = {
   sidebarStreakText: document.getElementById("sidebar-streak-text"),
 
   // Focus view
+  zenToggleButton: document.getElementById("zen-toggle-button"),
+  zenExitPill: document.getElementById("zen-exit-pill"),
+  ambientAudioButton: document.getElementById("ambient-audio-button"),
+  ambientActiveDot: document.getElementById("ambient-active-dot"),
+  ambientPopover: document.getElementById("ambient-popover"),
+  ambientModeButtons: document.querySelectorAll("[data-ambient-mode]"),
+  ambientVolumeSlider: document.getElementById("ambient-volume-slider"),
+  ambientVolumeValue: document.getElementById("ambient-volume-value"),
+  ambientAutopauseToggle: document.getElementById("ambient-autopause-toggle"),
   focusExamCountdown: document.getElementById("focus-exam-countdown"),
   timerModeToggle: document.getElementById("timer-mode-toggle"),
   timerModeButtons: document.querySelectorAll("[data-timer-mode]"),
@@ -76,6 +85,8 @@ const elements = {
   stampGoalFill: document.getElementById("stamp-goal-fill"),
   stampGoalOvertimeFill: document.getElementById("stamp-goal-overtime-fill"),
   stampBreakButtons: document.querySelectorAll("[data-break-minutes]"),
+  stampReviseStatus: document.getElementById("stamp-revise-status"),
+  stampReviseChips: document.querySelectorAll("[data-revise-days]"),
   keepGoingButton: document.getElementById("keep-going-button"),
   blockCompleteUndoButton: document.getElementById("block-complete-undo-button"),
   blockCompleteDoneButton: document.getElementById("block-complete-done-button"),
@@ -84,6 +95,9 @@ const elements = {
   breakCompleteCue: document.getElementById("break-complete-cue"),
 
   // Desktop right Today rail
+  panelRevisionSection: document.getElementById("panel-revision-section"),
+  panelRevisionCount: document.getElementById("panel-revision-count"),
+  panelRevisionList: document.getElementById("panel-revision-list"),
   panelTodayDate: document.getElementById("panel-today-date"),
   panelTodaySplit: document.getElementById("panel-today-split"),
   panelTodayTotal: document.getElementById("panel-today-total"),
@@ -130,6 +144,22 @@ const elements = {
   chartGoalNote: document.getElementById("chart-goal-note"),
   weeklyChartContainer: document.getElementById("weekly-chart-container"),
   weeklyEmptyNote: document.getElementById("weekly-empty-note"),
+  logMockButton: document.getElementById("log-mock-button"),
+  mockTestsEmpty: document.getElementById("mock-tests-empty"),
+  mockTestsContent: document.getElementById("mock-tests-content"),
+  mockStatLatest: document.getElementById("mock-stat-latest"),
+  mockStatBest: document.getElementById("mock-stat-best"),
+  mockStatAvg: document.getElementById("mock-stat-avg"),
+  mockStatTrend: document.getElementById("mock-stat-trend"),
+  mockChartWrap: document.getElementById("mock-chart-wrap"),
+  mockChartTooltip: document.getElementById("mock-chart-tooltip"),
+  mockChartCutoffNote: document.getElementById("mock-chart-cutoff-note"),
+  mockChartContainer: document.getElementById("mock-chart-container"),
+  mockTestsList: document.getElementById("mock-tests-list"),
+  revisionQueueCounts: document.getElementById("revision-queue-counts"),
+  addRevisionButton: document.getElementById("add-revision-button"),
+  revisionQueueEmpty: document.getElementById("revision-queue-empty"),
+  revisionQueueList: document.getElementById("revision-queue-list"),
   studyLogPanel: document.getElementById("study-log-panel"),
   studyLogCount: document.getElementById("study-log-count"),
   logFilterPills: document.getElementById("log-filter-pills"),
@@ -164,6 +194,7 @@ const elements = {
 
   // Backup
   exportButton: document.getElementById("export-button"),
+  exportCsvButton: document.getElementById("export-csv-button"),
   importButton: document.getElementById("import-button"),
   importFileInput: document.getElementById("import-file-input"),
   backupFeedback: document.getElementById("backup-feedback"),
@@ -263,6 +294,30 @@ const elements = {
   confirmMessage: document.getElementById("confirm-message"),
   confirmCancelButton: document.getElementById("confirm-cancel-button"),
   confirmOkButton: document.getElementById("confirm-ok-button"),
+
+  // Mock Test dialog
+  mockDialogBackdrop: document.getElementById("mock-dialog-backdrop"),
+  mockDialogCloseButton: document.getElementById("mock-dialog-close-button"),
+  mockTestForm: document.getElementById("mock-test-form"),
+  mockTitleInput: document.getElementById("mock-title-input"),
+  mockDateInput: document.getElementById("mock-date-input"),
+  mockScoreInput: document.getElementById("mock-score-input"),
+  mockMaxInput: document.getElementById("mock-max-input"),
+  mockCutoffInput: document.getElementById("mock-cutoff-input"),
+  mockAccuracyInput: document.getElementById("mock-accuracy-input"),
+  mockNoteInput: document.getElementById("mock-note-input"),
+  mockFormFeedback: document.getElementById("mock-form-feedback"),
+  mockCancelButton: document.getElementById("mock-cancel-button"),
+
+  // Revision dialog
+  revisionDialogBackdrop: document.getElementById("revision-dialog-backdrop"),
+  revisionDialogCloseButton: document.getElementById("revision-dialog-close-button"),
+  revisionForm: document.getElementById("revision-form"),
+  revisionSubjectSelect: document.getElementById("revision-subject-select"),
+  revisionTopicInput: document.getElementById("revision-topic-input"),
+  revisionDueInput: document.getElementById("revision-due-input"),
+  revisionFormFeedback: document.getElementById("revision-form-feedback"),
+  revisionCancelButton: document.getElementById("revision-cancel-button"),
 };
 
 // Initialize static SVG stroke-dasharray once.
@@ -290,6 +345,18 @@ const state = {
   themePreference: "system",
   keepAwake: true,
   soundEnabled: true,
+  audioPrefs: { mode: "off", volume: 0.45, autoPause: true },
+  isZenMode: false,
+  mockTests: [],
+  revisionQueue: [],
+  selectedMockId: "",
+  pendingRevisionId: null,
+  ambientUnlocked: false,
+  ambientBuffers: {},
+  ambientSource: null,
+  ambientFilter: null,
+  ambientGain: null,
+  ambientCurrentMode: "off",
   blockComplete: null,
   breakSession: null,
   breakCompleteCueTimeoutId: null,
@@ -422,6 +489,19 @@ function saveSoundEnabled(enabled) {
   return persistPromise(storageClient.saveSetting("soundEnabled", flag));
 }
 
+function saveAudioPrefs(prefs) {
+  const normalized = Core.normalizeAudioPrefs(prefs);
+  return persistPromise(storageClient.saveSetting("audioPrefs", normalized));
+}
+
+function saveMockTests(mockTests) {
+  return persistPromise(storageClient.saveSetting("mockTests", mockTests));
+}
+
+function saveRevisionQueue(revisionQueue) {
+  return persistPromise(storageClient.saveSetting("revisionQueue", revisionQueue));
+}
+
 // ==========================================================================
 // 3b. Signature "Cadence" Completion Chime (100% offline Web Audio API)
 // ==========================================================================
@@ -551,6 +631,287 @@ function playMechanicalClick(kind) {
   } catch (error) {
     // Fail silently if Web Audio is unavailable or restricted.
   }
+}
+
+// ==========================================================================
+// 3c. Procedural Offline Ambient Audio (zero MP3s, zero ScriptProcessorNode)
+// Synthesizes seamless 7-second crossfaded AudioBuffers looped via AudioBufferSourceNode.
+// ==========================================================================
+function buildSeamlessAmbientBuffer(ctx, mode) {
+  const sampleRate = ctx.sampleRate || 44100;
+  const loopSeconds = 7;
+  const fadeSeconds = 1;
+  const loopLength = Math.floor(sampleRate * loopSeconds);
+  const fadeLength = Math.floor(sampleRate * fadeSeconds);
+  const totalGenLength = loopLength + fadeLength;
+  const raw = new Float32Array(totalGenLength);
+
+  if (mode === "brown") {
+    let lastOut = 0;
+    for (let i = 0; i < totalGenLength; i += 1) {
+      const white = Math.random() * 2 - 1;
+      lastOut = (lastOut + 0.02 * white) / 1.02;
+      raw[i] = lastOut * 3.2;
+    }
+  } else if (mode === "rain") {
+    // Pink-ish noise bed + occasional soft droplet envelopes
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
+    let dropEnv = 0;
+    for (let i = 0; i < totalGenLength; i += 1) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.997 * b0 + white * 0.029;
+      b1 = 0.985 * b1 + white * 0.032;
+      b2 = 0.950 * b2 + white * 0.048;
+      let sample = (b0 + b1 + b2 + white * 0.08) * 1.4;
+      if (Math.random() < 0.00045) {
+        dropEnv = 0.35 + Math.random() * 0.45;
+      }
+      if (dropEnv > 0.001) {
+        sample += white * dropEnv * 0.4;
+        dropEnv *= 0.993;
+      }
+      raw[i] = sample;
+    }
+  } else {
+    // "library": warm low room air + very subtle HVAC hum
+    let lastOut = 0;
+    for (let i = 0; i < totalGenLength; i += 1) {
+      const white = Math.random() * 2 - 1;
+      lastOut = (lastOut + 0.015 * white) / 1.015;
+      const t = i / sampleRate;
+      const hum =
+        Math.sin(2 * Math.PI * 60 * t) * 0.016 +
+        Math.sin(2 * Math.PI * 120 * t) * 0.007;
+      raw[i] = lastOut * 2.2 + hum;
+    }
+  }
+
+  // Equal-power crossfade tail back into the head so the loop seam is inaudible.
+  const buffer = ctx.createBuffer(1, loopLength, sampleRate);
+  const out = buffer.getChannelData(0);
+  for (let i = 0; i < loopLength; i += 1) {
+    if (i < fadeLength) {
+      const phase = (i / fadeLength) * (Math.PI / 2);
+      const fadeIn = Math.sin(phase);
+      const fadeOut = Math.cos(phase);
+      out[i] = raw[i] * fadeIn + raw[loopLength + i] * fadeOut;
+    } else {
+      out[i] = raw[i];
+    }
+  }
+
+  // Soft peak clamp to guarantee zero clipping
+  let peak = 0;
+  for (let i = 0; i < loopLength; i += 1) {
+    const abs = Math.abs(out[i]);
+    if (abs > peak) {
+      peak = abs;
+    }
+  }
+  if (peak > 0.85) {
+    const scale = 0.85 / peak;
+    for (let i = 0; i < loopLength; i += 1) {
+      out[i] *= scale;
+    }
+  }
+
+  return buffer;
+}
+
+function getAmbientBuffer(ctx, mode) {
+  if (!state.ambientBuffers[mode]) {
+    state.ambientBuffers[mode] = buildSeamlessAmbientBuffer(ctx, mode);
+  }
+  return state.ambientBuffers[mode];
+}
+
+function stopAmbientSourceNodes(ctx) {
+  if (state.ambientSource) {
+    try {
+      state.ambientSource.stop();
+      state.ambientSource.disconnect();
+    } catch (err) {
+      // Ignore already-stopped source.
+    }
+    state.ambientSource = null;
+  }
+  if (state.ambientFilter) {
+    try {
+      state.ambientFilter.disconnect();
+    } catch (err) {
+      // Ignore disconnect errors.
+    }
+    state.ambientFilter = null;
+  }
+  if (state.ambientGain && ctx) {
+    try {
+      state.ambientGain.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
+    } catch (err) {
+      // Ignore gain errors.
+    }
+  }
+  state.ambientCurrentMode = "off";
+}
+
+function ensureAmbientChain(ctx, mode) {
+  if (state.ambientCurrentMode === mode && state.ambientSource && state.ambientGain) {
+    return;
+  }
+  stopAmbientSourceNodes(ctx);
+
+  const source = ctx.createBufferSource();
+  source.buffer = getAmbientBuffer(ctx, mode);
+  source.loop = true;
+
+  const filter = ctx.createBiquadFilter();
+  if (mode === "brown") {
+    filter.type = "lowpass";
+    filter.frequency.value = 420;
+    filter.Q.value = 0.7;
+  } else if (mode === "rain") {
+    filter.type = "lowpass";
+    filter.frequency.value = 1600;
+    filter.Q.value = 0.5;
+  } else {
+    filter.type = "lowpass";
+    filter.frequency.value = 300;
+    filter.Q.value = 0.8;
+  }
+
+  if (!state.ambientGain) {
+    state.ambientGain = ctx.createGain();
+    state.ambientGain.gain.setValueAtTime(0, ctx.currentTime);
+    state.ambientGain.connect(ctx.destination);
+  } else {
+    state.ambientGain.gain.setValueAtTime(0, ctx.currentTime);
+  }
+
+  source.connect(filter);
+  filter.connect(state.ambientGain);
+  source.start();
+
+  state.ambientSource = source;
+  state.ambientFilter = filter;
+  state.ambientCurrentMode = mode;
+}
+
+function computeAmbientTargetGain() {
+  const prefs = state.audioPrefs;
+  if (!prefs || prefs.mode === "off") {
+    return 0;
+  }
+  if (prefs.autoPause) {
+    const isStudyRunning =
+      state.activeSession !== null &&
+      state.activeSession.status === "running" &&
+      state.breakSession === null;
+    if (!isStudyRunning) {
+      return 0;
+    }
+  }
+  return Math.max(0, Math.min(1, prefs.volume)) * 0.45;
+}
+
+function syncAmbientAudioPlayback() {
+  if (!state.ambientUnlocked) {
+    return;
+  }
+  const prefs = state.audioPrefs;
+  const ctx = state.audioContext;
+  if (!ctx || ctx.state === "closed") {
+    return;
+  }
+  try {
+    if (prefs.mode === "off") {
+      if (state.ambientGain) {
+        state.ambientGain.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
+      }
+      if (state.ambientSource) {
+        const oldSource = state.ambientSource;
+        state.ambientSource = null;
+        state.ambientCurrentMode = "off";
+        window.setTimeout(function () {
+          try {
+            oldSource.stop();
+            oldSource.disconnect();
+          } catch (err) {
+            // Ignore cleanup errors.
+          }
+        }, 280);
+      }
+      return;
+    }
+
+    ensureAmbientChain(ctx, prefs.mode);
+    const targetGain = computeAmbientTargetGain();
+    state.ambientGain.gain.setTargetAtTime(targetGain, ctx.currentTime, 0.08);
+  } catch (err) {
+    // Fail silently if Web Audio graph fails.
+  }
+}
+
+function renderAmbientControls() {
+  const prefs = state.audioPrefs;
+  const isActive = prefs.mode !== "off";
+  elements.ambientActiveDot.hidden = !isActive;
+
+  for (let i = 0; i < elements.ambientModeButtons.length; i += 1) {
+    const btn = elements.ambientModeButtons[i];
+    const mode = btn.getAttribute("data-ambient-mode");
+    btn.setAttribute("aria-pressed", mode === prefs.mode ? "true" : "false");
+  }
+
+  const pct = Math.round(prefs.volume * 100);
+  elements.ambientVolumeSlider.value = String(pct);
+  elements.ambientVolumeValue.textContent = pct + "%";
+  elements.ambientAutopauseToggle.setAttribute("aria-checked", prefs.autoPause ? "true" : "false");
+}
+
+function toggleAmbientPopover(forceOpen) {
+  const shouldOpen =
+    typeof forceOpen === "boolean" ? forceOpen : elements.ambientPopover.hidden;
+  elements.ambientPopover.hidden = !shouldOpen;
+  elements.ambientAudioButton.setAttribute("aria-expanded", shouldOpen ? "true" : "false");
+}
+
+function setAmbientMode(mode) {
+  const next = Core.normalizeAudioPrefs({
+    mode: mode,
+    volume: state.audioPrefs.volume,
+    autoPause: state.audioPrefs.autoPause,
+  });
+  state.audioPrefs = next;
+  saveAudioPrefs(next);
+  renderAmbientControls();
+
+  if (next.mode !== "off") {
+    const ctx = unlockAudioContext();
+    if (ctx) {
+      state.ambientUnlocked = true;
+    }
+  }
+  syncAmbientAudioPlayback();
+}
+
+function setZenMode(enabled) {
+  const next = Boolean(enabled) && state.currentView === "focus";
+  state.isZenMode = next;
+  document.body.classList.toggle("is-zen", next);
+  elements.zenToggleButton.setAttribute("aria-pressed", next ? "true" : "false");
+  elements.zenToggleButton.setAttribute(
+    "aria-label",
+    next ? "Exit Zen Mode (Esc)" : "Enter Zen Mode (F)"
+  );
+  if (next) {
+    toggleAmbientPopover(false);
+    closeInlineAddLabel();
+  }
+}
+
+function toggleZenMode() {
+  setZenMode(!state.isZenMode);
 }
 
 function saveThemeSetting(preference) {
@@ -1089,6 +1450,9 @@ function startSession() {
   }
 
   unlockAudioContext();
+  if (state.audioPrefs.mode !== "off") {
+    state.ambientUnlocked = true;
+  }
   state.blockComplete = null;
   hideBreakCompleteCue();
   closeDurationDialog();
@@ -1099,6 +1463,10 @@ function startSession() {
   const opts = {
     note: elements.sessionNoteInput.value,
   };
+  if (state.pendingRevisionId) {
+    opts.revisionId = state.pendingRevisionId;
+    state.pendingRevisionId = null;
+  }
   if (state.timerMode === "countdown") {
     opts.timerMode = "countdown";
     opts.targetDurationMs = state.countdownMinutes * 60 * 1000;
@@ -1253,6 +1621,9 @@ function resumeSession() {
 
   // Save any note edits made while paused before hiding the input field.
   persistActiveNoteNow();
+  if (state.audioPrefs.mode !== "off" && unlockAudioContext()) {
+    state.ambientUnlocked = true;
+  }
   state.activeSession = Core.resumePausedSession(state.activeSession, Date.now());
   state.isFinishingCountdown = false;
   saveActiveSession(state.activeSession);
@@ -1321,6 +1692,21 @@ function finishSession(options) {
   }
 
   const savedSession = outcome.savedSession;
+  let completedRevisionSnapshot = null;
+  if (previousActiveSession.revisionId) {
+    for (let i = 0; i < state.revisionQueue.length; i += 1) {
+      if (
+        state.revisionQueue[i].id === previousActiveSession.revisionId &&
+        state.revisionQueue[i].completedAt === null
+      ) {
+        completedRevisionSnapshot = Object.assign({}, state.revisionQueue[i]);
+        state.revisionQueue[i] = Core.completeRevisionItem(state.revisionQueue[i], Date.now());
+        saveRevisionQueue(state.revisionQueue);
+        break;
+      }
+    }
+  }
+
   if (isCompletedBlock) {
     // Guard against duplicate saves on re-render or dismiss.
     const alreadySaved =
@@ -1345,6 +1731,9 @@ function finishSession(options) {
       blockMinutes: blockMinutes,
       breakMinutes: Core.getRecommendedBreakMinutes(blockMinutes),
       previousActiveSession: previousActiveSession,
+      scheduledRevisionId: null,
+      scheduledRevisionDays: null,
+      completedRevisionSnapshot: completedRevisionSnapshot,
     };
     state.timerMode = "countdown";
     hideBreakCompleteCue();
@@ -1373,10 +1762,60 @@ function finishSession(options) {
     blockMinutes: elapsedMinutes,
     breakMinutes: Core.getRecommendedBreakMinutes(elapsedMinutes),
     previousActiveSession: previousActiveSession,
+    scheduledRevisionId: null,
+    scheduledRevisionDays: null,
+    completedRevisionSnapshot: completedRevisionSnapshot,
   };
   hideBreakCompleteCue();
   renderAll();
   maybeRequestPersistentStorage();
+}
+
+function toggleStampRevision(days) {
+  if (!state.blockComplete) {
+    return;
+  }
+  const stamp = state.blockComplete;
+  const intervalDays = Math.max(1, Math.round(Number(days) || 1));
+
+  // Clicking the already-scheduled chip cancels it.
+  if (stamp.scheduledRevisionId && stamp.scheduledRevisionDays === intervalDays) {
+    state.revisionQueue = state.revisionQueue.filter(function (item) {
+      return item.id !== stamp.scheduledRevisionId;
+    });
+    stamp.scheduledRevisionId = null;
+    stamp.scheduledRevisionDays = null;
+    saveRevisionQueue(state.revisionQueue);
+    renderTimerControls();
+    renderTodayAndStreak();
+    return;
+  }
+
+  // Replace previous chip selection from this stamp rather than stacking duplicates.
+  if (stamp.scheduledRevisionId) {
+    state.revisionQueue = state.revisionQueue.filter(function (item) {
+      return item.id !== stamp.scheduledRevisionId;
+    });
+  }
+
+  const topic = String(stamp.note || "").trim() || stamp.label;
+  const created = Core.createRevisionItem(
+    {
+      subject: stamp.label,
+      topic: topic,
+      intervalDays: intervalDays,
+      createdFromSessionId: stamp.sessionId,
+    },
+    { crypto: window.crypto, nowMs: Date.now(), referenceDate: new Date() }
+  );
+  if (created.valid) {
+    state.revisionQueue.push(created.item);
+    stamp.scheduledRevisionId = created.item.id;
+    stamp.scheduledRevisionDays = intervalDays;
+    saveRevisionQueue(state.revisionQueue);
+  }
+  renderTimerControls();
+  renderTodayAndStreak();
 }
 
 function undoBlockComplete() {
@@ -1387,6 +1826,22 @@ function undoBlockComplete() {
   state.blockComplete = null;
   if (state.lastCompletedBlockSessionId === stamp.sessionId) {
     state.lastCompletedBlockSessionId = null;
+  }
+
+  if (stamp.scheduledRevisionId) {
+    state.revisionQueue = state.revisionQueue.filter(function (item) {
+      return item.id !== stamp.scheduledRevisionId;
+    });
+    saveRevisionQueue(state.revisionQueue);
+  }
+  if (stamp.completedRevisionSnapshot) {
+    for (let i = 0; i < state.revisionQueue.length; i += 1) {
+      if (state.revisionQueue[i].id === stamp.completedRevisionSnapshot.id) {
+        state.revisionQueue[i] = stamp.completedRevisionSnapshot;
+        saveRevisionQueue(state.revisionQueue);
+        break;
+      }
+    }
   }
 
   state.sessions = state.sessions.filter(function (session) {
@@ -1790,6 +2245,8 @@ function exportBackupJson() {
       sessions: state.sessions,
       exam: state.exam,
       labelTargets: state.labelTargets,
+      mockTests: state.mockTests,
+      revisionQueue: state.revisionQueue,
       exportedAt: new Date().toISOString(),
       crypto: window.crypto,
     });
@@ -1814,6 +2271,31 @@ function exportBackupJson() {
   } catch (error) {
     console.warn("Could not export backup JSON:", error);
     setFeedback(elements.backupFeedback, "Could not export backup.", "error");
+  }
+}
+
+function exportSessionsCsv() {
+  try {
+    const csvText = Core.sessionsToCsv(state.sessions);
+    const blob = new Blob([csvText], { type: "text/csv;charset=utf-8" });
+    const objectUrl = URL.createObjectURL(blob);
+    const fileName = "cadence-sessions-" + getLocalDateString(new Date()) + ".csv";
+
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    window.setTimeout(function () {
+      URL.revokeObjectURL(objectUrl);
+    }, 1000);
+
+    setFeedback(elements.backupFeedback, "Exported " + fileName, "success");
+  } catch (error) {
+    console.warn("Could not export CSV:", error);
+    setFeedback(elements.backupFeedback, "Could not export CSV.", "error");
   }
 }
 
@@ -1850,14 +2332,24 @@ function handleImportFileChange(event) {
         sessions: state.sessions,
         exam: state.exam,
         labelTargets: state.labelTargets,
+        mockTests: state.mockTests,
+        revisionQueue: state.revisionQueue,
       },
       validation
     );
-    const summary =
-      preview.addedCount + " new sessions · " +
-      preview.skippedDuplicateCount + " duplicates skipped · " +
-      preview.labels.length + " subjects · " +
-      Core.fmtHours(preview.goalMinutes * 60) + " goal";
+    const summaryParts = [
+      preview.addedCount + " new sessions",
+      preview.skippedDuplicateCount + " duplicates skipped",
+      preview.labels.length + " subjects",
+      Core.fmtHours(preview.goalMinutes * 60) + " goal",
+    ];
+    if (preview.addedMocksCount > 0) {
+      summaryParts.push(preview.addedMocksCount + " mocks");
+    }
+    if (preview.addedRevisionsCount > 0) {
+      summaryParts.push(preview.addedRevisionsCount + " revisions");
+    }
+    const summary = summaryParts.join(" · ");
 
     openConfirmDialog({
       title: "Import backup",
@@ -1872,6 +2364,8 @@ function handleImportFileChange(event) {
             sessions: state.sessions,
             exam: state.exam,
             labelTargets: state.labelTargets,
+            mockTests: state.mockTests,
+            revisionQueue: state.revisionQueue,
           },
           validation
         );
@@ -1881,6 +2375,8 @@ function handleImportFileChange(event) {
         invalidateTodayLoggedCache();
         state.exam = merged.exam;
         state.labelTargets = merged.labelTargets;
+        state.mockTests = merged.mockTests;
+        state.revisionQueue = merged.revisionQueue;
         state.onboardingCompleted = true;
 
         if (state.activeSession === null && state.labels.indexOf(state.selectedLabel) === -1) {
@@ -1897,6 +2393,8 @@ function handleImportFileChange(event) {
             sessions: state.sessions,
             exam: state.exam,
             labelTargets: state.labelTargets,
+            mockTests: state.mockTests,
+            revisionQueue: state.revisionQueue,
           })
           .then(function (ok) {
             if (ok) {
@@ -2001,6 +2499,8 @@ function isAnyDialogOpen() {
     !elements.durationBackdrop.hidden ||
     !elements.sessionDialogBackdrop.hidden ||
     !elements.ticketBackdrop.hidden ||
+    !elements.mockDialogBackdrop.hidden ||
+    !elements.revisionDialogBackdrop.hidden ||
     !elements.onboardingBackdrop.hidden
   );
 }
@@ -3298,6 +3798,8 @@ function switchView(viewName, options) {
       });
     }
   } else {
+    setZenMode(false);
+    toggleAmbientPopover(false);
     exitImmersiveMode();
   }
 }
@@ -4106,6 +4608,17 @@ function renderTimerControls() {
       const mins = Number(btn.getAttribute("data-break-minutes"));
       btn.classList.toggle("is-recommended", mins === stamp.breakMinutes);
     }
+
+    const scheduledDays = stamp.scheduledRevisionDays || null;
+    for (let i = 0; i < elements.stampReviseChips.length; i += 1) {
+      const chip = elements.stampReviseChips[i];
+      const days = Number(chip.getAttribute("data-revise-days"));
+      chip.setAttribute("aria-pressed", scheduledDays === days ? "true" : "false");
+    }
+    elements.stampReviseStatus.hidden = !scheduledDays;
+    elements.stampReviseStatus.textContent = scheduledDays
+      ? "Scheduled · +" + scheduledDays + "d"
+      : "";
     return;
   }
 
@@ -4217,8 +4730,206 @@ function createSessionRowElement(session) {
   return row;
 }
 
+function createCheckIcon() {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "icon icon-sm");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.75");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+
+  const poly = document.createElementNS(SVG_NS, "polyline");
+  poly.setAttribute("points", "20 6 9 17 4 12");
+  svg.appendChild(poly);
+  return svg;
+}
+
+function startRevisionSession(item) {
+  if (!item) {
+    return;
+  }
+  if (state.activeSession !== null) {
+    showToast("Finish or discard the active session first.", {
+      durationMs: TOAST_INFO_DURATION_MS,
+    });
+    return;
+  }
+  if (state.breakSession !== null) {
+    finishBreak(false);
+  }
+  if (state.blockComplete !== null) {
+    state.blockComplete = null;
+  }
+
+  // Ensure the revision subject is selected if present (otherwise keep current selection).
+  if (Core.hasLabelCaseInsensitive(state.labels, item.subject)) {
+    for (let i = 0; i < state.labels.length; i += 1) {
+      if (state.labels[i].toLowerCase() === item.subject.toLowerCase()) {
+        state.selectedLabel = state.labels[i];
+        break;
+      }
+    }
+  } else {
+    state.labels.push(item.subject);
+    saveLabels(state.labels);
+    state.selectedLabel = item.subject;
+  }
+
+  state.selectedMode = "revise";
+  state.sessionNoteDraft = item.topic || "";
+  elements.sessionNoteInput.value = state.sessionNoteDraft;
+  state.pendingRevisionId = item.id;
+  startSession();
+}
+
+function markRevisionDone(itemId) {
+  let previous = null;
+  let idx = -1;
+  for (let i = 0; i < state.revisionQueue.length; i += 1) {
+    if (state.revisionQueue[i].id === itemId) {
+      previous = state.revisionQueue[i];
+      idx = i;
+      break;
+    }
+  }
+  if (idx === -1 || previous.completedAt !== null) {
+    return;
+  }
+
+  state.revisionQueue[idx] = Core.completeRevisionItem(previous, Date.now());
+  saveRevisionQueue(state.revisionQueue);
+  renderTodayAndStreak();
+  if (state.currentView === "insights") {
+    renderRevisionQueue();
+  }
+
+  showToast("Reviewed " + previous.topic, {
+    durationMs: TOAST_UNDO_DURATION_MS,
+    onUndo: function () {
+      for (let j = 0; j < state.revisionQueue.length; j += 1) {
+        if (state.revisionQueue[j].id === previous.id) {
+          state.revisionQueue[j] = previous;
+          saveRevisionQueue(state.revisionQueue);
+          renderTodayAndStreak();
+          if (state.currentView === "insights") {
+            renderRevisionQueue();
+          }
+          break;
+        }
+      }
+    },
+  });
+}
+
+function deleteRevisionItem(itemId) {
+  let removed = null;
+  for (let i = 0; i < state.revisionQueue.length; i += 1) {
+    if (state.revisionQueue[i].id === itemId) {
+      removed = state.revisionQueue[i];
+      break;
+    }
+  }
+  if (!removed) {
+    return;
+  }
+  state.revisionQueue = state.revisionQueue.filter(function (item) {
+    return item.id !== itemId;
+  });
+  saveRevisionQueue(state.revisionQueue);
+  renderTodayAndStreak();
+  if (state.currentView === "insights") {
+    renderRevisionQueue();
+  }
+
+  showToast("Removed " + removed.topic, {
+    durationMs: TOAST_UNDO_DURATION_MS,
+    onUndo: function () {
+      if (!state.revisionQueue.some(function (item) { return item.id === removed.id; })) {
+        state.revisionQueue.push(removed);
+        saveRevisionQueue(state.revisionQueue);
+        renderTodayAndStreak();
+        if (state.currentView === "insights") {
+          renderRevisionQueue();
+        }
+      }
+    },
+  });
+}
+
+function renderPanelDueRevisions(now) {
+  const due = Core.getDueRevisions(state.revisionQueue, now);
+  elements.panelRevisionList.textContent = "";
+  if (due.length === 0) {
+    elements.panelRevisionSection.hidden = true;
+    elements.panelRevisionCount.textContent = "0";
+    return;
+  }
+
+  elements.panelRevisionSection.hidden = false;
+  elements.panelRevisionCount.textContent = String(due.length);
+
+  for (let i = 0; i < due.length; i += 1) {
+    const item = due[i];
+    const li = document.createElement("li");
+    li.className = "panel-revision-item";
+
+    const copy = document.createElement("div");
+    copy.className = "panel-revision-copy";
+
+    const topicRow = document.createElement("div");
+    topicRow.className = "panel-revision-topic-row";
+    topicRow.appendChild(createSubjectDot(item.subject));
+
+    const topicEl = document.createElement("span");
+    topicEl.className = "panel-revision-topic";
+    topicEl.textContent = item.topic;
+    topicRow.appendChild(topicEl);
+
+    const tag = document.createElement("span");
+    tag.className = item.isOverdue ? "revision-due-tag is-overdue" : "revision-due-tag";
+    tag.textContent = item.isOverdue
+      ? item.daysOverdue + "d overdue"
+      : "Due today";
+
+    copy.appendChild(topicRow);
+    copy.appendChild(tag);
+
+    const actions = document.createElement("div");
+    actions.className = "panel-revision-actions";
+
+    const startBtn = document.createElement("button");
+    startBtn.type = "button";
+    startBtn.className = "revision-start-btn";
+    startBtn.textContent = "Start";
+    startBtn.setAttribute("aria-label", "Start revising " + item.topic);
+    startBtn.addEventListener("click", function () {
+      startRevisionSession(item);
+    });
+
+    const doneBtn = document.createElement("button");
+    doneBtn.type = "button";
+    doneBtn.className = "icon-btn icon-btn-sm revision-done-btn";
+    doneBtn.setAttribute("aria-label", "Mark " + item.topic + " as revised");
+    doneBtn.appendChild(createCheckIcon());
+    doneBtn.addEventListener("click", function () {
+      markRevisionDone(item.id);
+    });
+
+    actions.appendChild(startBtn);
+    actions.appendChild(doneBtn);
+
+    li.appendChild(copy);
+    li.appendChild(actions);
+    elements.panelRevisionList.appendChild(li);
+  }
+}
+
 function renderTodayAndStreak() {
   const now = new Date();
+  renderPanelDueRevisions(now);
   const todayString = getLocalDateString(now);
   const todaySessions = getSessionsForDate(todayString);
   const loggedSeconds = Core.calculateTotalSeconds(todaySessions);
@@ -4851,8 +5562,519 @@ function renderExamPace() {
   elements.insightsExamPace.hidden = false;
 }
 
+function renderMockTests() {
+  const stats = Core.getMockTestStats(state.mockTests);
+  const hasMocks = stats.count > 0;
+
+  elements.mockTestsEmpty.hidden = hasMocks;
+  elements.mockTestsContent.hidden = !hasMocks;
+
+  if (!hasMocks) {
+    elements.mockChartContainer.textContent = "";
+    elements.mockTestsList.textContent = "";
+    return;
+  }
+
+  elements.mockStatLatest.textContent = stats.latest.percent + "%";
+  elements.mockStatBest.textContent = stats.bestPercent + "%";
+  elements.mockStatAvg.textContent = stats.avgPercent + "%";
+
+  elements.mockStatTrend.classList.remove("is-positive", "is-negative");
+  if (stats.trendDelta === null) {
+    elements.mockStatTrend.textContent = "—";
+  } else if (stats.trendDelta > 0) {
+    elements.mockStatTrend.textContent = "+" + stats.trendDelta + "%";
+    elements.mockStatTrend.classList.add("is-positive");
+  } else if (stats.trendDelta < 0) {
+    elements.mockStatTrend.textContent = stats.trendDelta + "%";
+    elements.mockStatTrend.classList.add("is-negative");
+  } else {
+    elements.mockStatTrend.textContent = "0%";
+  }
+
+  // SVG line chart only when >= 2 mocks exist
+  if (stats.count >= 2) {
+    elements.mockChartWrap.hidden = false;
+    renderMockTrendChart(stats);
+  } else {
+    elements.mockChartWrap.hidden = true;
+    elements.mockChartContainer.textContent = "";
+  }
+
+  // Compact list (newest first)
+  elements.mockTestsList.textContent = "";
+  const desc = Core.sortMockTests(state.mockTests, "desc");
+  for (let i = 0; i < desc.length; i += 1) {
+    const mock = desc[i];
+    const percent = Math.round((mock.score / mock.maxScore) * 1000) / 10;
+
+    const li = document.createElement("li");
+    li.className = "mock-test-row";
+
+    const main = document.createElement("div");
+    main.className = "mock-test-main";
+
+    const titleEl = document.createElement("span");
+    titleEl.className = "mock-test-title";
+    titleEl.textContent = mock.title;
+
+    const metaParts = [Core.formatReadableDate(mock.date)];
+    if (mock.accuracy !== null && mock.accuracy !== undefined) {
+      metaParts.push("Acc " + mock.accuracy + "%");
+    }
+    if (mock.cutoff !== null && mock.cutoff !== undefined) {
+      metaParts.push("Cutoff " + mock.cutoff);
+    }
+    const metaEl = document.createElement("span");
+    metaEl.className = "mock-test-meta tabular-nums";
+    metaEl.textContent = metaParts.join(" · ");
+
+    main.appendChild(titleEl);
+    main.appendChild(metaEl);
+
+    if (mock.note && mock.note.trim().length > 0) {
+      const noteEl = document.createElement("p");
+      noteEl.className = "mock-test-note";
+      noteEl.textContent = mock.note.trim();
+      main.appendChild(noteEl);
+    }
+
+    const right = document.createElement("div");
+    right.className = "mock-test-right";
+
+    const scoreEl = document.createElement("span");
+    scoreEl.className = "mock-test-score tabular-nums";
+    scoreEl.textContent = mock.score + "/" + mock.maxScore + " (" + percent + "%)";
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "icon-btn icon-btn-sm icon-btn-delete";
+    delBtn.setAttribute("aria-label", "Delete mock test " + mock.title);
+    delBtn.appendChild(createTrashIcon());
+    delBtn.addEventListener("click", function () {
+      deleteMockTest(mock.id);
+    });
+
+    right.appendChild(scoreEl);
+    right.appendChild(delBtn);
+
+    li.appendChild(main);
+    li.appendChild(right);
+    elements.mockTestsList.appendChild(li);
+  }
+}
+
+function renderMockTrendChart(stats) {
+  const points = stats.points;
+  const width = Math.max(280, Math.round(elements.mockChartContainer.clientWidth || 480));
+  const height = 180;
+  const padLeft = 36;
+  const padRight = 16;
+  const padTop = 18;
+  const padBottom = 30;
+  const plotW = width - padLeft - padRight;
+  const plotH = height - padTop - padBottom;
+
+  let minY = 100;
+  let maxY = 0;
+  for (let i = 0; i < points.length; i += 1) {
+    if (points[i].percent < minY) minY = points[i].percent;
+    if (points[i].percent > maxY) maxY = points[i].percent;
+  }
+  if (stats.latestCutoffPercent !== null) {
+    if (stats.latestCutoffPercent < minY) minY = stats.latestCutoffPercent;
+    if (stats.latestCutoffPercent > maxY) maxY = stats.latestCutoffPercent;
+  }
+  minY = Math.max(0, Math.floor((minY - 8) / 10) * 10);
+  maxY = Math.min(100, Math.ceil((maxY + 8) / 10) * 10);
+  if (maxY - minY < 20) {
+    minY = Math.max(0, maxY - 20);
+  }
+  const spanY = Math.max(1, maxY - minY);
+
+  const toX = function (idx) {
+    return padLeft + (plotW * idx) / (points.length - 1);
+  };
+  const toY = function (pct) {
+    return padTop + plotH - ((pct - minY) / spanY) * plotH;
+  };
+
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "mock-chart-svg");
+  svg.setAttribute("viewBox", "0 0 " + width + " " + height);
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "Mock test score percentage trend");
+
+  // Baseline + Y ticks
+  const yTicks = [minY, Math.round((minY + maxY) / 2), maxY];
+  for (let i = 0; i < yTicks.length; i += 1) {
+    const ty = toY(yTicks[i]);
+    const grid = document.createElementNS(SVG_NS, "line");
+    grid.setAttribute("class", "chart-grid-line");
+    grid.setAttribute("x1", String(padLeft));
+    grid.setAttribute("y1", ty.toFixed(1));
+    grid.setAttribute("x2", String(width - padRight));
+    grid.setAttribute("y2", ty.toFixed(1));
+    svg.appendChild(grid);
+
+    const lbl = document.createElementNS(SVG_NS, "text");
+    lbl.setAttribute("class", "chart-day-text");
+    lbl.setAttribute("x", String(padLeft - 6));
+    lbl.setAttribute("y", (ty + 3.5).toFixed(1));
+    lbl.setAttribute("text-anchor", "end");
+    lbl.textContent = yTicks[i] + "%";
+    svg.appendChild(lbl);
+  }
+
+  // Cutoff horizontal dashed line
+  if (stats.latestCutoffPercent !== null) {
+    const cy = toY(stats.latestCutoffPercent);
+    const cutLine = document.createElementNS(SVG_NS, "line");
+    cutLine.setAttribute("class", "mock-cutoff-line");
+    cutLine.setAttribute("x1", String(padLeft));
+    cutLine.setAttribute("y1", cy.toFixed(1));
+    cutLine.setAttribute("x2", String(width - padRight));
+    cutLine.setAttribute("y2", cy.toFixed(1));
+    svg.appendChild(cutLine);
+    elements.mockChartCutoffNote.textContent = "Cutoff " + stats.latestCutoffPercent + "%";
+    elements.mockChartCutoffNote.hidden = false;
+  } else {
+    elements.mockChartCutoffNote.textContent = "";
+    elements.mockChartCutoffNote.hidden = true;
+  }
+
+  // Polyline trend
+  const coords = [];
+  for (let i = 0; i < points.length; i += 1) {
+    coords.push(toX(i).toFixed(1) + "," + toY(points[i].percent).toFixed(1));
+  }
+  const pathLine = document.createElementNS(SVG_NS, "polyline");
+  pathLine.setAttribute("class", "mock-trend-line");
+  pathLine.setAttribute("points", coords.join(" "));
+  svg.appendChild(pathLine);
+
+  let selectedTooltip = "";
+  for (let i = 0; i < points.length; i += 1) {
+    const pt = points[i];
+    const px = toX(i);
+    const py = toY(pt.percent);
+    const readout = pt.title + " · " + pt.percent + "% (" + pt.score + "/" + pt.maxScore + ")";
+    const isSelected = state.selectedMockId === pt.id;
+    if (isSelected) {
+      selectedTooltip = readout;
+    }
+
+    const g = document.createElementNS(SVG_NS, "g");
+    g.setAttribute("class", isSelected ? "mock-point-group is-selected" : "mock-point-group");
+    g.setAttribute("tabindex", "0");
+    g.setAttribute("role", "button");
+    g.setAttribute("aria-label", readout);
+
+    const titleEl = document.createElementNS(SVG_NS, "title");
+    titleEl.textContent = readout;
+    g.appendChild(titleEl);
+
+    const hit = document.createElementNS(SVG_NS, "circle");
+    hit.setAttribute("cx", px.toFixed(1));
+    hit.setAttribute("cy", py.toFixed(1));
+    hit.setAttribute("r", "14");
+    hit.setAttribute("fill", "transparent");
+    g.appendChild(hit);
+
+    const dot = document.createElementNS(SVG_NS, "circle");
+    dot.setAttribute("class", "mock-point-dot");
+    dot.setAttribute("cx", px.toFixed(1));
+    dot.setAttribute("cy", py.toFixed(1));
+    dot.setAttribute("r", "4");
+    g.appendChild(dot);
+
+    const showTip = function () {
+      elements.mockChartTooltip.textContent = readout;
+      elements.mockChartTooltip.hidden = false;
+    };
+    const restoreTip = function () {
+      if (selectedTooltip) {
+        elements.mockChartTooltip.textContent = selectedTooltip;
+        elements.mockChartTooltip.hidden = false;
+      } else {
+        elements.mockChartTooltip.textContent = "";
+        elements.mockChartTooltip.hidden = true;
+      }
+    };
+    const toggleSel = function () {
+      state.selectedMockId = state.selectedMockId === pt.id ? "" : pt.id;
+      renderMockTrendChart(stats);
+    };
+
+    g.addEventListener("mouseenter", showTip);
+    g.addEventListener("mouseleave", restoreTip);
+    g.addEventListener("focus", showTip);
+    g.addEventListener("blur", restoreTip);
+    g.addEventListener("click", toggleSel);
+    g.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        toggleSel();
+      }
+    });
+
+    svg.appendChild(g);
+
+    // Date labels on first and last (plus middle if roomy)
+    if (i === 0 || i === points.length - 1 || (points.length >= 5 && i === Math.floor(points.length / 2))) {
+      const dl = document.createElementNS(SVG_NS, "text");
+      dl.setAttribute("class", "chart-day-text");
+      dl.setAttribute("x", px.toFixed(1));
+      dl.setAttribute("y", String(height - 8));
+      dl.setAttribute("text-anchor", i === 0 ? "start" : i === points.length - 1 ? "end" : "middle");
+      dl.textContent = Core.formatReadableDate(pt.date).replace(/ \d{4}$/, "");
+      svg.appendChild(dl);
+    }
+  }
+
+  if (selectedTooltip) {
+    elements.mockChartTooltip.textContent = selectedTooltip;
+    elements.mockChartTooltip.hidden = false;
+  } else {
+    elements.mockChartTooltip.textContent = "";
+    elements.mockChartTooltip.hidden = true;
+  }
+
+  elements.mockChartContainer.textContent = "";
+  elements.mockChartContainer.appendChild(svg);
+}
+
+function openMockDialog() {
+  state.dialogLastFocus = document.activeElement;
+  elements.mockTitleInput.value = "";
+  elements.mockDateInput.value = getLocalDateString(new Date());
+  elements.mockScoreInput.value = "";
+  elements.mockMaxInput.value = "200";
+  elements.mockCutoffInput.value = "";
+  elements.mockAccuracyInput.value = "";
+  elements.mockNoteInput.value = "";
+  setFeedback(elements.mockFormFeedback, "", "");
+  elements.mockDialogBackdrop.hidden = false;
+  elements.mockTitleInput.focus();
+}
+
+function closeMockDialog() {
+  if (elements.mockDialogBackdrop.hidden) {
+    return;
+  }
+  elements.mockDialogBackdrop.hidden = true;
+  if (state.dialogLastFocus && typeof state.dialogLastFocus.focus === "function") {
+    state.dialogLastFocus.focus();
+  }
+  state.dialogLastFocus = null;
+}
+
+function submitMockForm(event) {
+  event.preventDefault();
+  const created = Core.createMockTestRecord(
+    {
+      title: elements.mockTitleInput.value,
+      date: elements.mockDateInput.value,
+      score: elements.mockScoreInput.value,
+      maxScore: elements.mockMaxInput.value,
+      cutoff: elements.mockCutoffInput.value,
+      accuracy: elements.mockAccuracyInput.value,
+      note: elements.mockNoteInput.value,
+    },
+    { crypto: window.crypto, nowMs: Date.now() }
+  );
+  if (!created.valid) {
+    setFeedback(elements.mockFormFeedback, created.error, "error");
+    return;
+  }
+
+  state.mockTests.push(created.mockTest);
+  saveMockTests(state.mockTests);
+  closeMockDialog();
+  if (state.currentView === "insights") {
+    renderMockTests();
+  }
+  showToast("Logged " + created.mockTest.title, { durationMs: TOAST_INFO_DURATION_MS });
+}
+
+function deleteMockTest(mockId) {
+  let removed = null;
+  for (let i = 0; i < state.mockTests.length; i += 1) {
+    if (state.mockTests[i].id === mockId) {
+      removed = state.mockTests[i];
+      break;
+    }
+  }
+  if (!removed) {
+    return;
+  }
+  state.mockTests = state.mockTests.filter(function (m) {
+    return m.id !== mockId;
+  });
+  if (state.selectedMockId === mockId) {
+    state.selectedMockId = "";
+  }
+  saveMockTests(state.mockTests);
+  if (state.currentView === "insights") {
+    renderMockTests();
+  }
+
+  showToast("Deleted " + removed.title, {
+    durationMs: TOAST_UNDO_DURATION_MS,
+    onUndo: function () {
+      if (!state.mockTests.some(function (m) { return m.id === removed.id; })) {
+        state.mockTests.push(removed);
+        saveMockTests(state.mockTests);
+        if (state.currentView === "insights") {
+          renderMockTests();
+        }
+      }
+    },
+  });
+}
+
+function renderRevisionQueue() {
+  const now = new Date();
+  const due = Core.getDueRevisions(state.revisionQueue, now);
+  const upcoming = Core.getUpcomingRevisions(state.revisionQueue, now);
+  const combined = due.concat(upcoming);
+
+  elements.revisionQueueCounts.textContent = due.length + " due · " + upcoming.length + " upcoming";
+  elements.revisionQueueList.textContent = "";
+
+  const hasItems = combined.length > 0;
+  elements.revisionQueueEmpty.hidden = hasItems;
+  elements.revisionQueueList.hidden = !hasItems;
+  if (!hasItems) {
+    return;
+  }
+
+  for (let i = 0; i < combined.length; i += 1) {
+    const item = combined[i];
+    const isDue = i < due.length;
+
+    const li = document.createElement("li");
+    li.className = "revision-queue-row";
+
+    const main = document.createElement("div");
+    main.className = "revision-queue-main";
+
+    const topicLine = document.createElement("div");
+    topicLine.className = "revision-queue-topic-line";
+    topicLine.appendChild(createSubjectDot(item.subject));
+
+    const topicEl = document.createElement("span");
+    topicEl.className = "revision-queue-topic";
+    topicEl.textContent = item.topic;
+    topicLine.appendChild(topicEl);
+
+    const statusTag = document.createElement("span");
+    statusTag.className = item.isOverdue ? "revision-due-tag is-overdue" : "revision-due-tag";
+    if (item.isOverdue) {
+      statusTag.textContent = item.daysOverdue + "d overdue";
+    } else if (isDue) {
+      statusTag.textContent = "Due today";
+    } else {
+      statusTag.textContent = "Due " + Core.formatReadableDate(item.dueDate).replace(/ \d{4}$/, "");
+    }
+    topicLine.appendChild(statusTag);
+
+    const subjEl = document.createElement("span");
+    subjEl.className = "revision-queue-subject";
+    subjEl.textContent = item.subject;
+
+    main.appendChild(topicLine);
+    main.appendChild(subjEl);
+
+    const actions = document.createElement("div");
+    actions.className = "revision-queue-actions";
+
+    const doneBtn = document.createElement("button");
+    doneBtn.type = "button";
+    doneBtn.className = "icon-btn icon-btn-sm";
+    doneBtn.setAttribute("aria-label", "Mark " + item.topic + " as revised");
+    doneBtn.appendChild(createCheckIcon());
+    doneBtn.addEventListener("click", function () {
+      markRevisionDone(item.id);
+    });
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "icon-btn icon-btn-sm icon-btn-delete";
+    delBtn.setAttribute("aria-label", "Delete revision " + item.topic);
+    delBtn.appendChild(createTrashIcon());
+    delBtn.addEventListener("click", function () {
+      deleteRevisionItem(item.id);
+    });
+
+    actions.appendChild(doneBtn);
+    actions.appendChild(delBtn);
+
+    li.appendChild(main);
+    li.appendChild(actions);
+    elements.revisionQueueList.appendChild(li);
+  }
+}
+
+function openRevisionDialog() {
+  state.dialogLastFocus = document.activeElement;
+  elements.revisionSubjectSelect.textContent = "";
+  for (let i = 0; i < state.labels.length; i += 1) {
+    const opt = document.createElement("option");
+    opt.value = state.labels[i];
+    opt.textContent = state.labels[i];
+    if (state.labels[i] === state.selectedLabel) {
+      opt.selected = true;
+    }
+    elements.revisionSubjectSelect.appendChild(opt);
+  }
+  elements.revisionTopicInput.value = "";
+  elements.revisionDueInput.value = Core.addLocalDays(getLocalDateString(new Date()), 1);
+  setFeedback(elements.revisionFormFeedback, "", "");
+  elements.revisionDialogBackdrop.hidden = false;
+  elements.revisionTopicInput.focus();
+}
+
+function closeRevisionDialog() {
+  if (elements.revisionDialogBackdrop.hidden) {
+    return;
+  }
+  elements.revisionDialogBackdrop.hidden = true;
+  if (state.dialogLastFocus && typeof state.dialogLastFocus.focus === "function") {
+    state.dialogLastFocus.focus();
+  }
+  state.dialogLastFocus = null;
+}
+
+function submitRevisionForm(event) {
+  event.preventDefault();
+  const created = Core.createRevisionItem(
+    {
+      subject: elements.revisionSubjectSelect.value,
+      topic: elements.revisionTopicInput.value,
+      dueDate: elements.revisionDueInput.value,
+    },
+    { crypto: window.crypto, nowMs: Date.now(), referenceDate: new Date() }
+  );
+  if (!created.valid) {
+    setFeedback(elements.revisionFormFeedback, created.error, "error");
+    return;
+  }
+
+  state.revisionQueue.push(created.item);
+  saveRevisionQueue(state.revisionQueue);
+  closeRevisionDialog();
+  renderTodayAndStreak();
+  if (state.currentView === "insights") {
+    renderRevisionQueue();
+  }
+  showToast("Scheduled " + created.item.topic, { durationMs: TOAST_INFO_DURATION_MS });
+}
+
 function renderInsights() {
   renderExamCountdown();
+  renderMockTests();
+  renderRevisionQueue();
   const hasSessions = state.sessions.length > 0;
 
   elements.insightsEmptyCard.hidden = hasSessions;
@@ -4905,6 +6127,8 @@ function renderAll() {
   renderTimerControls();
   renderTimerLive(Date.now());
   renderTodayAndStreak();
+  renderAmbientControls();
+  syncAmbientAudioPlayback();
   if (state.currentView === "insights") {
     renderInsights();
   }
@@ -4957,6 +6181,56 @@ function isTypingInFormField(target) {
 }
 
 function setupEventListeners() {
+  // Zen Mode & Procedural Ambient Audio
+  elements.zenToggleButton.addEventListener("click", toggleZenMode);
+  elements.zenExitPill.addEventListener("click", function () {
+    setZenMode(false);
+  });
+  elements.ambientAudioButton.addEventListener("click", function (event) {
+    event.stopPropagation();
+    toggleAmbientPopover();
+  });
+  for (let i = 0; i < elements.ambientModeButtons.length; i += 1) {
+    elements.ambientModeButtons[i].addEventListener("click", function () {
+      setAmbientMode(this.getAttribute("data-ambient-mode"));
+    });
+  }
+  elements.ambientVolumeSlider.addEventListener("input", function () {
+    const vol = Math.max(0, Math.min(1, Number(this.value) / 100));
+    state.audioPrefs = Core.normalizeAudioPrefs({
+      mode: state.audioPrefs.mode,
+      volume: vol,
+      autoPause: state.audioPrefs.autoPause,
+    });
+    saveAudioPrefs(state.audioPrefs);
+    renderAmbientControls();
+    if (state.audioPrefs.mode !== "off" && !state.ambientUnlocked) {
+      if (unlockAudioContext()) {
+        state.ambientUnlocked = true;
+      }
+    }
+    syncAmbientAudioPlayback();
+  });
+  elements.ambientAutopauseToggle.addEventListener("click", function () {
+    state.audioPrefs = Core.normalizeAudioPrefs({
+      mode: state.audioPrefs.mode,
+      volume: state.audioPrefs.volume,
+      autoPause: !state.audioPrefs.autoPause,
+    });
+    saveAudioPrefs(state.audioPrefs);
+    renderAmbientControls();
+    syncAmbientAudioPlayback();
+  });
+  document.addEventListener("click", function (event) {
+    if (
+      !elements.ambientPopover.hidden &&
+      !elements.ambientPopover.contains(event.target) &&
+      !elements.ambientAudioButton.contains(event.target)
+    ) {
+      toggleAmbientPopover(false);
+    }
+  });
+
   // Navigation
   for (let i = 0; i < elements.navButtons.length; i += 1) {
     elements.navButtons[i].addEventListener("click", function () {
@@ -5142,6 +6416,11 @@ function setupEventListeners() {
       startBreak(this.getAttribute("data-break-minutes"));
     });
   }
+  for (let i = 0; i < elements.stampReviseChips.length; i += 1) {
+    elements.stampReviseChips[i].addEventListener("click", function () {
+      toggleStampRevision(this.getAttribute("data-revise-days"));
+    });
+  }
   elements.keepGoingButton.addEventListener("click", keepGoingFromBlockComplete);
   elements.blockCompleteUndoButton.addEventListener("click", undoBlockComplete);
   elements.blockCompleteDoneButton.addEventListener("click", dismissBlockComplete);
@@ -5306,10 +6585,33 @@ function setupEventListeners() {
 
   // Backup export/import
   elements.exportButton.addEventListener("click", exportBackupJson);
+  elements.exportCsvButton.addEventListener("click", exportSessionsCsv);
   elements.importButton.addEventListener("click", function () {
     elements.importFileInput.click();
   });
   elements.importFileInput.addEventListener("change", handleImportFileChange);
+
+  // Mock Tests dialog & triggers
+  elements.logMockButton.addEventListener("click", openMockDialog);
+  elements.mockDialogCloseButton.addEventListener("click", closeMockDialog);
+  elements.mockCancelButton.addEventListener("click", closeMockDialog);
+  elements.mockDialogBackdrop.addEventListener("click", function (event) {
+    if (event.target === elements.mockDialogBackdrop) {
+      closeMockDialog();
+    }
+  });
+  elements.mockTestForm.addEventListener("submit", submitMockForm);
+
+  // Revision Queue dialog & triggers
+  elements.addRevisionButton.addEventListener("click", openRevisionDialog);
+  elements.revisionDialogCloseButton.addEventListener("click", closeRevisionDialog);
+  elements.revisionCancelButton.addEventListener("click", closeRevisionDialog);
+  elements.revisionDialogBackdrop.addEventListener("click", function (event) {
+    if (event.target === elements.revisionDialogBackdrop) {
+      closeRevisionDialog();
+    }
+  });
+  elements.revisionForm.addEventListener("submit", submitRevisionForm);
 
   // Exam Presets dialog
   elements.presetsCloseButton.addEventListener("click", closePresetsDialog);
@@ -5463,6 +6765,26 @@ function setupEventListeners() {
         closeConfirmDialog();
         return;
       }
+      if (!elements.mockDialogBackdrop.hidden) {
+        event.preventDefault();
+        closeMockDialog();
+        return;
+      }
+      if (!elements.revisionDialogBackdrop.hidden) {
+        event.preventDefault();
+        closeRevisionDialog();
+        return;
+      }
+      if (!elements.ambientPopover.hidden) {
+        event.preventDefault();
+        toggleAmbientPopover(false);
+        return;
+      }
+      if (state.isZenMode) {
+        event.preventDefault();
+        setZenMode(false);
+        return;
+      }
       if (!elements.inlineAddLabelForm.hidden) {
         event.preventDefault();
         closeInlineAddLabel();
@@ -5493,10 +6815,8 @@ function setupEventListeners() {
       event.preventDefault();
       toggleStartPauseResume();
     } else if ((event.key === "f" || event.key === "F") && state.currentView === "focus") {
-      if (state.activeSession !== null) {
-        event.preventDefault();
-        finishSession({ completedBlock: false });
-      }
+      event.preventDefault();
+      toggleZenMode();
     } else if (event.key === "l" || event.key === "L") {
       event.preventDefault();
       focusLabelSelector();
@@ -5539,6 +6859,9 @@ function setupEventListeners() {
     }
     state.resizeTimerId = window.setTimeout(function () {
       renderWeeklyChart();
+      if (state.mockTests.length >= 2) {
+        renderMockTrendChart(Core.getMockTestStats(state.mockTests));
+      }
       state.resizeTimerId = null;
     }, 100);
   });
@@ -5568,6 +6891,18 @@ async function init() {
         theme: state.themePreference,
         keepAwake: true,
         soundEnabled: true,
+  audioPrefs: { mode: "off", volume: 0.45, autoPause: true },
+  isZenMode: false,
+  mockTests: [],
+  revisionQueue: [],
+  selectedMockId: "",
+  pendingRevisionId: null,
+  ambientUnlocked: false,
+  ambientBuffers: {},
+  ambientSource: null,
+  ambientFilter: null,
+  ambientGain: null,
+  ambientCurrentMode: "off",
         exam: null,
         labelTargets: {},
         timerMode: "stopwatch",
@@ -5593,6 +6928,9 @@ async function init() {
 
   state.keepAwake = hydrated.data.keepAwake;
   state.soundEnabled = Core.normalizeSoundEnabled(hydrated.data.soundEnabled);
+  state.audioPrefs = Core.normalizeAudioPrefs(hydrated.data.audioPrefs);
+  state.mockTests = Array.isArray(hydrated.data.mockTests) ? hydrated.data.mockTests : [];
+  state.revisionQueue = Array.isArray(hydrated.data.revisionQueue) ? hydrated.data.revisionQueue : [];
   state.labels = hydrated.data.labels;
   state.goalMinutes = hydrated.data.goalMinutes;
   state.timerMode = Core.normalizeTimerMode(hydrated.data.timerMode);

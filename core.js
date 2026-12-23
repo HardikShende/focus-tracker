@@ -26,6 +26,9 @@
     KEEP_AWAKE: "dft_keep_awake",
     SOUND_ENABLED: "dft_sound_enabled",
     APP_INSTALLED: "dft_app_installed",
+    MOCK_TESTS: "dft_mock_tests",
+    REVISION_QUEUE: "dft_revision_queue",
+    AUDIO_PREFS: "dft_audio_prefs",
   };
 
   const DEFAULT_LABELS = ["General"];
@@ -34,7 +37,14 @@
 
   // Schema & backup versions
   const SCHEMA_VERSION = 1;
-  const BACKUP_VERSION = 3;
+  const BACKUP_VERSION = 4;
+
+  const VALID_AMBIENT_MODES = ["off", "brown", "rain", "library"];
+  const DEFAULT_AUDIO_PREFS = {
+    mode: "off",
+    volume: 0.45,
+    autoPause: true,
+  };
 
   const VALID_SESSION_MODES = ["learn", "revise", "practice"];
   const SESSION_MODE_LABELS = {
@@ -915,6 +925,10 @@
       normalized.note = cleanNote;
     }
 
+    if (typeof rawSession.revisionId === "string" && rawSession.revisionId.trim().length > 0) {
+      normalized.revisionId = rawSession.revisionId.trim();
+    }
+
     return normalized;
   }
 
@@ -993,6 +1007,35 @@
       return rawValue;
     }
     return true;
+  }
+
+  function normalizeAudioPrefs(rawPrefs) {
+    if (!rawPrefs || typeof rawPrefs !== "object" || Array.isArray(rawPrefs)) {
+      return Object.assign({}, DEFAULT_AUDIO_PREFS);
+    }
+    const rawMode = typeof rawPrefs.mode === "string" ? rawPrefs.mode.trim().toLowerCase() : "off";
+    const mode = VALID_AMBIENT_MODES.indexOf(rawMode) !== -1 ? rawMode : "off";
+    const rawVol = Number(rawPrefs.volume);
+    const volume =
+      Number.isFinite(rawVol) && rawVol >= 0 && rawVol <= 1
+        ? Math.round(rawVol * 100) / 100
+        : DEFAULT_AUDIO_PREFS.volume;
+    const autoPause =
+      typeof rawPrefs.autoPause === "boolean"
+        ? rawPrefs.autoPause
+        : DEFAULT_AUDIO_PREFS.autoPause;
+    return { mode: mode, volume: volume, autoPause: autoPause };
+  }
+
+  // DST-safe calendar date shift anchored at local noon.
+  function addLocalDays(dateString, days) {
+    if (!isValidDateString(dateString)) {
+      return getLocalDateString(new Date());
+    }
+    const parts = dateString.split("-");
+    const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 12, 0, 0, 0);
+    d.setDate(d.getDate() + Math.round(Number(days) || 0));
+    return getLocalDateString(d);
   }
 
   function getRecommendedBreakMinutes(blockMinutes) {
@@ -1346,6 +1389,10 @@
       session.note = note;
     }
 
+    if (typeof opts.revisionId === "string" && opts.revisionId.trim().length > 0) {
+      session.revisionId = opts.revisionId.trim();
+    }
+
     return session;
   }
 
@@ -1371,6 +1418,9 @@
     const note = source ? normalizeSessionNote(source.note) : "";
     if (note.length > 0) {
       target.note = note;
+    }
+    if (source && typeof source.revisionId === "string" && source.revisionId.trim().length > 0) {
+      target.revisionId = source.revisionId.trim();
     }
     return target;
   }
@@ -2341,6 +2391,506 @@
   }
 
   // ========================================================================
+  // 5c. Mock Test Score Tracker & Trend Helpers
+  // ========================================================================
+  function validateMockTestInput(rawInput) {
+    const input = rawInput && typeof rawInput === "object" ? rawInput : {};
+    const title = typeof input.title === "string" ? input.title.trim() : "";
+    if (title.length === 0) {
+      return { valid: false, error: "Enter a mock test title." };
+    }
+    if (title.length > 80) {
+      return { valid: false, error: "Title must be 80 characters or fewer." };
+    }
+
+    const date = typeof input.date === "string" ? input.date.trim() : "";
+    if (!isValidDateString(date)) {
+      return { valid: false, error: "Choose a valid date." };
+    }
+
+    const rawScore =
+      input.score === null || input.score === undefined ? "" : String(input.score).trim();
+    if (rawScore.length === 0) {
+      return { valid: false, error: "Enter a score." };
+    }
+    const score = Number(rawScore);
+    if (!Number.isFinite(score) || score < 0) {
+      return { valid: false, error: "Score must be 0 or greater." };
+    }
+
+    const rawMax =
+      input.maxScore === null || input.maxScore === undefined ? "" : String(input.maxScore).trim();
+    if (rawMax.length === 0) {
+      return { valid: false, error: "Enter a max score." };
+    }
+    const maxScore = Number(rawMax);
+    if (!Number.isFinite(maxScore) || maxScore <= 0) {
+      return { valid: false, error: "Max score must be greater than 0." };
+    }
+    if (score > maxScore) {
+      return { valid: false, error: "Score cannot exceed max score." };
+    }
+
+    let accuracy = null;
+    const rawAccuracy =
+      input.accuracy === null || input.accuracy === undefined ? "" : String(input.accuracy).trim();
+    if (rawAccuracy.length > 0) {
+      const parsedAcc = Number(rawAccuracy);
+      if (!Number.isFinite(parsedAcc) || parsedAcc < 0 || parsedAcc > 100) {
+        return { valid: false, error: "Accuracy must be between 0 and 100." };
+      }
+      accuracy = Math.round(parsedAcc * 10) / 10;
+    }
+
+    let cutoff = null;
+    const rawCutoff =
+      input.cutoff === null || input.cutoff === undefined ? "" : String(input.cutoff).trim();
+    if (rawCutoff.length > 0) {
+      const parsedCut = Number(rawCutoff);
+      if (!Number.isFinite(parsedCut) || parsedCut < 0 || parsedCut > maxScore) {
+        return { valid: false, error: "Cutoff must be between 0 and max score." };
+      }
+      cutoff = Math.round(parsedCut * 100) / 100;
+    }
+
+    const note = normalizeSessionNote(input.note).trim().slice(0, 240);
+
+    return {
+      valid: true,
+      value: {
+        title: title,
+        date: date,
+        score: Math.round(score * 100) / 100,
+        maxScore: Math.round(maxScore * 100) / 100,
+        accuracy: accuracy,
+        cutoff: cutoff,
+        note: note,
+      },
+    };
+  }
+
+  function normalizeMockTestRecord(raw, options) {
+    const opts = options || {};
+    const index = typeof opts.index === "number" ? opts.index : 0;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return { valid: false, error: "is not an object." };
+    }
+    const validation = validateMockTestInput(raw);
+    if (!validation.valid) {
+      return { valid: false, error: validation.error };
+    }
+    const hasOriginalId = typeof raw.id === "string" && raw.id.trim().length > 0;
+    const cleanId = hasOriginalId ? raw.id.trim() : createUuid(opts.crypto);
+    const hasCreatedAt =
+      typeof raw.createdAt === "number" && Number.isFinite(raw.createdAt) && raw.createdAt >= 0;
+    const cleanCreatedAt = hasCreatedAt
+      ? raw.createdAt
+      : getLocalNoonTimestamp(validation.value.date) + index;
+
+    return {
+      valid: true,
+      hadOriginalId: hasOriginalId,
+      mockTest: {
+        id: cleanId,
+        date: validation.value.date,
+        title: validation.value.title,
+        score: validation.value.score,
+        maxScore: validation.value.maxScore,
+        accuracy: validation.value.accuracy,
+        cutoff: validation.value.cutoff,
+        note: validation.value.note,
+        createdAt: cleanCreatedAt,
+      },
+    };
+  }
+
+  function createMockTestRecord(rawInput, options) {
+    const opts = options || {};
+    const validation = validateMockTestInput(rawInput);
+    if (!validation.valid) {
+      return validation;
+    }
+    const nowMs = typeof opts.nowMs === "number" ? opts.nowMs : Date.now();
+    const v = validation.value;
+    return {
+      valid: true,
+      mockTest: {
+        id: createUuid(opts.crypto),
+        date: v.date,
+        title: v.title,
+        score: v.score,
+        maxScore: v.maxScore,
+        accuracy: v.accuracy,
+        cutoff: v.cutoff,
+        note: v.note,
+        createdAt: nowMs,
+      },
+    };
+  }
+
+  function sortMockTests(mockTests, direction) {
+    const dir = direction === "desc" ? -1 : 1;
+    const list = Array.isArray(mockTests) ? mockTests.slice() : [];
+    list.sort(function (a, b) {
+      const dateCmp = String(a.date || "").localeCompare(String(b.date || ""));
+      if (dateCmp !== 0) {
+        return dateCmp * dir;
+      }
+      return ((Number(a.createdAt) || 0) - (Number(b.createdAt) || 0)) * dir;
+    });
+    return list;
+  }
+
+  function getMockTestStats(mockTests) {
+    const ordered = sortMockTests(mockTests, "asc").filter(function (m) {
+      return (
+        m &&
+        typeof m.score === "number" &&
+        typeof m.maxScore === "number" &&
+        m.maxScore > 0
+      );
+    });
+
+    if (ordered.length === 0) {
+      return {
+        count: 0,
+        latest: null,
+        bestPercent: 0,
+        avgPercent: 0,
+        trendDelta: null,
+        latestCutoffPercent: null,
+        points: [],
+      };
+    }
+
+    const points = [];
+    let bestPercent = -Infinity;
+    let sumPercent = 0;
+
+    for (let i = 0; i < ordered.length; i += 1) {
+      const m = ordered[i];
+      const percent = Math.round((m.score / m.maxScore) * 1000) / 10;
+      const cutoffPercent =
+        typeof m.cutoff === "number" && Number.isFinite(m.cutoff)
+          ? Math.round((m.cutoff / m.maxScore) * 1000) / 10
+          : null;
+      if (percent > bestPercent) {
+        bestPercent = percent;
+      }
+      sumPercent += percent;
+      points.push({
+        id: m.id,
+        date: m.date,
+        title: m.title,
+        score: m.score,
+        maxScore: m.maxScore,
+        percent: percent,
+        accuracy: m.accuracy !== undefined ? m.accuracy : null,
+        cutoff: m.cutoff !== undefined ? m.cutoff : null,
+        cutoffPercent: cutoffPercent,
+        note: normalizeSessionNote(m.note),
+        createdAt: m.createdAt,
+      });
+    }
+
+    const latest = points[points.length - 1];
+    const avgPercent = Math.round((sumPercent / points.length) * 10) / 10;
+    const trendDelta =
+      points.length >= 2
+        ? Math.round((latest.percent - points[points.length - 2].percent) * 10) / 10
+        : null;
+
+    return {
+      count: points.length,
+      latest: latest,
+      bestPercent: bestPercent,
+      avgPercent: avgPercent,
+      trendDelta: trendDelta,
+      latestCutoffPercent: latest.cutoffPercent,
+      points: points,
+    };
+  }
+
+  // ========================================================================
+  // 5d. Spaced-Repetition Revision Queue Helpers
+  // ========================================================================
+  function normalizeRevisionItem(raw, options) {
+    const opts = options || {};
+    const index = typeof opts.index === "number" ? opts.index : 0;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return { valid: false, error: "is not an object." };
+    }
+    const subject = typeof raw.subject === "string" ? raw.subject.trim() : "";
+    if (subject.length === 0 || subject.length > 40) {
+      return { valid: false, error: "needs a valid subject." };
+    }
+    const topic = typeof raw.topic === "string" ? raw.topic.trim() : "";
+    if (topic.length === 0 || topic.length > 240) {
+      return { valid: false, error: "needs a non-empty topic." };
+    }
+    if (!isValidDateString(raw.dueDate)) {
+      return { valid: false, error: "needs a valid dueDate (YYYY-MM-DD)." };
+    }
+    const rawInterval = Number(raw.intervalDays);
+    const intervalDays =
+      Number.isFinite(rawInterval) && rawInterval >= 1
+        ? Math.min(365, Math.round(rawInterval))
+        : 1;
+    const hasOriginalId = typeof raw.id === "string" && raw.id.trim().length > 0;
+    const cleanId = hasOriginalId ? raw.id.trim() : createUuid(opts.crypto);
+    const createdFromSessionId =
+      typeof raw.createdFromSessionId === "string" && raw.createdFromSessionId.trim().length > 0
+        ? raw.createdFromSessionId.trim()
+        : null;
+    const completedAt =
+      typeof raw.completedAt === "number" && Number.isFinite(raw.completedAt) && raw.completedAt >= 0
+        ? raw.completedAt
+        : null;
+    const hasCreatedAt =
+      typeof raw.createdAt === "number" && Number.isFinite(raw.createdAt) && raw.createdAt >= 0;
+    const createdAt = hasCreatedAt ? raw.createdAt : getLocalNoonTimestamp(raw.dueDate) + index;
+
+    return {
+      valid: true,
+      hadOriginalId: hasOriginalId,
+      item: {
+        id: cleanId,
+        subject: subject,
+        topic: topic,
+        dueDate: raw.dueDate,
+        intervalDays: intervalDays,
+        createdFromSessionId: createdFromSessionId,
+        completedAt: completedAt,
+        createdAt: createdAt,
+      },
+    };
+  }
+
+  function createRevisionItem(rawInput, options) {
+    const input = rawInput && typeof rawInput === "object" ? rawInput : {};
+    const opts = options || {};
+    const refDate = opts.referenceDate ? new Date(opts.referenceDate.getTime()) : new Date();
+    const todayStr = getLocalDateString(refDate);
+    const nowMs = typeof opts.nowMs === "number" ? opts.nowMs : Date.now();
+
+    const subject = typeof input.subject === "string" ? input.subject.trim() : "";
+    if (subject.length === 0) {
+      return { valid: false, error: "Choose a subject." };
+    }
+    if (subject.length > 40) {
+      return { valid: false, error: "Subject must be 40 characters or fewer." };
+    }
+
+    const rawTopic = typeof input.topic === "string" ? input.topic.trim() : "";
+    const topic = rawTopic.length > 0 ? rawTopic.slice(0, 240) : subject;
+
+    const rawInterval = Number(input.intervalDays);
+    const intervalDays =
+      Number.isFinite(rawInterval) && rawInterval >= 1
+        ? Math.min(365, Math.round(rawInterval))
+        : 1;
+
+    let dueDate = typeof input.dueDate === "string" ? input.dueDate.trim() : "";
+    if (dueDate.length === 0) {
+      dueDate = addLocalDays(todayStr, intervalDays);
+    } else if (!isValidDateString(dueDate)) {
+      return { valid: false, error: "Choose a valid due date." };
+    }
+
+    const createdFromSessionId =
+      typeof input.createdFromSessionId === "string" && input.createdFromSessionId.trim().length > 0
+        ? input.createdFromSessionId.trim()
+        : null;
+
+    return {
+      valid: true,
+      item: {
+        id: createUuid(opts.crypto),
+        subject: subject,
+        topic: topic,
+        dueDate: dueDate,
+        intervalDays: intervalDays,
+        createdFromSessionId: createdFromSessionId,
+        completedAt: null,
+        createdAt: nowMs,
+      },
+    };
+  }
+
+  function getDueRevisions(revisionQueue, referenceDate) {
+    const refDate = referenceDate ? new Date(referenceDate.getTime()) : new Date();
+    const todayStr = getLocalDateString(refDate);
+    const todayNoon = getLocalNoonTimestamp(todayStr);
+    const list = Array.isArray(revisionQueue) ? revisionQueue : [];
+
+    const due = [];
+    for (let i = 0; i < list.length; i += 1) {
+      const item = list[i];
+      if (!item || item.completedAt !== null || !isValidDateString(item.dueDate)) {
+        continue;
+      }
+      if (item.dueDate <= todayStr) {
+        const diffDays = Math.max(
+          0,
+          Math.round((todayNoon - getLocalNoonTimestamp(item.dueDate)) / MS_PER_DAY)
+        );
+        due.push(
+          Object.assign({}, item, {
+            isOverdue: item.dueDate < todayStr,
+            daysOverdue: diffDays,
+          })
+        );
+      }
+    }
+
+    due.sort(function (a, b) {
+      const dateCmp = a.dueDate.localeCompare(b.dueDate);
+      if (dateCmp !== 0) {
+        return dateCmp;
+      }
+      return (a.createdAt || 0) - (b.createdAt || 0);
+    });
+
+    return due;
+  }
+
+  function getUpcomingRevisions(revisionQueue, referenceDate) {
+    const refDate = referenceDate ? new Date(referenceDate.getTime()) : new Date();
+    const todayStr = getLocalDateString(refDate);
+    const list = Array.isArray(revisionQueue) ? revisionQueue : [];
+
+    const upcoming = [];
+    for (let i = 0; i < list.length; i += 1) {
+      const item = list[i];
+      if (!item || item.completedAt !== null || !isValidDateString(item.dueDate)) {
+        continue;
+      }
+      if (item.dueDate > todayStr) {
+        upcoming.push(Object.assign({}, item, { isOverdue: false, daysOverdue: 0 }));
+      }
+    }
+
+    upcoming.sort(function (a, b) {
+      const dateCmp = a.dueDate.localeCompare(b.dueDate);
+      if (dateCmp !== 0) {
+        return dateCmp;
+      }
+      return (a.createdAt || 0) - (b.createdAt || 0);
+    });
+
+    return upcoming;
+  }
+
+  function completeRevisionItem(item, nowMs) {
+    if (!item || typeof item !== "object") {
+      return null;
+    }
+    const ts = typeof nowMs === "number" ? nowMs : Date.now();
+    return Object.assign({}, item, { completedAt: ts });
+  }
+
+  function snoozeRevisionItem(item, extraDays, referenceDate) {
+    if (!item || typeof item !== "object") {
+      return null;
+    }
+    const days = Math.max(1, Math.min(365, Math.round(Number(extraDays) || 1)));
+    const refDate = referenceDate ? new Date(referenceDate.getTime()) : new Date();
+    const todayStr = getLocalDateString(refDate);
+    const baseDate = isValidDateString(item.dueDate) && item.dueDate > todayStr
+      ? item.dueDate
+      : todayStr;
+    return Object.assign({}, item, {
+      dueDate: addLocalDays(baseDate, days),
+      intervalDays: days,
+      completedAt: null,
+    });
+  }
+
+  // ========================================================================
+  // 5e. RFC-4180 CSV Export with Formula-Injection Neutralization
+  // ========================================================================
+  function formatLocalHHMM(timestampMs) {
+    if (typeof timestampMs !== "number" || !Number.isFinite(timestampMs) || timestampMs < 0) {
+      return "";
+    }
+    const d = new Date(timestampMs);
+    return padTwoDigits(d.getHours()) + ":" + padTwoDigits(d.getMinutes());
+  }
+
+  function neutralizeCsvFormula(text) {
+    const str = text === null || text === undefined ? "" : String(text);
+    if (str.length === 0) {
+      return "";
+    }
+    const first = str.charAt(0);
+    if (first === "=" || first === "+" || first === "-" || first === "@" || first === "\t" || first === "\r") {
+      return "'" + str;
+    }
+    return str;
+  }
+
+  function escapeCsvField(rawValue, options) {
+    const opts = options || {};
+    let str = rawValue === null || rawValue === undefined ? "" : String(rawValue);
+    if (opts.sanitizeFormula) {
+      str = neutralizeCsvFormula(str);
+    }
+    if (/[",\n\r]/.test(str)) {
+      return '"' + str.replace(/"/g, '""') + '"';
+    }
+    return str;
+  }
+
+  function sessionsToCsv(sessions) {
+    const header = "date,start_time,end_time,subject,mode,source,duration_minutes,note";
+    const rows = [header];
+    const list = Array.isArray(sessions) ? sessions.slice() : [];
+
+    list.sort(function (a, b) {
+      const dateCmp = String(a.date || "").localeCompare(String(b.date || ""));
+      if (dateCmp !== 0) {
+        return dateCmp;
+      }
+      return (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0);
+    });
+
+    for (let i = 0; i < list.length; i += 1) {
+      const s = list[i];
+      if (!s || !isValidDateString(s.date)) {
+        continue;
+      }
+      const durationSec = Math.max(0, Number(s.durationSeconds) || 0);
+      const offline = isOfflineSession(s);
+      let startMs = null;
+      if (
+        typeof s.startedAtOriginal === "number" &&
+        Number.isFinite(s.startedAtOriginal) &&
+        s.startedAtOriginal >= 0
+      ) {
+        startMs = s.startedAtOriginal;
+      } else if (!offline && typeof s.createdAt === "number" && Number.isFinite(s.createdAt)) {
+        startMs = Math.max(0, s.createdAt - durationSec * 1000);
+      }
+      const endMs = startMs !== null ? startMs + durationSec * 1000 : null;
+      const durationMinutes = Math.round((durationSec / 60) * 100) / 100;
+
+      const cols = [
+        escapeCsvField(s.date),
+        escapeCsvField(startMs !== null ? formatLocalHHMM(startMs) : ""),
+        escapeCsvField(endMs !== null ? formatLocalHHMM(endMs) : ""),
+        escapeCsvField(s.label || "", { sanitizeFormula: true }),
+        escapeCsvField(normalizeSessionMode(s.mode) || "", { sanitizeFormula: true }),
+        escapeCsvField(offline ? "offline" : "timed", { sanitizeFormula: true }),
+        escapeCsvField(durationMinutes),
+        escapeCsvField(normalizeSessionNote(s.note).trim(), { sanitizeFormula: true }),
+      ];
+      rows.push(cols.join(","));
+    }
+
+    return rows.join("\n");
+  }
+
+  // ========================================================================
   // 6. Backup Export, Validation, Migration & Duplicate-Free Merge
   // ========================================================================
   function buildBackupPayload(input) {
@@ -2355,6 +2905,24 @@
       });
       if (result.valid) {
         normalizedSessions.push(result.session);
+      }
+    }
+
+    const rawMocks = Array.isArray(opts.mockTests) ? opts.mockTests : [];
+    const normalizedMocks = [];
+    for (let i = 0; i < rawMocks.length; i += 1) {
+      const res = normalizeMockTestRecord(rawMocks[i], { crypto: opts.crypto, index: i });
+      if (res.valid) {
+        normalizedMocks.push(res.mockTest);
+      }
+    }
+
+    const rawRevisions = Array.isArray(opts.revisionQueue) ? opts.revisionQueue : [];
+    const normalizedRevisions = [];
+    for (let i = 0; i < rawRevisions.length; i += 1) {
+      const res = normalizeRevisionItem(rawRevisions[i], { crypto: opts.crypto, index: i });
+      if (res.valid) {
+        normalizedRevisions.push(res.item);
       }
     }
 
@@ -2375,6 +2943,8 @@
       sessions: normalizedSessions,
       exam: exam,
       labelTargets: labelTargets,
+      mockTests: normalizedMocks,
+      revisionQueue: normalizedRevisions,
     };
   }
 
@@ -2471,6 +3041,47 @@
       cleanLabelTargets = normalizeLabelTargets(parsed.labelTargets, cleanLabels);
     }
 
+    // Optional v4 collections (absent in v1–v3 backups)
+    const hasMockTestsField = parsed.mockTests !== undefined && parsed.mockTests !== null;
+    const cleanMockTests = [];
+    if (hasMockTestsField) {
+      if (!Array.isArray(parsed.mockTests)) {
+        return { valid: false, error: "mockTests must be an array." };
+      }
+      const seenMockIds = Object.create(null);
+      for (let i = 0; i < parsed.mockTests.length; i += 1) {
+        const res = normalizeMockTestRecord(parsed.mockTests[i], { crypto: opts.crypto, index: i });
+        if (!res.valid) {
+          return { valid: false, error: "Mock test #" + (i + 1) + " " + res.error };
+        }
+        if (res.hadOriginalId && seenMockIds[res.mockTest.id]) {
+          return { valid: false, error: "Duplicate mock test id: " + res.mockTest.id };
+        }
+        seenMockIds[res.mockTest.id] = true;
+        cleanMockTests.push(res.mockTest);
+      }
+    }
+
+    const hasRevisionQueueField = parsed.revisionQueue !== undefined && parsed.revisionQueue !== null;
+    const cleanRevisionQueue = [];
+    if (hasRevisionQueueField) {
+      if (!Array.isArray(parsed.revisionQueue)) {
+        return { valid: false, error: "revisionQueue must be an array." };
+      }
+      const seenRevIds = Object.create(null);
+      for (let i = 0; i < parsed.revisionQueue.length; i += 1) {
+        const res = normalizeRevisionItem(parsed.revisionQueue[i], { crypto: opts.crypto, index: i });
+        if (!res.valid) {
+          return { valid: false, error: "Revision item #" + (i + 1) + " " + res.error };
+        }
+        if (res.hadOriginalId && seenRevIds[res.item.id]) {
+          return { valid: false, error: "Duplicate revision item id: " + res.item.id };
+        }
+        seenRevIds[res.item.id] = true;
+        cleanRevisionQueue.push(res.item);
+      }
+    }
+
     return {
       valid: true,
       data: {
@@ -2480,9 +3091,13 @@
         sessions: cleanSessions,
         exam: cleanExam,
         labelTargets: cleanLabelTargets,
+        mockTests: cleanMockTests,
+        revisionQueue: cleanRevisionQueue,
       },
       hasExam: hasExamField && cleanExam !== null,
       hasLabelTargets: hasLabelTargetsField,
+      hasMockTests: hasMockTestsField,
+      hasRevisionQueue: hasRevisionQueueField,
       sessionMeta: sessionMeta,
       assignedIdCount: assignedIdCount,
     };
@@ -2570,6 +3185,34 @@
     };
   }
 
+  function mergeById(existingList, incomingList) {
+    const merged = [];
+    const seen = Object.create(null);
+    const existing = Array.isArray(existingList) ? existingList : [];
+    const incoming = Array.isArray(incomingList) ? incomingList : [];
+    let addedCount = 0;
+
+    for (let i = 0; i < existing.length; i += 1) {
+      const item = existing[i];
+      if (!item || typeof item.id !== "string" || seen[item.id]) {
+        continue;
+      }
+      seen[item.id] = true;
+      merged.push(item);
+    }
+    for (let i = 0; i < incoming.length; i += 1) {
+      const item = incoming[i];
+      if (!item || typeof item.id !== "string" || seen[item.id]) {
+        continue;
+      }
+      seen[item.id] = true;
+      merged.push(item);
+      addedCount += 1;
+    }
+
+    return { items: merged, addedCount: addedCount };
+  }
+
   function mergeImportedBackup(currentState, validationResult) {
     const current = currentState || {};
     const importedData = validationResult.data;
@@ -2588,13 +3231,24 @@
       : {};
     const mergedLabelTargets = Object.assign({}, existingTargets, incomingTargets);
 
+    const mockMerge = validationResult.hasMockTests
+      ? mergeById(current.mockTests, importedData.mockTests)
+      : { items: Array.isArray(current.mockTests) ? current.mockTests.slice() : [], addedCount: 0 };
+    const revMerge = validationResult.hasRevisionQueue
+      ? mergeById(current.revisionQueue, importedData.revisionQueue)
+      : { items: Array.isArray(current.revisionQueue) ? current.revisionQueue.slice() : [], addedCount: 0 };
+
     return {
       goalMinutes: importedData.goalMinutes,
       labels: mergedLabels,
       sessions: sessionMerge.sessions,
       exam: mergedExam,
       labelTargets: mergedLabelTargets,
+      mockTests: mockMerge.items,
+      revisionQueue: revMerge.items,
       addedCount: sessionMerge.addedCount,
+      addedMocksCount: mockMerge.addedCount,
+      addedRevisionsCount: revMerge.addedCount,
       skippedDuplicateCount: sessionMerge.skippedDuplicateCount,
       importedTotalCount: importedData.sessions.length,
     };
@@ -2608,6 +3262,8 @@
     SCHEMA_VERSION: SCHEMA_VERSION,
     BACKUP_VERSION: BACKUP_VERSION,
     VALID_SESSION_MODES: VALID_SESSION_MODES,
+    VALID_AMBIENT_MODES: VALID_AMBIENT_MODES,
+    DEFAULT_AUDIO_PREFS: DEFAULT_AUDIO_PREFS,
     SESSION_MODE_LABELS: SESSION_MODE_LABELS,
     VALID_TIMER_MODES: VALID_TIMER_MODES,
     COUNTDOWN_PRESETS_MINUTES: COUNTDOWN_PRESETS_MINUTES,
@@ -2663,6 +3319,8 @@
     normalizeThemePreference: normalizeThemePreference,
     normalizeKeepAwake: normalizeKeepAwake,
     normalizeSoundEnabled: normalizeSoundEnabled,
+    normalizeAudioPrefs: normalizeAudioPrefs,
+    addLocalDays: addLocalDays,
     getRecommendedBreakMinutes: getRecommendedBreakMinutes,
     getBreakCountdownState: getBreakCountdownState,
     normalizeBreakSession: normalizeBreakSession,
@@ -2695,6 +3353,18 @@
     validateManualSessionInput: validateManualSessionInput,
     createManualSessionRecord: createManualSessionRecord,
     updateSessionRecord: updateSessionRecord,
+    validateMockTestInput: validateMockTestInput,
+    normalizeMockTestRecord: normalizeMockTestRecord,
+    createMockTestRecord: createMockTestRecord,
+    sortMockTests: sortMockTests,
+    getMockTestStats: getMockTestStats,
+    normalizeRevisionItem: normalizeRevisionItem,
+    createRevisionItem: createRevisionItem,
+    getDueRevisions: getDueRevisions,
+    getUpcomingRevisions: getUpcomingRevisions,
+    completeRevisionItem: completeRevisionItem,
+    snoozeRevisionItem: snoozeRevisionItem,
+    sessionsToCsv: sessionsToCsv,
     buildStudyTicketData: buildStudyTicketData,
     buildBackupPayload: buildBackupPayload,
     validateAndMigrateBackup: validateAndMigrateBackup,

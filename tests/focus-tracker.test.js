@@ -323,7 +323,7 @@ describe("IndexedDB storage, migration, idempotency & fallback", () => {
 });
 
 describe("Backup export, validation, migration & duplicate-free import", () => {
-  it("exports version 3 JSON preserving existing schema shape, UUIDs, exam, and labelTargets", () => {
+  it("exports version 4 JSON preserving existing schema shape, UUIDs, exam, labelTargets, mockTests, and revisionQueue", () => {
     const payload = core.buildBackupPayload({
       goalMinutes: 75,
       labels: ["Coding", "Study"],
@@ -343,8 +343,12 @@ describe("Backup export, validation, migration & duplicate-free import", () => {
       "sessions",
       "exam",
       "labelTargets",
+      "mockTests",
+      "revisionQueue",
     ]);
-    expect(payload.version).toBe(3);
+    expect(payload.version).toBe(4);
+    expect(payload.mockTests).toEqual([]);
+    expect(payload.revisionQueue).toEqual([]);
     expect(payload.exportedAt).toBe("2026-12-20T14:00:00.000Z");
     expect(payload.goalMinutes).toBe(75);
     expect(payload.labels).toEqual(["Coding", "Study"]);
@@ -1679,7 +1683,7 @@ describe("Pass 1: Timed vs Offline separation, unified heatmap constant, rename 
       labels: ["Polity", "Economy"],
       sessions: [edited.session, timed],
     });
-    expect(backup.version).toBe(3);
+    expect(backup.version).toBe(4);
     const validated = core.validateAndMigrateBackup(backup);
     expect(validated.valid).toBe(true);
     expect(validated.data.sessions.find((s) => s.id === edited.session.id).source).toBe("offline");
@@ -1763,5 +1767,260 @@ describe("Pass 1: Timed vs Offline separation, unified heatmap constant, rename 
     expect(client.getAppInstalled()).toBe(true);
     expect(client.setAppInstalled(false)).toBe(true);
     expect(client.getAppInstalled()).toBe(false);
+  });
+});
+
+describe("Pass 2: Mock tests, Revision queue, CSV export, audio prefs & v3->v4 backup compatibility", () => {
+  it("validates, sorts, and calculates stats for mock tests including cutoff and trend delta", () => {
+    expect(core.validateMockTestInput({ title: "", date: "2026-12-23", score: 50, maxScore: 100 }).valid).toBe(false);
+    expect(core.validateMockTestInput({ title: "Mock 1", date: "2026-02-30", score: 50, maxScore: 100 }).valid).toBe(false);
+    expect(core.validateMockTestInput({ title: "Mock 1", date: "2026-12-23", score: 110, maxScore: 100 }).valid).toBe(false);
+    expect(core.validateMockTestInput({ title: "Mock 1", date: "2026-12-23", score: 50, maxScore: 0 }).valid).toBe(false);
+    expect(core.validateMockTestInput({ title: "Mock 1", date: "2026-12-23", score: 50, maxScore: 100, accuracy: 120 }).valid).toBe(false);
+    expect(core.validateMockTestInput({ title: "Mock 1", date: "2026-12-23", score: 50, maxScore: 100, cutoff: 120 }).valid).toBe(false);
+
+    expect(core.getMockTestStats([]).count).toBe(0);
+
+    const m1 = core.createMockTestRecord(
+      { title: "Full Mock 1", date: "2026-12-10", score: 100, maxScore: 200, accuracy: 72, cutoff: 90 },
+      { nowMs: 1000 }
+    );
+    const m2 = core.createMockTestRecord(
+      { title: "Full Mock 2", date: "2026-12-17", score: 130, maxScore: 200, accuracy: 81.5, cutoff: 95 },
+      { nowMs: 2000 }
+    );
+    const m3 = core.createMockTestRecord(
+      { title: "Full Mock 3", date: "2026-12-23", score: 124, maxScore: 200, cutoff: 100, note: "Time pressure in CSAT" },
+      { nowMs: 3000 }
+    );
+    expect(m1.valid && m2.valid && m3.valid).toBe(true);
+
+    const sortedDesc = core.sortMockTests([m1.mockTest, m3.mockTest, m2.mockTest], "desc");
+    expect(sortedDesc.map((m) => m.title)).toEqual(["Full Mock 3", "Full Mock 2", "Full Mock 1"]);
+
+    const stats = core.getMockTestStats([m3.mockTest, m1.mockTest, m2.mockTest]);
+    expect(stats.count).toBe(3);
+    expect(stats.latest.title).toBe("Full Mock 3");
+    expect(stats.latest.percent).toBe(62);
+    expect(stats.bestPercent).toBe(65);
+    expect(stats.avgPercent).toBe(59);
+    expect(stats.trendDelta).toBe(-3);
+    expect(stats.latestCutoffPercent).toBe(50);
+  });
+
+  it("handles revision queue due, overdue, upcoming, completion, snooze, and active session linking", () => {
+    const refDate = new Date(2026, 11, 23, 12, 0, 0, 0);
+
+    const overdue = core.createRevisionItem(
+      { subject: "Polity", topic: "Writs", dueDate: "2026-12-21", intervalDays: 3 },
+      { referenceDate: refDate, nowMs: 1 }
+    );
+    const dueToday = core.createRevisionItem(
+      { subject: "Economy", topic: "", dueDate: "2026-12-23" },
+      { referenceDate: refDate, nowMs: 2 }
+    );
+    const scheduled = core.createRevisionItem(
+      { subject: "History", topic: "1857 Revolt", intervalDays: 7, createdFromSessionId: "sess-1" },
+      { referenceDate: refDate, nowMs: 3 }
+    );
+    expect(dueToday.item.topic).toBe("Economy");
+    expect(scheduled.item.dueDate).toBe("2026-12-30");
+    expect(scheduled.item.createdFromSessionId).toBe("sess-1");
+
+    const doneItem = core.completeRevisionItem(
+      Object.assign({}, overdue.item, { id: "rev-done" }),
+      5000
+    );
+    const queue = [scheduled.item, dueToday.item, overdue.item, doneItem];
+
+    const due = core.getDueRevisions(queue, refDate);
+    expect(due).toHaveLength(2);
+    expect(due[0].topic).toBe("Writs");
+    expect(due[0].isOverdue).toBe(true);
+    expect(due[0].daysOverdue).toBe(2);
+    expect(due[1].topic).toBe("Economy");
+    expect(due[1].isOverdue).toBe(false);
+
+    const upcoming = core.getUpcomingRevisions(queue, refDate);
+    expect(upcoming).toHaveLength(1);
+    expect(upcoming[0].topic).toBe("1857 Revolt");
+
+    const snoozed = core.snoozeRevisionItem(overdue.item, 3, refDate);
+    expect(snoozed.dueDate).toBe("2026-12-26");
+    expect(snoozed.completedAt).toBeNull();
+
+    const running = core.createRunningSession("Polity", 1000, "revise", {
+      note: "Writs",
+      revisionId: overdue.item.id,
+    });
+    const paused = core.pauseRunningSession(running, 5000);
+    const normalized = core.normalizeActiveSession(paused);
+    expect(normalized.revisionId).toBe(overdue.item.id);
+    const resumed = core.resumePausedSession(normalized, 6000);
+    expect(resumed.revisionId).toBe(overdue.item.id);
+    const outcome = core.computeFinishOutcome(resumed, 30000);
+    expect(outcome.previousActiveSession.revisionId).toBe(overdue.item.id);
+  });
+
+  it("exports RFC-4180 CSV with proper escaping and formula-injection neutralization", () => {
+    const startDate = new Date(2026, 11, 23, 9, 5, 0, 0);
+    const sessions = [
+      {
+        id: "c1",
+        date: "2026-12-23",
+        label: "Polity",
+        mode: "revise",
+        durationSeconds: 2700,
+        startedAtOriginal: startDate.getTime(),
+        createdAt: startDate.getTime() + 2700_000,
+        note: 'Chapters "1, 2"\nReview',
+      },
+      {
+        id: "c2",
+        date: "2026-12-23",
+        label: "=SUM(A1)",
+        mode: "practice",
+        source: "offline",
+        durationSeconds: 1800,
+        createdAt: startDate.getTime() + 5000_000,
+        note: "+cmd|'/C calc'!A0",
+      },
+      {
+        id: "c3",
+        date: "2026-12-23",
+        label: "@math",
+        durationSeconds: 900,
+        source: "offline",
+        createdAt: startDate.getTime() + 6000_000,
+        note: "-negative note",
+      },
+    ];
+
+    const csv = core.sessionsToCsv(sessions);
+    const lines = csv.split("\n");
+    expect(lines[0]).toBe("date,start_time,end_time,subject,mode,source,duration_minutes,note");
+    expect(csv).toContain('2026-12-23,09:05,09:50,Polity,revise,timed,45,"Chapters ""1, 2""\nReview"');
+    expect(csv).toContain("2026-12-23,,,\'=SUM(A1),practice,offline,30,'+cmd|'/C calc'!A0");
+    expect(csv).toContain("2026-12-23,,,'@math,,offline,15,'-negative note");
+  });
+
+  it("imports v3 backups without mockTests/revisionQueue while preserving local Pass 2 data and merges v4 backups duplicate-free", () => {
+    const existingMock = core.createMockTestRecord(
+      { title: "Local Mock", date: "2026-12-20", score: 80, maxScore: 100 },
+      { nowMs: 100 }
+    ).mockTest;
+    const existingRev = core.createRevisionItem(
+      { subject: "Polity", topic: "Local Topic", dueDate: "2026-12-25" },
+      { nowMs: 200 }
+    ).item;
+
+    // v3 backup lacking mockTests & revisionQueue
+    const v3Backup = {
+      version: 3,
+      exportedAt: "2026-12-22T10:00:00.000Z",
+      goalMinutes: 180,
+      labels: ["Polity"],
+      sessions: [
+        { id: "old-1", date: "2026-12-21", label: "Polity", durationSeconds: 3600, createdAt: 1 },
+      ],
+      exam: null,
+      labelTargets: {},
+    };
+    const v3Validation = core.validateAndMigrateBackup(v3Backup);
+    expect(v3Validation.valid).toBe(true);
+    expect(v3Validation.hasMockTests).toBe(false);
+    expect(v3Validation.hasRevisionQueue).toBe(false);
+
+    const mergedFromV3 = core.mergeImportedBackup(
+      {
+        goalMinutes: 120,
+        labels: ["Polity"],
+        sessions: [],
+        exam: null,
+        labelTargets: {},
+        mockTests: [existingMock],
+        revisionQueue: [existingRev],
+      },
+      v3Validation
+    );
+    expect(mergedFromV3.sessions).toHaveLength(1);
+    expect(mergedFromV3.mockTests).toEqual([existingMock]);
+    expect(mergedFromV3.revisionQueue).toEqual([existingRev]);
+
+    // v4 backup round-trip and duplicate-free merge
+    const incomingMock = core.createMockTestRecord(
+      { title: "Remote Mock", date: "2026-12-22", score: 150, maxScore: 200 },
+      { nowMs: 300 }
+    ).mockTest;
+    const v4Payload = core.buildBackupPayload({
+      goalMinutes: 180,
+      labels: ["Polity"],
+      sessions: mergedFromV3.sessions,
+      mockTests: [existingMock, incomingMock],
+      revisionQueue: [existingRev],
+    });
+    expect(v4Payload.version).toBe(4);
+
+    const v4Validation = core.validateAndMigrateBackup(v4Payload);
+    expect(v4Validation.valid).toBe(true);
+    const mergedFromV4 = core.mergeImportedBackup(mergedFromV3, v4Validation);
+    expect(mergedFromV4.mockTests).toHaveLength(2);
+    expect(mergedFromV4.addedMocksCount).toBe(1);
+    expect(mergedFromV4.revisionQueue).toHaveLength(1);
+    expect(mergedFromV4.addedRevisionsCount).toBe(0);
+  });
+
+  it("normalizes audio prefs and persists mockTests, revisionQueue, and audioPrefs across IndexedDB reopen and fallback", async () => {
+    expect(core.normalizeAudioPrefs(null)).toEqual({ mode: "off", volume: 0.45, autoPause: true });
+    expect(core.normalizeAudioPrefs({ mode: "rain", volume: 0.72, autoPause: false })).toEqual({
+      mode: "rain",
+      volume: 0.72,
+      autoPause: false,
+    });
+    expect(core.normalizeAudioPrefs({ mode: "invalid", volume: 9, autoPause: "yes" })).toEqual({
+      mode: "off",
+      volume: 0.45,
+      autoPause: true,
+    });
+
+    const mock = core.createMockTestRecord(
+      { title: "Persisted Mock", date: "2026-12-23", score: 90, maxScore: 100 },
+      { nowMs: 100 }
+    ).mockTest;
+    const rev = core.createRevisionItem(
+      { subject: "Economy", topic: "Inflation", dueDate: "2026-12-24" },
+      { nowMs: 200 }
+    ).item;
+
+    // IndexedDB persistence
+    const idb = new IDBFactory();
+    const ls = createMemoryLocalStorage();
+    const c1 = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    await c1.init();
+    await c1.saveSetting("audioPrefs", { mode: "brown", volume: 0.6, autoPause: false });
+    await c1.saveSetting("mockTests", [mock]);
+    await c1.saveSetting("revisionQueue", [rev]);
+    c1.close();
+
+    const c2 = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    const hydrated = await c2.init();
+    expect(hydrated.data.audioPrefs).toEqual({ mode: "brown", volume: 0.6, autoPause: false });
+    expect(hydrated.data.mockTests).toEqual([mock]);
+    expect(hydrated.data.revisionQueue).toEqual([rev]);
+    c2.close();
+
+    // localStorage fallback persistence
+    const fbLs = createMemoryLocalStorage();
+    const fb1 = storage.createStorageClient({ indexedDB: null, localStorage: fbLs });
+    await fb1.init();
+    await fb1.saveSetting("audioPrefs", { mode: "library", volume: 0.3, autoPause: true });
+    await fb1.saveSetting("mockTests", [mock]);
+    await fb1.saveSetting("revisionQueue", [rev]);
+
+    const fb2 = storage.createStorageClient({ indexedDB: null, localStorage: fbLs });
+    const fbHydrated = await fb2.init();
+    expect(fbHydrated.data.audioPrefs).toEqual({ mode: "library", volume: 0.3, autoPause: true });
+    expect(fbHydrated.data.mockTests).toEqual([mock]);
+    expect(fbHydrated.data.revisionQueue).toEqual([rev]);
   });
 });

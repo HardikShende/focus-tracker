@@ -283,6 +283,9 @@
 
     function readFallbackSettings(validLabels) {
       const rawSoundEnabled = safeReadLocalJson(DFTCore.STORAGE_KEYS.SOUND_ENABLED);
+      const rawAudioPrefs = safeReadLocalJson(DFTCore.STORAGE_KEYS.AUDIO_PREFS);
+      const rawMockTests = safeReadLocalJson(DFTCore.STORAGE_KEYS.MOCK_TESTS);
+      const rawRevisionQueue = safeReadLocalJson(DFTCore.STORAGE_KEYS.REVISION_QUEUE);
       const rawExam = safeReadLocalJson("dft_exam");
       const rawLabelTargets = safeReadLocalJson("dft_label_targets");
       const rawTimerMode = safeReadLocalJson("dft_timer_mode", { allowRawString: true });
@@ -292,6 +295,9 @@
 
       return {
         soundEnabled: DFTCore.normalizeSoundEnabled(rawSoundEnabled),
+        audioPrefs: DFTCore.normalizeAudioPrefs(rawAudioPrefs),
+        mockTests: normalizeMockTestsList(rawMockTests),
+        revisionQueue: normalizeRevisionList(rawRevisionQueue),
         exam: DFTCore.normalizeExam(rawExam),
         labelTargets: DFTCore.normalizeLabelTargets(rawLabelTargets, validLabels),
         timerMode: DFTCore.normalizeTimerMode(rawTimerMode),
@@ -299,6 +305,34 @@
         onboardingCompleted: DFTCore.normalizeOnboardingCompleted(rawOnboardingCompleted),
         breakSession: DFTCore.normalizeBreakSession(rawBreakSession),
       };
+    }
+
+    function normalizeMockTestsList(rawList) {
+      if (!Array.isArray(rawList)) {
+        return [];
+      }
+      const clean = [];
+      for (let i = 0; i < rawList.length; i += 1) {
+        const res = DFTCore.normalizeMockTestRecord(rawList[i], { crypto: cryptoObj, index: i });
+        if (res.valid) {
+          clean.push(res.mockTest);
+        }
+      }
+      return clean;
+    }
+
+    function normalizeRevisionList(rawList) {
+      if (!Array.isArray(rawList)) {
+        return [];
+      }
+      const clean = [];
+      for (let i = 0; i < rawList.length; i += 1) {
+        const res = DFTCore.normalizeRevisionItem(rawList[i], { crypto: cryptoObj, index: i });
+        if (res.valid) {
+          clean.push(res.item);
+        }
+      }
+      return clean;
     }
 
     async function readMetaMap() {
@@ -371,6 +405,9 @@
       const theme = DFTCore.normalizeThemePreference(settingsMap.theme);
       const keepAwake = DFTCore.normalizeKeepAwake(settingsMap.keepAwake);
       const soundEnabled = DFTCore.normalizeSoundEnabled(settingsMap.soundEnabled);
+      const audioPrefs = DFTCore.normalizeAudioPrefs(settingsMap.audioPrefs);
+      const mockTests = normalizeMockTestsList(settingsMap.mockTests);
+      const revisionQueue = normalizeRevisionList(settingsMap.revisionQueue);
       const exam = DFTCore.normalizeExam(settingsMap.exam);
       const labelTargets = DFTCore.normalizeLabelTargets(settingsMap.labelTargets, labels);
       const timerMode = DFTCore.normalizeTimerMode(settingsMap.timerMode);
@@ -401,6 +438,9 @@
         theme: theme,
         keepAwake: keepAwake,
         soundEnabled: soundEnabled,
+        audioPrefs: audioPrefs,
+        mockTests: mockTests,
+        revisionQueue: revisionQueue,
         exam: exam,
         labelTargets: labelTargets,
         timerMode: timerMode,
@@ -495,6 +535,9 @@
             theme: fallbackData.theme,
             keepAwake: fallbackData.keepAwake,
             soundEnabled: fallbackSettings.soundEnabled,
+            audioPrefs: fallbackSettings.audioPrefs,
+            mockTests: fallbackSettings.mockTests,
+            revisionQueue: fallbackSettings.revisionQueue,
             exam: fallbackSettings.exam,
             labelTargets: fallbackSettings.labelTargets,
             timerMode: fallbackSettings.timerMode,
@@ -544,6 +587,9 @@
             theme: migratedData.theme,
             keepAwake: migratedData.keepAwake,
             soundEnabled: true,
+            audioPrefs: DFTCore.normalizeAudioPrefs(null),
+            mockTests: [],
+            revisionQueue: [],
             exam: null,
             labelTargets: {},
             timerMode: "stopwatch",
@@ -724,6 +770,15 @@
       if (key === "soundEnabled") {
         return safeWriteLocalJson(DFTCore.STORAGE_KEYS.SOUND_ENABLED, Boolean(value));
       }
+      if (key === "audioPrefs") {
+        return safeWriteLocalJson(DFTCore.STORAGE_KEYS.AUDIO_PREFS, DFTCore.normalizeAudioPrefs(value));
+      }
+      if (key === "mockTests") {
+        return safeWriteLocalJson(DFTCore.STORAGE_KEYS.MOCK_TESTS, normalizeMockTestsList(value));
+      }
+      if (key === "revisionQueue") {
+        return safeWriteLocalJson(DFTCore.STORAGE_KEYS.REVISION_QUEUE, normalizeRevisionList(value));
+      }
       if (key === "exam") {
         const normalizedExam = DFTCore.normalizeExam(value);
         if (normalizedExam === null) {
@@ -834,6 +889,18 @@
             value: DFTCore.normalizeLabelTargets(payload.labelTargets, payload.labels),
           });
         }
+        if (payload.mockTests !== undefined) {
+          settingsStore.put({
+            key: "mockTests",
+            value: normalizeMockTestsList(payload.mockTests),
+          });
+        }
+        if (payload.revisionQueue !== undefined) {
+          settingsStore.put({
+            key: "revisionQueue",
+            value: normalizeRevisionList(payload.revisionQueue),
+          });
+        }
 
         await done;
         return true;
@@ -853,6 +920,12 @@
       }
       if (payload.labelTargets !== undefined) {
         safeWriteLocalJson("dft_label_targets", DFTCore.normalizeLabelTargets(payload.labelTargets, payload.labels));
+      }
+      if (payload.mockTests !== undefined) {
+        safeWriteLocalJson(DFTCore.STORAGE_KEYS.MOCK_TESTS, normalizeMockTestsList(payload.mockTests));
+      }
+      if (payload.revisionQueue !== undefined) {
+        safeWriteLocalJson(DFTCore.STORAGE_KEYS.REVISION_QUEUE, normalizeRevisionList(payload.revisionQueue));
       }
       return okLabels && okGoal && okSessions;
     }
