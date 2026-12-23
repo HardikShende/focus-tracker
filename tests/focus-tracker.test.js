@@ -1480,3 +1480,166 @@ describe("v2-redesign fixes: presets, fallback parity, startedAtOriginal, midnig
     expect(core.formatReadableDate("")).toBe("");
   });
 });
+
+describe("Stage 4B: distinct active inks, Day-1 behind suppression, Exam Pace, manual sessions & Study Ticket", () => {
+  it("assigns distinct SUBJECT_INKS across every active exam preset without collisions", () => {
+    for (const preset of core.EXAM_PRESETS) {
+      const inkMap = core.getActiveSubjectInkMap(preset.subjects);
+      const assignedIds = preset.subjects.map((subject) => core.getSubjectInk(subject, preset.subjects).id);
+      expect(new Set(assignedIds).size).toBe(preset.subjects.length);
+      expect(Object.keys(inkMap)).toHaveLength(preset.subjects.length);
+    }
+
+    // Case-insensitive lookup returns the active slot, while archived labels fall back to deterministic hash.
+    const upsc = core.EXAM_PRESETS.find((p) => p.id === "upsc").subjects;
+    expect(core.getSubjectInk("  polity ", upsc)).toEqual(core.getSubjectInk("Polity", upsc));
+    expect(core.getSubjectInk("Archived Subject", upsc)).toEqual(core.getSubjectInk("Archived Subject"));
+
+    // Lists with >8 active subjects still keep the first 8 distinct and fall back cleanly beyond 8.
+    const tenSubjects = ["S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10"];
+    const firstEight = new Set(tenSubjects.slice(0, 8).map((s) => core.getSubjectInk(s, tenSubjects).id));
+    expect(firstEight.size).toBe(8);
+    expect(core.SUBJECT_INKS.some((ink) => ink.id === core.getSubjectInk("S9", tenSubjects).id)).toBe(true);
+  });
+
+  it("suppresses isBehind badges when total 7-day logged time is 0", () => {
+    const windowDates = [
+      "2026-12-17",
+      "2026-12-18",
+      "2026-12-19",
+      "2026-12-20",
+      "2026-12-21",
+      "2026-12-22",
+      "2026-12-23",
+    ];
+    const zeroWeek = core.calculateSubjectBreakdown(
+      [{ id: "old", date: "2026-12-01", label: "Polity", durationSeconds: 3600, createdAt: 1 }],
+      ["Polity", "Economy"],
+      { Polity: 600, Economy: 480 },
+      windowDates
+    );
+    expect(zeroWeek.every((row) => row.isBehind === false)).toBe(true);
+
+    const activeWeek = core.calculateSubjectBreakdown(
+      [{ id: "now", date: "2026-12-23", label: "Polity", durationSeconds: 3600, createdAt: 2 }],
+      ["Polity", "Economy"],
+      { Polity: 600, Economy: 480 },
+      windowDates
+    );
+    expect(activeWeek.find((row) => row.label === "Economy").isBehind).toBe(true);
+  });
+
+  it("calculates Exam Pace projection from 7-day rolling daily average", () => {
+    const refDate = new Date(2026, 11, 23, 12, 0, 0, 0);
+    const exam = { name: "UPSC Prelims", date: core.getPresetExamDate(142, refDate) };
+
+    // 4.2h/day over 7 days = 29.4h total = 105,840s -> 4.2 * 142 = 596.4 -> ~596h
+    const sessions = [
+      { id: "p1", date: "2026-12-20", label: "Polity", durationSeconds: 50_000, createdAt: 1 },
+      { id: "p2", date: "2026-12-23", label: "Economy", durationSeconds: 55_840, createdAt: 2 },
+      // Ignored: outside 7-day window
+      { id: "old", date: "2026-12-10", label: "History", durationSeconds: 36_000, createdAt: 0 },
+    ];
+
+    const projection = core.calculateExamPaceProjection(sessions, exam, refDate);
+    expect(projection).not.toBeNull();
+    expect(projection.daysRemaining).toBe(142);
+    expect(projection.paceLabel).toBe("4.2h/day");
+    expect(projection.projectedHours).toBe(596);
+    expect(projection.text).toBe("At 4.2h/day pace: ~596h before UPSC Prelims");
+
+    expect(core.calculateExamPaceProjection([], exam, refDate)).toBeNull();
+    expect(core.calculateExamPaceProjection(sessions, null, refDate)).toBeNull();
+    expect(core.calculateExamPaceProjection(sessions, { name: "Today Exam", date: "2026-12-23" }, refDate)).toBeNull();
+    expect(core.calculateExamPaceProjection(sessions, { name: "Past Exam", date: "2026-12-20" }, refDate)).toBeNull();
+  });
+
+  it("validates, creates, and edits manual sessions while preserving immutable fields", () => {
+    expect(core.validateManualSessionInput({ label: "", date: "2026-12-23", durationMinutes: 45 }).valid).toBe(false);
+    expect(core.validateManualSessionInput({ label: "Polity", date: "2026-02-30", durationMinutes: 45 }).valid).toBe(false);
+    expect(core.validateManualSessionInput({ label: "Polity", date: "2026-12-23", durationMinutes: 0 }).valid).toBe(false);
+    expect(core.validateManualSessionInput({ label: "Polity", date: "2026-12-23", durationMinutes: 721 }).valid).toBe(false);
+    expect(core.validateManualSessionInput({ label: "Polity", date: "2026-12-23", durationMinutes: "45.5" }).valid).toBe(false);
+
+    const created = core.createManualSessionRecord(
+      {
+        label: "  Polity ",
+        date: "2026-12-22",
+        durationMinutes: "90",
+        mode: "revise",
+        note: "  Articles 12-35  ",
+      },
+      { nowMs: 1_700_000_500_000 }
+    );
+    expect(created.valid).toBe(true);
+    expect(created.session.id).toMatch(UUID_V4_PATTERN);
+    expect(created.session.label).toBe("Polity");
+    expect(created.session.date).toBe("2026-12-22");
+    expect(created.session.durationSeconds).toBe(5400);
+    expect(created.session.mode).toBe("revise");
+    expect(created.session.note).toBe("Articles 12-35");
+    expect(created.session.createdAt).toBe(1_700_000_500_000);
+
+    const existing = Object.assign({}, created.session, { startedAtOriginal: 1_700_000_000_000 });
+    const edited = core.updateSessionRecord(existing, {
+      label: "Economy",
+      durationMinutes: 60,
+      mode: "practice",
+      note: "PYQ drills",
+    });
+    expect(edited.valid).toBe(true);
+    expect(edited.session.id).toBe(existing.id);
+    expect(edited.session.createdAt).toBe(existing.createdAt);
+    expect(edited.session.startedAtOriginal).toBe(1_700_000_000_000);
+    expect(edited.session.date).toBe("2026-12-22");
+    expect(edited.session.label).toBe("Economy");
+    expect(edited.session.durationSeconds).toBe(3600);
+    expect(edited.session.mode).toBe("practice");
+    expect(edited.session.note).toBe("PYQ drills");
+
+    expect(core.updateSessionRecord(existing, { durationMinutes: 0 }).valid).toBe(false);
+    expect(core.updateSessionRecord(null, { durationMinutes: 30 }).valid).toBe(false);
+  });
+
+  it("builds Study Ticket data using Today scope with Last 7 Days fallback and distinct inks", () => {
+    const refDate = new Date(2026, 11, 23, 12, 0, 0, 0);
+    const labels = core.EXAM_PRESETS.find((p) => p.id === "upsc").subjects;
+    const exam = { name: "UPSC Prelims", date: core.getPresetExamDate(100, refDate) };
+
+    const todayTicket = core.buildStudyTicketData({
+      sessions: [
+        { id: "t1", date: "2026-12-23", label: "Polity", durationSeconds: 5400, createdAt: 1 },
+        { id: "t2", date: "2026-12-23", label: "Economy", durationSeconds: 3600, createdAt: 2 },
+        { id: "y1", date: "2026-12-22", label: "History", durationSeconds: 7200, createdAt: 3 },
+      ],
+      labels,
+      goalMinutes: 240,
+      exam,
+      referenceDate: refDate,
+    });
+    expect(todayTicket.scope).toBe("today");
+    expect(todayTicket.scopeLabel).toBe("TODAY");
+    expect(todayTicket.totalSeconds).toBe(9000);
+    expect(todayTicket.totalFormatted).toBe("2.5h");
+    expect(todayTicket.goalPercent).toBe(63);
+    expect(todayTicket.examBadgeText).toBe("UPSC PRELIMS · 100D LEFT");
+    expect(todayTicket.topSubjects.map((s) => s.label)).toEqual(["Polity", "Economy"]);
+    expect(todayTicket.topSubjects[0].inkId).not.toBe(todayTicket.topSubjects[1].inkId);
+    expect(todayTicket.footerText).toBe("cadencelog.vercel.app");
+
+    const weekFallbackTicket = core.buildStudyTicketData({
+      sessions: [
+        { id: "w1", date: "2026-12-21", label: "History", durationSeconds: 7200, createdAt: 1 },
+        { id: "w2", date: "2026-12-22", label: "CSAT", durationSeconds: 1800, createdAt: 2 },
+      ],
+      labels,
+      goalMinutes: 120,
+      exam: null,
+      referenceDate: refDate,
+    });
+    expect(weekFallbackTicket.scope).toBe("week");
+    expect(weekFallbackTicket.scopeLabel).toBe("LAST 7 DAYS");
+    expect(weekFallbackTicket.examBadgeText).toBe("");
+    expect(weekFallbackTicket.topSubjects.map((s) => s.label)).toEqual(["History", "CSAT"]);
+  });
+});

@@ -297,19 +297,55 @@
                 </button>
               </div>
 
-              <!-- Calm Block Complete Action Panel (Study Block natural completion) -->
-              <div id="block-complete-panel" class="block-complete-panel" role="region" aria-label="Block complete" hidden>
-                <p id="block-complete-summary" class="block-complete-summary tabular-nums"></p>
+              <!-- Physical Study Stamp Completion Debrief (Study Block & Stopwatch finish) -->
+              <div id="block-complete-panel" class="block-complete-panel study-stamp" role="region" aria-label="Session logged" hidden>
+                <div class="stamp-frame">
+                  <div class="stamp-header">
+                    <span id="stamp-eyebrow" class="stamp-eyebrow">Session logged</span>
+                    <span id="stamp-streak" class="stamp-streak tabular-nums" hidden></span>
+                  </div>
+
+                  <div class="stamp-subject-row">
+                    <span id="stamp-subject-dot" class="subject-dot" aria-hidden="true"></span>
+                    <span id="stamp-subject-name" class="stamp-subject-name"></span>
+                    <span id="stamp-mode-badge" class="session-mode-tag stamp-mode-badge" hidden></span>
+                  </div>
+
+                  <div id="stamp-duration" class="stamp-duration tabular-nums">0m</div>
+
+                  <div class="stamp-goal-wrap">
+                    <div class="stamp-goal-meta">
+                      <span>Daily goal</span>
+                      <span id="stamp-goal-ratio" class="tabular-nums">0 / 1h</span>
+                    </div>
+                    <div class="progress-track stamp-progress-track" aria-hidden="true">
+                      <div id="stamp-goal-fill" class="progress-fill"></div>
+                      <div id="stamp-goal-overtime-fill" class="progress-overtime-fill"></div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="stamp-break-group" role="group" aria-label="Take a break">
+                  <span class="stamp-break-label">Take break</span>
+                  <div class="stamp-break-row">
+                    <button type="button" class="btn btn-secondary stamp-break-btn tabular-nums" data-break-minutes="5">5m</button>
+                    <button type="button" class="btn btn-secondary stamp-break-btn tabular-nums" data-break-minutes="10">10m</button>
+                    <button type="button" class="btn btn-secondary stamp-break-btn tabular-nums" data-break-minutes="15">15m</button>
+                  </div>
+                </div>
+
                 <div class="block-complete-actions">
-                  <button type="button" id="take-break-button" class="btn btn-primary block-complete-primary tabular-nums">
-                    Take 10m break
-                  </button>
                   <button type="button" id="keep-going-button" class="btn btn-secondary block-complete-secondary">
                     Keep going (+15m)
                   </button>
-                  <button type="button" id="block-complete-done-button" class="btn btn-text-quiet block-complete-done">
-                    Done
-                  </button>
+                  <div class="stamp-footer-row">
+                    <button type="button" id="block-complete-undo-button" class="btn btn-text-quiet btn-text-danger stamp-footer-btn">
+                      Undo
+                    </button>
+                    <button type="button" id="block-complete-done-button" class="btn btn-text-quiet stamp-footer-btn">
+                      Done
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -344,10 +380,41 @@
                 hidden
               ></button>
             </div>
+            <button
+              type="button"
+              id="insights-share-ticket-button"
+              class="btn btn-secondary btn-compact share-ticket-btn"
+              hidden
+            >
+              <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"></path>
+                <polyline points="16 6 12 2 8 6"></polyline>
+                <line x1="12" y1="2" x2="12" y2="15"></line>
+              </svg>
+              <span>Share Study Ticket</span>
+            </button>
           </header>
 
+          <!-- Editorial Insights Empty State (shown when total logged sessions === 0) -->
+          <section id="insights-empty-card" class="panel insights-empty-card" aria-labelledby="insights-empty-title" hidden>
+            <span class="insights-empty-eyebrow">Archival Ledger</span>
+            <h2 id="insights-empty-title" class="insights-empty-title">Your ledger starts with one block.</h2>
+            <p id="insights-empty-exam" class="insights-empty-exam tabular-nums" hidden></p>
+            <p class="insights-empty-copy">
+              Complete a focus block or log study time you finished offline. Consistency heatmaps, targets, and exam pace unlock after your first entry.
+            </p>
+            <div class="insights-empty-actions">
+              <button type="button" id="insights-empty-start-btn" class="btn btn-primary">
+                Start First Block
+              </button>
+              <button type="button" id="insights-empty-log-btn" class="btn btn-secondary">
+                Log a Past Session
+              </button>
+            </div>
+          </section>
+
           <!-- Top 4 KPI Cards -->
-          <div class="kpi-grid" aria-label="Key metrics">
+          <div id="insights-kpi-grid" class="kpi-grid" aria-label="Key metrics">
             <div class="stat-cell kpi-card">
               <span class="stat-label">Exam Countdown</span>
               <span id="kpi-exam-value" class="stat-value kpi-value-accent tabular-nums">—</span>
@@ -368,6 +435,12 @@
               <span id="stat-streak" class="stat-value tabular-nums">0d</span>
               <span id="stat-best-streak" class="stat-sub tabular-nums">Best 0d</span>
             </div>
+          </div>
+
+          <!-- Exam Pace Insight Readout -->
+          <div id="insights-exam-pace" class="exam-pace-strip" role="status" aria-live="polite" hidden>
+            <span class="exam-pace-label">Exam Pace</span>
+            <span id="insights-exam-pace-text" class="exam-pace-text tabular-nums"></span>
           </div>
 
           <!-- Study Consistency Heatmap (GitHub-style, 38 weeks, responsive full-width grid) -->
@@ -418,10 +491,13 @@
           </section>
 
           <!-- Daily Trend (7 days) -->
-          <section class="panel chart-panel" aria-labelledby="chart-heading">
-            <div class="panel-header">
+          <section id="chart-panel" class="panel chart-panel" aria-labelledby="chart-heading">
+            <div class="panel-header chart-panel-header">
               <h2 id="chart-heading" class="panel-title">Daily Trend</h2>
-              <span id="chart-goal-note" class="panel-meta tabular-nums">Goal 1h</span>
+              <div class="chart-header-meta">
+                <span id="chart-tooltip" class="chart-tooltip tabular-nums" aria-live="polite" hidden></span>
+                <span id="chart-goal-note" class="panel-meta tabular-nums">Goal 1h</span>
+              </div>
             </div>
             <div id="weekly-chart-container" class="weekly-chart-container">
               <!-- Plain SVG bar chart built safely in app.js -->
@@ -433,9 +509,14 @@
 
           <!-- Full Study Log & Session Notes -->
           <section id="study-log-panel" class="panel study-log-panel" aria-labelledby="study-log-heading">
-            <div class="panel-header">
-              <h2 id="study-log-heading" class="panel-title">Study Log</h2>
-              <span id="study-log-count" class="panel-meta tabular-nums">0 sessions</span>
+            <div class="panel-header study-log-header">
+              <div class="study-log-title-group">
+                <h2 id="study-log-heading" class="panel-title">Study Log</h2>
+                <span id="study-log-count" class="panel-meta tabular-nums">0 sessions</span>
+              </div>
+              <button type="button" id="log-session-button" class="btn btn-secondary btn-compact">
+                + Log session
+              </button>
             </div>
             <div id="log-filter-pills" class="log-filter-pills" role="group" aria-label="Filter study log by subject">
               <!-- Populated by app.js -->
@@ -718,16 +799,35 @@
       </div>
 
       <div class="right-panel-sessions">
-        <p id="panel-today-empty" class="empty-state">No sessions today</p>
+        <div id="panel-today-empty" class="panel-today-empty">
+          <p class="panel-empty-heading">A quiet desk so far</p>
+          <p class="panel-empty-copy">Start a block or log work you finished offline.</p>
+          <button type="button" id="panel-log-session-empty-btn" class="btn btn-secondary btn-compact">
+            + Log past session
+          </button>
+        </div>
         <ul id="panel-sessions-list" class="session-list" aria-label="Today's sessions">
           <!-- Populated by app.js -->
         </ul>
       </div>
 
-      <button type="button" id="view-full-log-button" class="view-full-log-btn">
-        <span>View full study log</span>
-        <span aria-hidden="true">→</span>
-      </button>
+      <div class="right-panel-footer">
+        <button type="button" id="panel-share-ticket-button" class="btn btn-secondary btn-compact panel-share-ticket-btn" hidden>
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"></path>
+            <polyline points="16 6 12 2 8 6"></polyline>
+            <line x1="12" y1="2" x2="12" y2="15"></line>
+          </svg>
+          <span>Share Study Ticket</span>
+        </button>
+        <button type="button" id="panel-log-session-footer-btn" class="panel-log-link-btn" hidden>
+          + Log session
+        </button>
+        <button type="button" id="view-full-log-button" class="view-full-log-btn">
+          <span>View full study log</span>
+          <span aria-hidden="true">→</span>
+        </button>
+      </div>
     </aside>
   </div>
 
@@ -1080,6 +1180,124 @@
       </dl>
       <div class="dialog-actions">
         <button type="button" id="shortcuts-close-button" class="btn btn-quiet">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Manual Session Entry & Edit Dialog -->
+  <div id="session-dialog-backdrop" class="dialog-backdrop" hidden>
+    <div
+      id="session-dialog"
+      class="dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="session-dialog-title"
+    >
+      <div class="dialog-header">
+        <h2 id="session-dialog-title" class="dialog-title">Log session</h2>
+        <button type="button" id="session-dialog-close-button" class="icon-btn icon-btn-sm" aria-label="Close session dialog">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <form id="manual-session-form" class="manual-session-form" novalidate>
+        <label class="custom-field">
+          <span class="custom-field-label">Subject</span>
+          <select id="manual-session-subject" class="text-input manual-session-select"></select>
+        </label>
+
+        <div class="manual-session-row">
+          <label class="custom-field">
+            <span class="custom-field-label">Date</span>
+            <input type="date" id="manual-session-date" class="text-input tabular-nums">
+          </label>
+          <label class="custom-field">
+            <span class="custom-field-label">Duration (min)</span>
+            <input
+              type="number"
+              id="manual-session-minutes"
+              class="text-input tabular-nums"
+              min="1"
+              max="720"
+              step="1"
+              inputmode="numeric"
+              placeholder="45"
+            >
+          </label>
+        </div>
+
+        <div class="manual-duration-chips" role="group" aria-label="Quick durations">
+          <button type="button" class="duration-chip tabular-nums" data-manual-duration="25">25m</button>
+          <button type="button" class="duration-chip tabular-nums" data-manual-duration="45">45m</button>
+          <button type="button" class="duration-chip tabular-nums" data-manual-duration="60">60m</button>
+          <button type="button" class="duration-chip tabular-nums" data-manual-duration="90">90m</button>
+        </div>
+
+        <div class="custom-field">
+          <span class="custom-field-label">Mode (optional)</span>
+          <div id="manual-mode-selector" class="mode-selector manual-mode-selector" role="group" aria-label="Session mode">
+            <button type="button" class="mode-btn" data-manual-mode="learn" aria-pressed="false">Learn</button>
+            <button type="button" class="mode-btn" data-manual-mode="revise" aria-pressed="false">Revise</button>
+            <button type="button" class="mode-btn" data-manual-mode="practice" aria-pressed="false">Practice</button>
+          </div>
+        </div>
+
+        <label class="custom-field">
+          <span class="custom-field-label">Note (optional)</span>
+          <input
+            type="text"
+            id="manual-session-note"
+            class="text-input"
+            placeholder="Chapter, topic, or problem set"
+            maxlength="240"
+            autocomplete="off"
+          >
+        </label>
+
+        <p id="manual-session-feedback" class="feedback-line" aria-live="polite"></p>
+        <div class="dialog-actions">
+          <button type="button" id="manual-session-cancel-button" class="btn btn-quiet">Cancel</button>
+          <button type="submit" id="manual-session-save-button" class="btn btn-primary">Save session</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Daily Study Ticket Preview Modal -->
+  <div id="ticket-backdrop" class="dialog-backdrop" hidden>
+    <div
+      id="ticket-dialog"
+      class="dialog dialog-ticket"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="ticket-dialog-title"
+    >
+      <div class="dialog-header">
+        <h2 id="ticket-dialog-title" class="dialog-title">Study Ticket</h2>
+        <div class="ticket-header-controls">
+          <div class="segmented segmented-compact" role="group" aria-label="Ticket theme">
+            <button type="button" class="segmented-btn" data-ticket-theme="dark" aria-pressed="true">Night</button>
+            <button type="button" class="segmented-btn" data-ticket-theme="light" aria-pressed="false">Paper</button>
+          </div>
+          <button type="button" id="ticket-close-button" class="icon-btn icon-btn-sm" aria-label="Close study ticket">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="ticket-preview-wrap">
+        <img id="ticket-preview-img" class="ticket-preview-img" alt="Daily Study Ticket receipt preview">
+      </div>
+
+      <p id="ticket-feedback" class="feedback-line ticket-feedback" aria-live="polite"></p>
+      <div class="dialog-actions ticket-actions">
+        <button type="button" id="ticket-copy-button" class="btn btn-secondary">Copy Image</button>
+        <button type="button" id="ticket-download-button" class="btn btn-primary">Download PNG</button>
       </div>
     </div>
   </div>

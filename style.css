@@ -1301,29 +1301,147 @@ button,
   color: var(--muted);
 }
 
-/* Calm Block Complete Panel (Study Block natural completion) */
+/* Physical Study Stamp Completion Debrief (Study Block & Stopwatch finish) */
 .block-complete-panel {
   width: 100%;
-  max-width: 340px;
+  max-width: 356px;
   padding: 16px;
   background-color: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  animation: stamp-settle var(--duration-base) var(--ease-out);
+}
+
+@keyframes stamp-settle {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.stamp-frame {
+  padding: 14px 14px 12px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  background-color: var(--bg);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
 }
 
-.block-complete-summary {
-  margin: 0;
-  font-size: 14px;
+.stamp-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stamp-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.stamp-streak {
+  font-family: var(--font-mono);
+  font-size: 11px;
   font-weight: 500;
-  line-height: 1.35;
-  color: var(--text);
-  text-align: center;
+  color: var(--muted);
+}
+
+.stamp-subject-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 7px;
   max-width: 100%;
+}
+
+.stamp-subject-name {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
   overflow-wrap: anywhere;
+}
+
+.stamp-duration {
+  font-family: var(--font-mono);
+  font-size: 32px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  color: var(--text);
+}
+
+.stamp-goal-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.stamp-goal-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.stamp-progress-track {
+  height: 5px;
+}
+
+.stamp-break-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stamp-break-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  text-align: center;
+}
+
+.stamp-break-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.stamp-break-btn {
+  min-height: 38px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+.stamp-break-btn.is-recommended {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.stamp-break-btn.is-recommended:hover:not(:disabled) {
+  opacity: 0.92;
 }
 
 .block-complete-actions {
@@ -1331,21 +1449,27 @@ button,
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 8px;
+  gap: 6px;
 }
 
 .block-complete-primary,
 .block-complete-secondary {
   width: 100%;
-  min-height: 42px;
+  min-height: 40px;
   border-radius: 8px;
   font-size: 14px;
 }
 
-.block-complete-done {
-  align-self: center;
-  min-height: 36px;
-  padding: 0 16px;
+.stamp-footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+
+.stamp-footer-btn {
+  min-height: 34px;
+  padding: 0 12px;
   border-radius: 8px;
   font-size: 13px;
 }
@@ -1402,6 +1526,100 @@ button,
 
 .insights-view-header {
   flex-wrap: wrap;
+  gap: 12px;
+}
+
+.share-ticket-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+/* Editorial Insights Empty State (Archival Ledger Welcome Card) */
+.insights-empty-card {
+  padding: 40px 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+
+.insights-empty-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.insights-empty-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: clamp(24px, 4vw, 30px);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--text);
+}
+
+.insights-empty-exam {
+  margin: 2px 0 0;
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background-color: var(--bg);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.insights-empty-copy {
+  margin: 0;
+  max-width: 440px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.insights-empty-actions {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+/* Exam Pace Insight Strip */
+.exam-pace-strip {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 12px 16px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+}
+
+.exam-pace-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.exam-pace-text {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--text);
 }
 
 /* Top 4 KPI Cards */
@@ -1852,6 +2070,29 @@ button,
 }
 
 /* Daily Trend SVG Bar Chart */
+.chart-panel-header {
+  flex-wrap: wrap;
+}
+
+.chart-header-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.chart-tooltip {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background-color: var(--bg);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+}
+
 .weekly-chart-container {
   width: 100%;
 }
@@ -1861,6 +2102,44 @@ button,
   height: auto;
   display: block;
   overflow: visible;
+}
+
+.chart-bar-group {
+  cursor: pointer;
+  outline: none;
+}
+
+.chart-bar-hit {
+  fill: transparent;
+}
+
+.chart-bar-group:focus-visible .chart-bar {
+  stroke: var(--text);
+  stroke-width: 1.5;
+}
+
+.chart-bar-group.is-selected .chart-bar.has-value {
+  fill: var(--accent);
+  fill-opacity: 1;
+}
+
+.chart-bar-group.is-selected .chart-bar.is-zero {
+  stroke: var(--text);
+}
+
+.chart-bar-group.is-selected .chart-day-text {
+  fill: var(--text);
+  font-weight: 600;
+}
+
+.study-log-header {
+  flex-wrap: wrap;
+}
+
+.study-log-title-group {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
 }
 
 .chart-grid-line {
@@ -2115,6 +2394,7 @@ button,
   white-space: nowrap;
 }
 
+.session-action-btn,
 .session-delete-btn {
   width: 30px;
   height: 30px;
@@ -2124,10 +2404,14 @@ button,
 }
 
 @media (hover: hover) and (pointer: fine) {
+  .session-action-btn,
   .session-delete-btn {
     opacity: 0;
   }
 
+  .session-row:hover .session-action-btn,
+  .session-row:focus-within .session-action-btn,
+  .session-action-btn:focus-visible,
   .session-row:hover .session-delete-btn,
   .session-row:focus-within .session-delete-btn,
   .session-delete-btn:focus-visible {
@@ -2508,13 +2792,72 @@ button,
   overflow-y: auto;
 }
 
+.panel-today-empty {
+  padding: 20px 14px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  background-color: var(--bg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+
+.panel-empty-heading {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+
+.panel-empty-copy {
+  margin: 0 0 4px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.right-panel-footer {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.panel-share-ticket-btn {
+  width: 100%;
+  justify-content: center;
+  gap: 6px;
+}
+
+.panel-log-link-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--duration-fast) var(--ease-out);
+}
+
+.panel-log-link-btn:hover {
+  color: var(--text);
+}
+
 .view-full-log-btn {
   appearance: none;
   -webkit-appearance: none;
-  margin-top: auto;
-  padding: 10px 0 2px;
+  padding: 4px 0 2px;
   border: 0;
-  border-top: 1px solid var(--border);
   background: transparent;
   color: var(--muted);
   font-size: 13px;
@@ -2636,6 +2979,115 @@ button,
 
 .dialog-compact {
   max-width: 300px;
+}
+
+/* Manual Session Entry / Edit & Study Ticket Dialogs */
+.manual-session-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.manual-session-select {
+  appearance: auto;
+  -webkit-appearance: auto;
+  width: 100%;
+  background-color: var(--bg);
+  color: var(--text);
+}
+
+.manual-session-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
+.manual-duration-chips {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.duration-chip {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background-color: var(--bg);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out);
+}
+
+.duration-chip:hover {
+  color: var(--text);
+  border-color: var(--muted);
+}
+
+.duration-chip.is-active {
+  background-color: var(--surface-2);
+  border-color: var(--text);
+  color: var(--text);
+}
+
+.manual-mode-selector {
+  width: 100%;
+  justify-content: space-between;
+}
+
+.manual-mode-selector .mode-btn {
+  flex: 1 1 0;
+  justify-content: center;
+}
+
+.dialog-ticket {
+  max-width: 460px;
+}
+
+.ticket-header-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ticket-preview-wrap {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.ticket-preview-img {
+  display: block;
+  width: 100%;
+  max-width: 360px;
+  max-height: 56vh;
+  height: auto;
+  object-fit: contain;
+  border-radius: 6px;
+}
+
+.ticket-feedback {
+  margin-top: 8px;
+  text-align: center;
+}
+
+.ticket-actions {
+  justify-content: stretch;
+}
+
+.ticket-actions .btn {
+  flex: 1 1 0;
 }
 
 /* Study Block Duration Picker */
@@ -3580,11 +4032,13 @@ body.is-onboarding .tab-bar {
 
   .view-inner-wide {
     max-width: 880px;
+    margin-inline: auto;
     gap: 20px;
   }
 
   .view-inner-narrow {
     max-width: 600px;
+    margin-inline: auto;
     gap: 20px;
   }
 

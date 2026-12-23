@@ -502,8 +502,8 @@
     return getLocalDateString(base);
   }
 
-  // Deterministic FNV-1a mapping from any subject name to one of 8 archival inks.
-  function getSubjectInk(subjectName) {
+  // Deterministic FNV-1a index into SUBJECT_INKS for any subject name.
+  function hashSubjectInkIndex(subjectName) {
     const normalized =
       typeof subjectName === "string" ? subjectName.trim().toLowerCase() : "";
     let hash = 2166136261;
@@ -511,7 +511,62 @@
       hash ^= normalized.charCodeAt(i);
       hash = Math.imul(hash, 16777619) >>> 0;
     }
-    return SUBJECT_INKS[hash % SUBJECT_INKS.length];
+    return hash % SUBJECT_INKS.length;
+  }
+
+  // Assign distinct archival inks across the active subject list (linear probing
+  // from each label's FNV-1a slot so up to 8 active subjects never collide).
+  function getActiveSubjectInkMap(activeLabels) {
+    const map = Object.create(null);
+    if (!Array.isArray(activeLabels) || activeLabels.length === 0) {
+      return map;
+    }
+
+    const used = new Array(SUBJECT_INKS.length).fill(false);
+    const paletteSize = SUBJECT_INKS.length;
+
+    for (let i = 0; i < activeLabels.length; i += 1) {
+      const raw = activeLabels[i];
+      if (typeof raw !== "string") {
+        continue;
+      }
+      const key = raw.trim().toLowerCase();
+      if (key.length === 0 || map[key] !== undefined) {
+        continue;
+      }
+
+      const preferred = hashSubjectInkIndex(key);
+      let chosen = preferred;
+      let assignedUnused = false;
+      for (let step = 0; step < paletteSize; step += 1) {
+        const candidate = (preferred + step) % paletteSize;
+        if (!used[candidate]) {
+          chosen = candidate;
+          used[candidate] = true;
+          assignedUnused = true;
+          break;
+        }
+      }
+
+      // Beyond 8 active labels, fall back to deterministic preferred hash slot.
+      map[key] = assignedUnused ? SUBJECT_INKS[chosen] : SUBJECT_INKS[preferred];
+    }
+
+    return map;
+  }
+
+  // Resolve a subject's archival ink: distinct slot if present in activeLabels,
+  // otherwise deterministic FNV-1a hash (for archived/historical labels).
+  function getSubjectInk(subjectName, activeLabels) {
+    const normalized =
+      typeof subjectName === "string" ? subjectName.trim().toLowerCase() : "";
+    if (normalized.length > 0 && Array.isArray(activeLabels) && activeLabels.length > 0) {
+      const activeMap = getActiveSubjectInkMap(activeLabels);
+      if (activeMap[normalized] !== undefined) {
+        return activeMap[normalized];
+      }
+    }
+    return SUBJECT_INKS[hashSubjectInkIndex(normalized)];
   }
 
   // Locale-independent human-readable date (e.g. "14 May 2027").
@@ -1755,6 +1810,7 @@
     const cleanTargets = normalizeLabelTargets(labelTargets, labels);
     const loggedByLabel = Object.create(null);
     const sessionList = Array.isArray(sessions) ? sessions : [];
+    let totalWindowSeconds = 0;
 
     for (let i = 0; i < sessionList.length; i += 1) {
       const session = sessionList[i];
@@ -1768,6 +1824,9 @@
         loggedByLabel[session.label] = 0;
       }
       loggedByLabel[session.label] += session.durationSeconds;
+      if (session.durationSeconds > 0) {
+        totalWindowSeconds += session.durationSeconds;
+      }
     }
 
     const seenLabels = Object.create(null);
@@ -1814,7 +1873,7 @@
         completionRatio: completionRatio,
         progressPercent: progressPercent,
         isComplete: hasTarget ? loggedSeconds >= targetSeconds : false,
-        isBehind: hasTarget ? completionRatio < 0.4 : false,
+        isBehind: hasTarget && totalWindowSeconds > 0 ? completionRatio < 0.4 : false,
       });
     }
 
@@ -1925,6 +1984,265 @@
     return {
       totalSeconds: totalSeconds,
       entries: entries,
+    };
+  }
+
+  // DST-safe list of the last N local calendar date strings ending at referenceDate.
+  function getLastNDaysDateStrings(numDays, referenceDate) {
+    const count = Math.max(1, Math.floor(Number(numDays) || 7));
+    const cursor = referenceDate ? new Date(referenceDate.getTime()) : new Date();
+    cursor.setHours(12, 0, 0, 0);
+    const dates = [];
+    for (let i = count - 1; i >= 0; i -= 1) {
+      const d = new Date(cursor.getTime());
+      d.setDate(cursor.getDate() - i);
+      dates.push(getLocalDateString(d));
+    }
+    return dates;
+  }
+
+  // Exam Pace insight projection from 7-day rolling daily average.
+  function calculateExamPaceProjection(sessions, exam, referenceDate) {
+    const countdown = getExamCountdown(exam, referenceDate);
+    if (!countdown || countdown.status !== "upcoming") {
+      return null;
+    }
+
+    const windowDates = getLastNDaysDateStrings(7, referenceDate);
+    const totalsByDate = groupSecondsByDate(Array.isArray(sessions) ? sessions : []);
+    let weekTotalSeconds = 0;
+    for (let i = 0; i < windowDates.length; i += 1) {
+      weekTotalSeconds += totalsByDate[windowDates[i]] || 0;
+    }
+
+    if (weekTotalSeconds <= 0) {
+      return null;
+    }
+
+    const dailyAverageSeconds = weekTotalSeconds / 7;
+    const dailyAverageHours = dailyAverageSeconds / 3600;
+    const projectedHours = Math.round(dailyAverageHours * countdown.daysRemaining);
+    const paceLabel = fmtHours(dailyAverageSeconds) + "/day";
+
+    return {
+      examName: countdown.name,
+      daysRemaining: countdown.daysRemaining,
+      weekTotalSeconds: weekTotalSeconds,
+      dailyAverageSeconds: dailyAverageSeconds,
+      dailyAverageHours: dailyAverageHours,
+      projectedHours: projectedHours,
+      paceLabel: paceLabel,
+      text: "At " + paceLabel + " pace: ~" + projectedHours + "h before " + countdown.name,
+    };
+  }
+
+  // ========================================================================
+  // 5b. Manual Session Entry, Editing & Study Ticket Data
+  // ========================================================================
+  function validateManualSessionInput(rawInput) {
+    const input = rawInput && typeof rawInput === "object" ? rawInput : {};
+    const label = typeof input.label === "string" ? input.label.trim() : "";
+    if (label.length === 0) {
+      return { valid: false, error: "Choose a subject." };
+    }
+    if (label.length > 40) {
+      return { valid: false, error: "Subject name must be 40 characters or fewer." };
+    }
+
+    const date = typeof input.date === "string" ? input.date.trim() : "";
+    if (!isValidDateString(date)) {
+      return { valid: false, error: "Choose a valid date." };
+    }
+
+    const rawDuration =
+      input.durationMinutes === null || input.durationMinutes === undefined
+        ? ""
+        : String(input.durationMinutes).trim();
+    if (!/^\d+$/.test(rawDuration)) {
+      return { valid: false, error: "Enter 1 to 720 minutes." };
+    }
+    const durationMinutes = Number(rawDuration);
+    if (!Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 720) {
+      return { valid: false, error: "Enter 1 to 720 minutes." };
+    }
+
+    const mode = normalizeSessionMode(input.mode);
+    const note = normalizeSessionNote(input.note).trim().slice(0, 240);
+
+    return {
+      valid: true,
+      value: {
+        label: label,
+        date: date,
+        durationMinutes: durationMinutes,
+        durationSeconds: durationMinutes * 60,
+        mode: mode,
+        note: note,
+      },
+    };
+  }
+
+  function createManualSessionRecord(rawInput, options) {
+    const validation = validateManualSessionInput(rawInput);
+    if (!validation.valid) {
+      return validation;
+    }
+
+    const opts = options || {};
+    const nowMs = typeof opts.nowMs === "number" ? opts.nowMs : Date.now();
+    const val = validation.value;
+
+    return {
+      valid: true,
+      session: {
+        id: createUuid(opts.crypto),
+        date: val.date,
+        label: val.label,
+        durationSeconds: val.durationSeconds,
+        createdAt: nowMs,
+        mode: val.mode,
+        note: val.note,
+      },
+    };
+  }
+
+  function updateSessionRecord(existingSession, rawPatch) {
+    if (!isValidSession(existingSession)) {
+      return { valid: false, error: "Session record is invalid." };
+    }
+
+    const patch = rawPatch && typeof rawPatch === "object" ? rawPatch : {};
+    const mergedInput = {
+      label: patch.label !== undefined ? patch.label : existingSession.label,
+      date: patch.date !== undefined ? patch.date : existingSession.date,
+      durationMinutes:
+        patch.durationMinutes !== undefined
+          ? patch.durationMinutes
+          : Math.max(1, Math.round(existingSession.durationSeconds / 60)),
+      mode: patch.mode !== undefined ? patch.mode : existingSession.mode,
+      note: patch.note !== undefined ? patch.note : existingSession.note,
+    };
+
+    const validation = validateManualSessionInput(mergedInput);
+    if (!validation.valid) {
+      return validation;
+    }
+
+    const val = validation.value;
+    const updated = {
+      id: existingSession.id,
+      date: val.date,
+      label: val.label,
+      durationSeconds: val.durationSeconds,
+      createdAt: existingSession.createdAt,
+      mode: val.mode,
+      note: val.note,
+    };
+
+    if (
+      typeof existingSession.startedAtOriginal === "number" &&
+      Number.isFinite(existingSession.startedAtOriginal) &&
+      existingSession.startedAtOriginal >= 0
+    ) {
+      updated.startedAtOriginal = existingSession.startedAtOriginal;
+    }
+
+    return {
+      valid: true,
+      session: updated,
+    };
+  }
+
+  function buildStudyTicketData(options) {
+    const opts = options || {};
+    const sessionList = Array.isArray(opts.sessions) ? opts.sessions : [];
+    const activeLabels = Array.isArray(opts.labels) ? opts.labels : [];
+    const goalMinutes = normalizeGoalMinutes(opts.goalMinutes).goalMinutes;
+    const refDate = opts.referenceDate ? new Date(opts.referenceDate.getTime()) : new Date();
+    const todayStr = getLocalDateString(refDate);
+    const weekDates = getLastNDaysDateStrings(7, refDate);
+    const weekSet = Object.create(null);
+    for (let i = 0; i < weekDates.length; i += 1) {
+      weekSet[weekDates[i]] = true;
+    }
+
+    const todaySessions = [];
+    const weekSessions = [];
+    for (let i = 0; i < sessionList.length; i += 1) {
+      const s = sessionList[i];
+      if (!s || typeof s.durationSeconds !== "number" || s.durationSeconds <= 0) {
+        continue;
+      }
+      if (s.date === todayStr) {
+        todaySessions.push(s);
+      }
+      if (weekSet[s.date]) {
+        weekSessions.push(s);
+      }
+    }
+
+    const useToday = todaySessions.length > 0;
+    const scopeSessions = useToday ? todaySessions : weekSessions;
+    const scope = useToday ? "today" : "week";
+    const scopeLabel = useToday ? "TODAY" : "LAST 7 DAYS";
+    const goalSeconds = useToday ? goalMinutes * 60 : goalMinutes * 60 * 7;
+    const totalSeconds = calculateTotalSeconds(scopeSessions);
+    const goalPercent = goalSeconds > 0 ? Math.min(999, Math.round((totalSeconds / goalSeconds) * 100)) : 0;
+    const streakDays = calculateStreak(sessionList, goalMinutes, refDate);
+    const examCountdown = getExamCountdown(opts.exam, refDate);
+
+    const bySubject = Object.create(null);
+    for (let i = 0; i < scopeSessions.length; i += 1) {
+      const s = scopeSessions[i];
+      if (typeof s.label !== "string" || s.label.trim().length === 0) {
+        continue;
+      }
+      const key = s.label.trim();
+      bySubject[key] = (bySubject[key] || 0) + s.durationSeconds;
+    }
+
+    const subjectRows = Object.keys(bySubject)
+      .map(function (label) {
+        const seconds = bySubject[label];
+        const ink = getSubjectInk(label, activeLabels);
+        return {
+          label: label,
+          seconds: seconds,
+          formatted: fmtSessionDur(seconds),
+          inkId: ink.id,
+          darkHex: ink.dark,
+          lightHex: ink.light,
+          fraction: totalSeconds > 0 ? seconds / totalSeconds : 0,
+        };
+      })
+      .sort(function (a, b) {
+        if (a.seconds !== b.seconds) {
+          return b.seconds - a.seconds;
+        }
+        return a.label.localeCompare(b.label);
+      })
+      .slice(0, 5);
+
+    const dateLabel = useToday
+      ? formatReadableDate(todayStr)
+      : formatReadableDate(weekDates[0]) + " – " + formatReadableDate(todayStr);
+
+    return {
+      scope: scope,
+      scopeLabel: scopeLabel,
+      dateKey: todayStr,
+      dateLabel: dateLabel,
+      totalSeconds: totalSeconds,
+      totalFormatted: totalSeconds < 3600 && totalSeconds > 0 ? fmtSessionDur(totalSeconds) : fmtHours(totalSeconds),
+      goalSeconds: goalSeconds,
+      goalPercent: goalPercent,
+      goalRatioText: fmtRatio(totalSeconds, goalSeconds),
+      streakDays: streakDays,
+      examCountdown: examCountdown,
+      examBadgeText: examCountdown ? formatCountdownPillText(examCountdown).toUpperCase() : "",
+      topSubjects: subjectRows,
+      sessionCount: scopeSessions.length,
+      footerText: "cadencelog.vercel.app",
     };
   }
 
@@ -2208,6 +2526,7 @@
     isValidDateString: isValidDateString,
     getMsUntilNextLocalMidnight: getMsUntilNextLocalMidnight,
     formatReadableDate: formatReadableDate,
+    getActiveSubjectInkMap: getActiveSubjectInkMap,
     getSubjectInk: getSubjectInk,
     createUuid: createUuid,
     hasLabelCaseInsensitive: hasLabelCaseInsensitive,
@@ -2273,6 +2592,12 @@
     groupSessionsForLog: groupSessionsForLog,
     calculateSubjectBreakdown: calculateSubjectBreakdown,
     calculateModeSplit: calculateModeSplit,
+    getLastNDaysDateStrings: getLastNDaysDateStrings,
+    calculateExamPaceProjection: calculateExamPaceProjection,
+    validateManualSessionInput: validateManualSessionInput,
+    createManualSessionRecord: createManualSessionRecord,
+    updateSessionRecord: updateSessionRecord,
+    buildStudyTicketData: buildStudyTicketData,
     buildBackupPayload: buildBackupPayload,
     validateAndMigrateBackup: validateAndMigrateBackup,
     mergeLabels: mergeLabels,

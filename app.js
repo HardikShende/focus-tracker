@@ -66,9 +66,18 @@ const elements = {
   finishTimerButton: document.getElementById("finish-timer-button"),
   discardTimerButton: document.getElementById("discard-timer-button"),
   blockCompletePanel: document.getElementById("block-complete-panel"),
-  blockCompleteSummary: document.getElementById("block-complete-summary"),
-  takeBreakButton: document.getElementById("take-break-button"),
+  stampEyebrow: document.getElementById("stamp-eyebrow"),
+  stampStreak: document.getElementById("stamp-streak"),
+  stampSubjectDot: document.getElementById("stamp-subject-dot"),
+  stampSubjectName: document.getElementById("stamp-subject-name"),
+  stampModeBadge: document.getElementById("stamp-mode-badge"),
+  stampDuration: document.getElementById("stamp-duration"),
+  stampGoalRatio: document.getElementById("stamp-goal-ratio"),
+  stampGoalFill: document.getElementById("stamp-goal-fill"),
+  stampGoalOvertimeFill: document.getElementById("stamp-goal-overtime-fill"),
+  stampBreakButtons: document.querySelectorAll("[data-break-minutes]"),
   keepGoingButton: document.getElementById("keep-going-button"),
+  blockCompleteUndoButton: document.getElementById("block-complete-undo-button"),
   blockCompleteDoneButton: document.getElementById("block-complete-done-button"),
   breakActions: document.getElementById("break-actions"),
   skipBreakButton: document.getElementById("skip-break-button"),
@@ -82,11 +91,26 @@ const elements = {
   panelGoalFill: document.getElementById("panel-goal-fill"),
   panelGoalOvertimeFill: document.getElementById("panel-goal-overtime-fill"),
   panelTodayEmpty: document.getElementById("panel-today-empty"),
+  panelLogSessionEmptyBtn: document.getElementById("panel-log-session-empty-btn"),
+  panelLogSessionFooterBtn: document.getElementById("panel-log-session-footer-btn"),
+  panelShareTicketButton: document.getElementById("panel-share-ticket-button"),
   panelSessionsList: document.getElementById("panel-sessions-list"),
   viewFullLogButton: document.getElementById("view-full-log-button"),
 
   // Insights view
   insightsExamCountdown: document.getElementById("insights-exam-countdown"),
+  insightsShareTicketButton: document.getElementById("insights-share-ticket-button"),
+  insightsEmptyCard: document.getElementById("insights-empty-card"),
+  insightsEmptyExam: document.getElementById("insights-empty-exam"),
+  insightsEmptyStartBtn: document.getElementById("insights-empty-start-btn"),
+  insightsEmptyLogBtn: document.getElementById("insights-empty-log-btn"),
+  insightsKpiGrid: document.getElementById("insights-kpi-grid"),
+  insightsExamPace: document.getElementById("insights-exam-pace"),
+  insightsExamPaceText: document.getElementById("insights-exam-pace-text"),
+  heatmapPanel: document.getElementById("heatmap-panel"),
+  chartPanel: document.getElementById("chart-panel"),
+  chartTooltip: document.getElementById("chart-tooltip"),
+  logSessionButton: document.getElementById("log-session-button"),
   kpiExamValue: document.getElementById("kpi-exam-value"),
   kpiExamSub: document.getElementById("kpi-exam-sub"),
   statWeekTotal: document.getElementById("stat-week-total"),
@@ -209,6 +233,30 @@ const elements = {
   shortcutsBackdrop: document.getElementById("shortcuts-backdrop"),
   shortcutsCloseButton: document.getElementById("shortcuts-close-button"),
 
+  // Manual session entry & edit dialog
+  sessionDialogBackdrop: document.getElementById("session-dialog-backdrop"),
+  sessionDialogTitle: document.getElementById("session-dialog-title"),
+  sessionDialogCloseButton: document.getElementById("session-dialog-close-button"),
+  manualSessionForm: document.getElementById("manual-session-form"),
+  manualSessionSubject: document.getElementById("manual-session-subject"),
+  manualSessionDate: document.getElementById("manual-session-date"),
+  manualSessionMinutes: document.getElementById("manual-session-minutes"),
+  manualDurationChips: document.querySelectorAll("[data-manual-duration]"),
+  manualModeButtons: document.querySelectorAll("[data-manual-mode]"),
+  manualSessionNote: document.getElementById("manual-session-note"),
+  manualSessionFeedback: document.getElementById("manual-session-feedback"),
+  manualSessionCancelButton: document.getElementById("manual-session-cancel-button"),
+  manualSessionSaveButton: document.getElementById("manual-session-save-button"),
+
+  // Daily Study Ticket preview dialog
+  ticketBackdrop: document.getElementById("ticket-backdrop"),
+  ticketCloseButton: document.getElementById("ticket-close-button"),
+  ticketThemeButtons: document.querySelectorAll("[data-ticket-theme]"),
+  ticketPreviewImg: document.getElementById("ticket-preview-img"),
+  ticketFeedback: document.getElementById("ticket-feedback"),
+  ticketCopyButton: document.getElementById("ticket-copy-button"),
+  ticketDownloadButton: document.getElementById("ticket-download-button"),
+
   // Confirm dialog
   confirmBackdrop: document.getElementById("confirm-backdrop"),
   confirmTitle: document.getElementById("confirm-title"),
@@ -262,6 +310,13 @@ const state = {
     customGoalMinutes: 0,
   },
   logFilterSubject: "all",
+  selectedChartDate: "",
+  editingSessionId: null,
+  manualSessionMode: null,
+  ticketTheme: "dark",
+  ticketData: null,
+  ticketBlob: null,
+  ticketObjectUrl: "",
   heatmapDefaultReadout: "",
   heatmapPinnedReadout: "",
   wakeLockSentinel: null,
@@ -1298,6 +1353,7 @@ function finishSession(options) {
     state.selectedLabel = sessionLabel;
     state.selectedMode = previousActiveSession.mode || null;
     state.blockComplete = {
+      kind: "block",
       sessionId: savedSession.id,
       label: sessionLabel,
       mode: previousActiveSession.mode || null,
@@ -1305,6 +1361,7 @@ function finishSession(options) {
       durationSeconds: durationSeconds,
       blockMinutes: blockMinutes,
       breakMinutes: Core.getRecommendedBreakMinutes(blockMinutes),
+      previousActiveSession: previousActiveSession,
     };
     state.timerMode = "countdown";
     hideBreakCompleteCue();
@@ -1319,45 +1376,79 @@ function finishSession(options) {
   state.sessions.push(savedSession);
   invalidateTodayLoggedCache();
   persistSessionPut(savedSession);
+
+  const elapsedMinutes = Math.max(1, Math.round(durationSeconds / 60));
+  state.selectedLabel = sessionLabel;
+  state.selectedMode = previousActiveSession.mode || null;
+  state.blockComplete = {
+    kind: "stopwatch",
+    sessionId: savedSession.id,
+    label: sessionLabel,
+    mode: previousActiveSession.mode || null,
+    note: savedSession.note || "",
+    durationSeconds: durationSeconds,
+    blockMinutes: elapsedMinutes,
+    breakMinutes: Core.getRecommendedBreakMinutes(elapsedMinutes),
+    previousActiveSession: previousActiveSession,
+  };
+  hideBreakCompleteCue();
   renderAll();
   maybeRequestPersistentStorage();
+}
 
-  showToast("Saved " + sessionLabel + " · " + Core.fmtSessionDur(durationSeconds), {
-    durationMs: TOAST_UNDO_DURATION_MS,
-    onUndo: function () {
-      state.sessions = state.sessions.filter(function (session) {
-        return session.id !== savedSession.id;
-      });
-      invalidateTodayLoggedCache();
-      persistSessionDelete(savedSession.id);
+function undoBlockComplete() {
+  if (!state.blockComplete) {
+    return;
+  }
+  const stamp = state.blockComplete;
+  state.blockComplete = null;
+  if (state.lastCompletedBlockSessionId === stamp.sessionId) {
+    state.lastCompletedBlockSessionId = null;
+  }
 
-      state.activeSession = previousActiveSession;
-      state.selectedLabel = previousActiveSession.label;
-      state.selectedMode = previousActiveSession.mode || null;
-      state.sessionNoteDraft = previousActiveSession.note || "";
-      elements.sessionNoteInput.value = state.sessionNoteDraft;
-      if (previousActiveSession.timerMode === "countdown") {
-        state.timerMode = "countdown";
-      }
-      saveActiveSession(state.activeSession);
+  state.sessions = state.sessions.filter(function (session) {
+    return session.id !== stamp.sessionId;
+  });
+  invalidateTodayLoggedCache();
+  persistSessionDelete(stamp.sessionId);
 
-      if (state.activeSession.status === "running") {
-        if (document.hidden) {
-          scheduleCompletionTimeout(Date.now());
-        } else {
-          startAnimationLoop();
-        }
-        requestWakeLock();
-        resetImmersiveTimer();
+  if (stamp.kind === "stopwatch" && stamp.previousActiveSession) {
+    state.activeSession = stamp.previousActiveSession;
+    state.selectedLabel = stamp.previousActiveSession.label;
+    state.selectedMode = stamp.previousActiveSession.mode || null;
+    state.sessionNoteDraft = stamp.previousActiveSession.note || "";
+    elements.sessionNoteInput.value = state.sessionNoteDraft;
+    if (stamp.previousActiveSession.timerMode === "countdown") {
+      state.timerMode = "countdown";
+    }
+    saveActiveSession(state.activeSession);
+
+    if (state.activeSession.status === "running") {
+      if (document.hidden) {
+        scheduleCompletionTimeout(Date.now());
       } else {
-        stopAnimationLoop();
-        clearCompletionTimeout();
-        releaseWakeLock();
-        exitImmersiveMode();
+        startAnimationLoop();
       }
+      requestWakeLock();
+      resetImmersiveTimer();
+    } else {
+      stopAnimationLoop();
+      clearCompletionTimeout();
+      releaseWakeLock();
+      exitImmersiveMode();
+    }
+  } else {
+    // Naturally completed Study Block: restore idle with subject, mode, and note ready
+    // rather than restoring an expired running countdown that would immediately re-complete.
+    state.selectedLabel = stamp.label || state.labels[0];
+    state.selectedMode = stamp.mode || null;
+    state.sessionNoteDraft = stamp.note || "";
+    elements.sessionNoteInput.value = state.sessionNoteDraft;
+  }
 
-      renderAll();
-    },
+  renderAll();
+  showToast("Undid " + stamp.label + " · " + Core.fmtSessionDur(stamp.durationSeconds), {
+    durationMs: TOAST_INFO_DURATION_MS,
   });
 }
 
@@ -1480,53 +1571,6 @@ function addCustomLabel(rawInput, feedbackElement) {
       scrollActiveSubjectPillIntoView();
     });
   }
-  return true;
-}
-
-function renameLabel(oldLabel, rawNewName) {
-  const trimmed = rawNewName.trim();
-  if (trimmed.length === 0) {
-    setFeedback(elements.settingsLabelFeedback, "Enter a subject name.", "error");
-    return false;
-  }
-  if (trimmed === oldLabel) {
-    setFeedback(elements.settingsLabelFeedback, "", "");
-    return true;
-  }
-  if (
-    trimmed.toLowerCase() !== oldLabel.toLowerCase() &&
-    Core.hasLabelCaseInsensitive(state.labels, trimmed)
-  ) {
-    setFeedback(elements.settingsLabelFeedback, "That subject already exists.", "error");
-    return false;
-  }
-
-  state.labels = state.labels.map(function (label) {
-    return label === oldLabel ? trimmed : label;
-  });
-  state.labelTargets = Core.syncLabelTargetsOnRename(state.labelTargets, oldLabel, trimmed);
-  saveLabels(state.labels);
-  saveLabelTargets(state.labelTargets);
-
-  if (state.selectedLabel === oldLabel) {
-    state.selectedLabel = trimmed;
-  }
-  if (state.activeSession !== null && state.activeSession.label === oldLabel) {
-    state.activeSession = Object.assign({}, state.activeSession, { label: trimmed });
-    saveActiveSession(state.activeSession);
-  }
-  if (state.blockComplete !== null && state.blockComplete.label === oldLabel) {
-    state.blockComplete.label = trimmed;
-  }
-  if (state.logFilterSubject === oldLabel) {
-    state.logFilterSubject = trimmed;
-  }
-
-  setFeedback(elements.settingsLabelFeedback, "", "");
-  renderLabels();
-  renderTimerLive(Date.now());
-  renderSubjectBreakdown();
-  renderStudyLog();
   return true;
 }
 
@@ -1923,6 +1967,8 @@ function isAnyDialogOpen() {
     !elements.shortcutsBackdrop.hidden ||
     !elements.presetsBackdrop.hidden ||
     !elements.durationBackdrop.hidden ||
+    !elements.sessionDialogBackdrop.hidden ||
+    !elements.ticketBackdrop.hidden ||
     !elements.onboardingBackdrop.hidden
   );
 }
@@ -2545,6 +2591,599 @@ function closeConfirmDialog() {
 }
 
 // ==========================================================================
+// 7c. Manual Session Entry & Edit Modal
+// ==========================================================================
+function renderManualSessionMode() {
+  for (let i = 0; i < elements.manualModeButtons.length; i += 1) {
+    const btn = elements.manualModeButtons[i];
+    const mode = btn.getAttribute("data-manual-mode");
+    btn.setAttribute("aria-pressed", mode === state.manualSessionMode ? "true" : "false");
+  }
+}
+
+function renderManualDurationChips() {
+  const current = String(elements.manualSessionMinutes.value || "").trim();
+  for (let i = 0; i < elements.manualDurationChips.length; i += 1) {
+    const chip = elements.manualDurationChips[i];
+    const val = chip.getAttribute("data-manual-duration");
+    chip.classList.toggle("is-active", val === current);
+  }
+}
+
+function populateManualSubjectOptions(selectedSubject) {
+  elements.manualSessionSubject.textContent = "";
+  const options = state.labels.slice();
+  if (selectedSubject && !Core.hasLabelCaseInsensitive(options, selectedSubject)) {
+    options.push(selectedSubject);
+  }
+  for (let i = 0; i < options.length; i += 1) {
+    const opt = document.createElement("option");
+    opt.value = options[i];
+    opt.textContent = options[i];
+    if (options[i] === selectedSubject) {
+      opt.selected = true;
+    }
+    elements.manualSessionSubject.appendChild(opt);
+  }
+}
+
+function openSessionDialog(sessionToEdit) {
+  state.dialogLastFocus = document.activeElement;
+  setFeedback(elements.manualSessionFeedback, "", "");
+
+  if (sessionToEdit && sessionToEdit.id) {
+    state.editingSessionId = sessionToEdit.id;
+    elements.sessionDialogTitle.textContent = "Edit session";
+    elements.manualSessionSaveButton.textContent = "Save changes";
+    populateManualSubjectOptions(sessionToEdit.label);
+    elements.manualSessionDate.value = sessionToEdit.date;
+    elements.manualSessionMinutes.value = String(
+      Math.max(1, Math.round(sessionToEdit.durationSeconds / 60))
+    );
+    state.manualSessionMode = Core.normalizeSessionMode(sessionToEdit.mode);
+    elements.manualSessionNote.value = Core.normalizeSessionNote(sessionToEdit.note);
+  } else {
+    state.editingSessionId = null;
+    elements.sessionDialogTitle.textContent = "Log session";
+    elements.manualSessionSaveButton.textContent = "Save session";
+    const defaultLabel = state.selectedLabel || state.labels[0] || "General";
+    populateManualSubjectOptions(defaultLabel);
+    elements.manualSessionDate.value = getLocalDateString(new Date());
+    elements.manualSessionMinutes.value = "45";
+    state.manualSessionMode = state.selectedMode || null;
+    elements.manualSessionNote.value = "";
+  }
+
+  renderManualSessionMode();
+  renderManualDurationChips();
+  elements.sessionDialogBackdrop.hidden = false;
+  elements.manualSessionMinutes.focus();
+  elements.manualSessionMinutes.select();
+}
+
+function closeSessionDialog() {
+  if (elements.sessionDialogBackdrop.hidden) {
+    return;
+  }
+  elements.sessionDialogBackdrop.hidden = true;
+  state.editingSessionId = null;
+  if (state.dialogLastFocus && typeof state.dialogLastFocus.focus === "function") {
+    state.dialogLastFocus.focus();
+  }
+  state.dialogLastFocus = null;
+}
+
+function submitManualSessionForm(event) {
+  event.preventDefault();
+  const payload = {
+    label: elements.manualSessionSubject.value,
+    date: elements.manualSessionDate.value,
+    durationMinutes: elements.manualSessionMinutes.value,
+    mode: state.manualSessionMode,
+    note: elements.manualSessionNote.value,
+  };
+
+  if (state.editingSessionId) {
+    let existingIndex = -1;
+    for (let i = 0; i < state.sessions.length; i += 1) {
+      if (state.sessions[i].id === state.editingSessionId) {
+        existingIndex = i;
+        break;
+      }
+    }
+    if (existingIndex === -1) {
+      setFeedback(elements.manualSessionFeedback, "That session no longer exists.", "error");
+      return;
+    }
+
+    const updatedResult = Core.updateSessionRecord(state.sessions[existingIndex], payload);
+    if (!updatedResult.valid) {
+      setFeedback(elements.manualSessionFeedback, updatedResult.error, "error");
+      return;
+    }
+
+    state.sessions[existingIndex] = updatedResult.session;
+    invalidateTodayLoggedCache();
+    persistSessionPut(updatedResult.session);
+    closeSessionDialog();
+    renderAll();
+    showToast(
+      "Updated " + updatedResult.session.label + " · " + Core.fmtSessionDur(updatedResult.session.durationSeconds),
+      { durationMs: TOAST_INFO_DURATION_MS }
+    );
+    return;
+  }
+
+  const createdResult = Core.createManualSessionRecord(payload, {
+    crypto: window.crypto,
+    nowMs: Date.now(),
+  });
+  if (!createdResult.valid) {
+    setFeedback(elements.manualSessionFeedback, createdResult.error, "error");
+    return;
+  }
+
+  state.sessions.push(createdResult.session);
+  invalidateTodayLoggedCache();
+  persistSessionPut(createdResult.session);
+  closeSessionDialog();
+  renderAll();
+  maybeRequestPersistentStorage();
+  showToast(
+    "Logged " + createdResult.session.label + " · " + Core.fmtSessionDur(createdResult.session.durationSeconds),
+    { durationMs: TOAST_INFO_DURATION_MS }
+  );
+}
+
+// ==========================================================================
+// 7d. Daily Study Ticket (Shareable Client-Side Canvas PNG)
+// ==========================================================================
+function getResolvedTheme() {
+  const attr = document.documentElement.getAttribute("data-theme");
+  if (attr === "light" || attr === "dark") {
+    return attr;
+  }
+  if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) {
+    return "light";
+  }
+  return "dark";
+}
+
+function revokeTicketObjectUrl() {
+  if (state.ticketObjectUrl) {
+    try {
+      URL.revokeObjectURL(state.ticketObjectUrl);
+    } catch (err) {
+      // Ignore revoke errors
+    }
+    state.ticketObjectUrl = "";
+  }
+}
+
+function drawRoundedRectPath(ctx, x, y, width, height, radius) {
+  const r = Math.min(radius, width / 2, height / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + width, y, x + width, y + height, r);
+  ctx.arcTo(x + width, y + height, x, y + height, r);
+  ctx.arcTo(x, y + height, x, y, r);
+  ctx.arcTo(x, y, x + width, y, r);
+  ctx.closePath();
+}
+
+function truncateCanvasText(ctx, text, maxWidth) {
+  if (ctx.measureText(text).width <= maxWidth) {
+    return text;
+  }
+  let truncated = text;
+  while (truncated.length > 1 && ctx.measureText(truncated + "…").width > maxWidth) {
+    truncated = truncated.slice(0, -1);
+  }
+  return truncated + "…";
+}
+
+function drawCadenceLogoMark(ctx, x, y, size) {
+  const scale = size / 64;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+
+  // Rounded badge (#181A1D) matching favicon.svg
+  drawRoundedRectPath(ctx, 0, 0, 64, 64, 16);
+  ctx.fillStyle = "#181A1D";
+  ctx.fill();
+
+  // Open C-clock arc (#E84A27) from +37.5° to -37.5° going CCW (major arc)
+  const startAngle = (-37.5 * Math.PI) / 180;
+  const endAngle = (37.5 * Math.PI) / 180;
+  ctx.beginPath();
+  ctx.arc(32, 32, 19, startAngle, endAngle, true);
+  ctx.strokeStyle = "#E84A27";
+  ctx.lineWidth = 8;
+  ctx.lineCap = "butt";
+  ctx.stroke();
+
+  // Minute & hour hands
+  ctx.strokeStyle = "#E84A27";
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(32, 32);
+  ctx.lineTo(32, 20.5);
+  ctx.moveTo(32, 32);
+  ctx.lineTo(39.45, 27.7);
+  ctx.stroke();
+
+  // Center pivot dot
+  ctx.beginPath();
+  ctx.arc(32, 32, 2.3, 0, Math.PI * 2);
+  ctx.fillStyle = "#E84A27";
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawTicketDivider(ctx, x1, x2, y, color, dashed) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  if (dashed) {
+    ctx.setLineDash([8, 8]);
+  }
+  ctx.beginPath();
+  ctx.moveTo(x1, y);
+  ctx.lineTo(x2, y);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function renderStudyTicketCanvas(ticketData, themeMode) {
+  const isLight = themeMode === "light";
+  const palette = isLight
+    ? {
+        bg: "#F4F1EA",
+        surface: "#FCFBF8",
+        surface2: "#EDE8DC",
+        border: "#DCD6C8",
+        dash: "#C9C1B0",
+        text: "#161616",
+        muted: "#6A665E",
+        accent: "#C43C1A",
+        accentSoft: "rgba(196, 60, 26, 0.10)",
+      }
+    : {
+        bg: "#111214",
+        surface: "#181A1D",
+        surface2: "#22252A",
+        border: "#2B2F36",
+        dash: "#343842",
+        text: "#F2EFE9",
+        muted: "#8E9197",
+        accent: "#E84A27",
+        accentSoft: "rgba(232, 74, 39, 0.14)",
+      };
+
+  const width = 960;
+  const subjectCount = Math.max(0, ticketData.topSubjects.length);
+  const subjectsBlockHeight = subjectCount > 0 ? 74 + subjectCount * 78 : 80;
+  const examBadgeHeight = ticketData.examBadgeText ? 74 : 0;
+  const height = 740 + examBadgeHeight + subjectsBlockHeight;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+
+  const monoFont = '"Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
+  const sansFont = '"Geist", system-ui, -apple-system, sans-serif';
+
+  // Outer desk backdrop
+  ctx.fillStyle = palette.bg;
+  ctx.fillRect(0, 0, width, height);
+
+  // Printed receipt sheet
+  const padX = 56;
+  const padY = 56;
+  const cardX = padX;
+  const cardY = padY;
+  const cardW = width - padX * 2;
+  const cardH = height - padY * 2;
+
+  drawRoundedRectPath(ctx, cardX, cardY, cardW, cardH, 24);
+  ctx.fillStyle = palette.surface;
+  ctx.fill();
+  ctx.strokeStyle = palette.border;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  const innerX = cardX + 56;
+  const innerRight = cardX + cardW - 56;
+  const innerW = innerRight - innerX;
+  let y = cardY + 56;
+
+  // Header: Cadence C-clock mark + "CADENCE" + human-readable date
+  drawCadenceLogoMark(ctx, innerX, y, 48);
+
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = palette.text;
+  ctx.font = "600 22px " + monoFont;
+  ctx.textAlign = "left";
+  ctx.fillText("CADENCE", innerX + 64, y + 25);
+
+  ctx.fillStyle = palette.muted;
+  ctx.font = "500 20px " + monoFont;
+  ctx.textAlign = "right";
+  ctx.fillText(ticketData.dateLabel, innerRight, y + 25);
+
+  y += 82;
+  drawTicketDivider(ctx, innerX, innerRight, y, palette.dash, true);
+  y += 40;
+
+  // Optional Exam Countdown Badge
+  if (ticketData.examBadgeText) {
+    ctx.font = "600 18px " + monoFont;
+    const badgeText = truncateCanvasText(ctx, ticketData.examBadgeText, innerW - 44);
+    const badgeW = Math.min(innerW, ctx.measureText(badgeText).width + 36);
+    const badgeH = 44;
+    drawRoundedRectPath(ctx, innerX, y, badgeW, badgeH, 999);
+    ctx.fillStyle = palette.accentSoft;
+    ctx.fill();
+    ctx.strokeStyle = palette.accent;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.fillStyle = palette.accent;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(badgeText, innerX + 18, y + badgeH / 2 + 1);
+    y += 74;
+  }
+
+  // Scope label
+  ctx.fillStyle = palette.muted;
+  ctx.font = "600 18px " + monoFont;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.fillText(ticketData.scopeLabel, innerX, y);
+  y += 34;
+
+  // Oversized monospace total study time
+  ctx.fillStyle = palette.text;
+  ctx.font = "600 124px " + monoFont;
+  ctx.fillText(ticketData.totalFormatted, innerX - 4, y);
+  y += 148;
+
+  // Goal progress bar
+  const barH = 14;
+  const fillFraction = Math.min(1, ticketData.goalSeconds > 0 ? ticketData.totalSeconds / ticketData.goalSeconds : 0);
+  drawRoundedRectPath(ctx, innerX, y, innerW, barH, 999);
+  ctx.fillStyle = palette.surface2;
+  ctx.fill();
+  if (fillFraction > 0) {
+    drawRoundedRectPath(ctx, innerX, y, Math.max(barH, innerW * fillFraction), barH, 999);
+    ctx.fillStyle = palette.accent;
+    ctx.fill();
+  }
+  y += 32;
+
+  // Goal completion + streak row
+  ctx.font = "500 22px " + monoFont;
+  ctx.fillStyle = palette.text;
+  ctx.textAlign = "left";
+  ctx.fillText(
+    "Goal " + ticketData.goalRatioText + " (" + ticketData.goalPercent + "%)",
+    innerX,
+    y
+  );
+
+  if (ticketData.streakDays >= 1) {
+    ctx.textAlign = "right";
+    ctx.fillStyle = palette.accent;
+    ctx.fillText(ticketData.streakDays + "d streak", innerRight, y);
+  }
+  y += 56;
+
+  drawTicketDivider(ctx, innerX, innerRight, y, palette.dash, true);
+  y += 40;
+
+  // Top Subjects section
+  ctx.textAlign = "left";
+  ctx.fillStyle = palette.muted;
+  ctx.font = "600 17px " + monoFont;
+  ctx.fillText(
+    ticketData.scope === "today" ? "SUBJECTS TODAY" : "TOP SUBJECTS · 7D",
+    innerX,
+    y
+  );
+
+  const countLabel = formatSessionCount(ticketData.sessionCount);
+  ctx.textAlign = "right";
+  ctx.fillText(countLabel.toUpperCase(), innerRight, y);
+  y += 42;
+
+  if (subjectCount === 0) {
+    ctx.textAlign = "left";
+    ctx.fillStyle = palette.muted;
+    ctx.font = "500 24px " + sansFont;
+    ctx.fillText("No logged sessions yet", innerX, y);
+    y += 46;
+  } else {
+    for (let i = 0; i < ticketData.topSubjects.length; i += 1) {
+      const row = ticketData.topSubjects[i];
+      const inkHex = isLight ? row.lightHex : row.darkHex;
+
+      // Dot + subject name
+      ctx.beginPath();
+      ctx.arc(innerX + 8, y + 14, 7, 0, Math.PI * 2);
+      ctx.fillStyle = inkHex;
+      ctx.fill();
+
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      ctx.fillStyle = palette.text;
+      ctx.font = "500 26px " + sansFont;
+      const safeName = truncateCanvasText(ctx, row.label, innerW - 180);
+      ctx.fillText(safeName, innerX + 28, y);
+
+      ctx.textAlign = "right";
+      ctx.font = "600 24px " + monoFont;
+      ctx.fillStyle = palette.text;
+      ctx.fillText(row.formatted, innerRight, y + 2);
+
+      // Subject Ink bar
+      const subBarY = y + 40;
+      const subBarH = 8;
+      drawRoundedRectPath(ctx, innerX, subBarY, innerW, subBarH, 999);
+      ctx.fillStyle = palette.surface2;
+      ctx.fill();
+
+      const subW = Math.max(subBarH, innerW * Math.min(1, Math.max(0.03, row.fraction)));
+      drawRoundedRectPath(ctx, innerX, subBarY, subW, subBarH, 999);
+      ctx.fillStyle = inkHex;
+      ctx.fill();
+
+      y += 78;
+    }
+  }
+
+  // Footer
+  const footerY = cardY + cardH - 86;
+  drawTicketDivider(ctx, innerX, innerRight, footerY - 22, palette.dash, true);
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = palette.muted;
+  ctx.font = "500 20px " + monoFont;
+  ctx.fillText(ticketData.footerText, width / 2, footerY + 18);
+
+  return canvas;
+}
+
+function renderTicketThemeButtons() {
+  for (let i = 0; i < elements.ticketThemeButtons.length; i += 1) {
+    const btn = elements.ticketThemeButtons[i];
+    const theme = btn.getAttribute("data-ticket-theme");
+    btn.setAttribute("aria-pressed", theme === state.ticketTheme ? "true" : "false");
+  }
+}
+
+async function generateAndPreviewTicket() {
+  if (!state.ticketData) {
+    return;
+  }
+  renderTicketThemeButtons();
+
+  // Wait briefly for self-hosted fonts so canvas typography matches the UI.
+  if (document.fonts && document.fonts.ready) {
+    try {
+      await Promise.race([
+        document.fonts.ready,
+        new Promise(function (resolve) {
+          window.setTimeout(resolve, 400);
+        }),
+      ]);
+    } catch (err) {
+      // Proceed with fallback fonts if font loading throws.
+    }
+  }
+
+  const canvas = renderStudyTicketCanvas(state.ticketData, state.ticketTheme);
+  revokeTicketObjectUrl();
+  state.ticketBlob = null;
+
+  if (typeof canvas.toBlob === "function") {
+    await new Promise(function (resolve) {
+      canvas.toBlob(function (blob) {
+        if (blob) {
+          state.ticketBlob = blob;
+          state.ticketObjectUrl = URL.createObjectURL(blob);
+          elements.ticketPreviewImg.src = state.ticketObjectUrl;
+        } else {
+          elements.ticketPreviewImg.src = canvas.toDataURL("image/png");
+        }
+        resolve();
+      }, "image/png");
+    });
+  } else {
+    elements.ticketPreviewImg.src = canvas.toDataURL("image/png");
+  }
+}
+
+function openStudyTicketDialog() {
+  state.dialogLastFocus = document.activeElement;
+  state.ticketTheme = getResolvedTheme();
+  state.ticketData = Core.buildStudyTicketData({
+    sessions: state.sessions,
+    labels: state.labels,
+    goalMinutes: state.goalMinutes,
+    exam: state.exam,
+    referenceDate: new Date(),
+  });
+  setFeedback(elements.ticketFeedback, "", "");
+  renderTicketThemeButtons();
+  elements.ticketBackdrop.hidden = false;
+  elements.ticketDownloadButton.focus();
+  generateAndPreviewTicket().catch(function () {
+    setFeedback(elements.ticketFeedback, "Could not render ticket preview.", "error");
+  });
+}
+
+function closeStudyTicketDialog() {
+  if (elements.ticketBackdrop.hidden) {
+    return;
+  }
+  elements.ticketBackdrop.hidden = true;
+  revokeTicketObjectUrl();
+  state.ticketBlob = null;
+  if (state.dialogLastFocus && typeof state.dialogLastFocus.focus === "function") {
+    state.dialogLastFocus.focus();
+  }
+  state.dialogLastFocus = null;
+}
+
+function downloadStudyTicket() {
+  const src = state.ticketObjectUrl || elements.ticketPreviewImg.src;
+  if (!src) {
+    return;
+  }
+  const dateKey = (state.ticketData && state.ticketData.dateKey) || getLocalDateString(new Date());
+  const link = document.createElement("a");
+  link.href = src;
+  link.download = "cadence-ticket-" + dateKey + ".png";
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setFeedback(elements.ticketFeedback, "Downloaded PNG.", "success");
+}
+
+async function copyStudyTicketImage() {
+  if (
+    !state.ticketBlob ||
+    typeof ClipboardItem === "undefined" ||
+    !navigator.clipboard ||
+    typeof navigator.clipboard.write !== "function"
+  ) {
+    setFeedback(
+      elements.ticketFeedback,
+      "Copy isn't supported in this browser — use Download PNG instead.",
+      "error"
+    );
+    return;
+  }
+
+  try {
+    const item = new ClipboardItem({ "image/png": state.ticketBlob });
+    await navigator.clipboard.write([item]);
+    setFeedback(elements.ticketFeedback, "Copied image to clipboard.", "success");
+  } catch (err) {
+    setFeedback(
+      elements.ticketFeedback,
+      "Copy was blocked — use Download PNG instead.",
+      "error"
+    );
+  }
+}
+
+// ==========================================================================
 // 8. Rendering
 // ==========================================================================
 function setFeedback(element, message, type) {
@@ -2777,7 +3416,7 @@ function scrollActiveSubjectPillIntoView(options) {
 }
 
 function createSubjectDot(subjectName) {
-  const ink = Core.getSubjectInk(subjectName);
+  const ink = Core.getSubjectInk(subjectName, state.labels);
   const dot = document.createElement("span");
   dot.className = "subject-dot";
   dot.setAttribute("data-ink", ink.id);
@@ -2855,7 +3494,7 @@ function renderLabels() {
     }
   }
 
-  // Settings subject rows (subject name + dot, weekly target box, rename, delete)
+  // Settings subject rows (Subject Ink dot + name, weekly target input, delete button)
   elements.settingsLabelsList.textContent = "";
   for (let i = 0; i < state.labels.length; i += 1) {
     const labelText = state.labels[i];
@@ -2889,65 +3528,6 @@ function renderLabels() {
       }
     });
 
-    const renameBtn = document.createElement("button");
-    renameBtn.type = "button";
-    renameBtn.className = "icon-btn icon-btn-sm";
-    renameBtn.setAttribute("aria-label", "Rename subject " + labelText);
-    renameBtn.appendChild(createPencilIcon());
-    renameBtn.addEventListener("click", function () {
-      if (row.querySelector(".manage-label-rename-input")) {
-        return;
-      }
-      const renameInput = document.createElement("input");
-      renameInput.type = "text";
-      renameInput.className = "text-input manage-label-rename-input";
-      renameInput.value = labelText;
-      renameInput.maxLength = 40;
-      renameInput.autocomplete = "off";
-      renameInput.setAttribute("aria-label", "New name for " + labelText);
-      renameInput.style.flex = "1 1 auto";
-      renameInput.style.minWidth = "0";
-      renameInput.style.height = "34px";
-      renameInput.style.minHeight = "34px";
-
-      let finished = false;
-      const cancelRename = function () {
-        if (finished) {
-          return;
-        }
-        finished = true;
-        setFeedback(elements.settingsLabelFeedback, "", "");
-        row.replaceChild(nameSpan, renameInput);
-        renameBtn.focus();
-      };
-      const commitRename = function () {
-        if (finished) {
-          return;
-        }
-        finished = true;
-        const ok = renameLabel(labelText, renameInput.value);
-        if (!ok && row.contains(renameInput)) {
-          row.replaceChild(nameSpan, renameInput);
-        }
-      };
-
-      renameInput.addEventListener("keydown", function (event) {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          commitRename();
-        } else if (event.key === "Escape") {
-          event.preventDefault();
-          event.stopPropagation();
-          cancelRename();
-        }
-      });
-      renameInput.addEventListener("blur", commitRename);
-
-      row.replaceChild(renameInput, nameSpan);
-      renameInput.focus();
-      renameInput.select();
-    });
-
     const deleteBtn = document.createElement("button");
     deleteBtn.type = "button";
     deleteBtn.className = "icon-btn icon-btn-sm icon-btn-delete";
@@ -2968,7 +3548,6 @@ function renderLabels() {
 
     row.appendChild(nameSpan);
     row.appendChild(targetInput);
-    row.appendChild(renameBtn);
     row.appendChild(deleteBtn);
     elements.settingsLabelsList.appendChild(row);
   }
@@ -3111,7 +3690,7 @@ function setTimerStatusDisplay(text, subjectNameForInk) {
     elements.timerStatusText.textContent = text;
     state.lastRenderedStatusText = text;
   }
-  const inkId = subjectNameForInk ? Core.getSubjectInk(subjectNameForInk).id : "";
+  const inkId = subjectNameForInk ? Core.getSubjectInk(subjectNameForInk, state.labels).id : "";
   if (state.lastRenderedStatusInk !== inkId) {
     if (inkId) {
       elements.timerStatusDot.setAttribute("data-ink", inkId);
@@ -3173,9 +3752,16 @@ function renderTimerLive(nowMs) {
 
   setRingClassFlag("break", "is-break", "lastRenderedIsBreak", false);
 
-  // Block Complete calm transition state (ring stays filled at 00:00).
+  // Study Stamp debrief state (ring stays filled for block, shows logged time for stopwatch).
   if (state.blockComplete !== null) {
     setRingState("idle");
+    const todayStatsDone = getTodaySecondsWithLive(referenceNow);
+    const dailyGoalSecondsDone = state.goalMinutes * 60;
+    const doneRing = Core.calculateDailyGoalRingProgress(
+      todayStatsDone.loggedMs,
+      0,
+      dailyGoalSecondsDone * 1000
+    );
     setRingClassFlag("overtime", "is-overtime", "lastRenderedIsOvertime", false);
     setArcOffset(elements.ringProgressArc, "0", "lastRenderedProgressOffset");
     setArcOffset(
@@ -3190,19 +3776,24 @@ function renderTimerLive(nowMs) {
       ? state.blockComplete.label + " · " + doneModeLabel
       : state.blockComplete.label;
     setTimerStatusDisplay(doneContext, state.blockComplete.label);
-    if (state.lastRenderedClockText !== "00:00") {
-      elements.timerDisplay.textContent = "00:00";
-      elements.timerDisplay.classList.remove("is-long");
-      state.lastRenderedClockText = "00:00";
+
+    const stampClock =
+      state.blockComplete.kind === "stopwatch"
+        ? Core.formatClockDisplay(state.blockComplete.durationSeconds * 1000)
+        : { text: "00:00", isLong: false };
+    if (state.lastRenderedClockText !== stampClock.text) {
+      elements.timerDisplay.textContent = stampClock.text;
+      elements.timerDisplay.classList.toggle("is-long", stampClock.isLong);
+      state.lastRenderedClockText = stampClock.text;
     }
-    const todayStatsDone = getTodaySecondsWithLive(referenceNow);
-    const ratioDone = Core.fmtRatio(todayStatsDone.totalSeconds, state.goalMinutes * 60);
+    const ratioDone = Core.fmtRatio(todayStatsDone.totalSeconds, dailyGoalSecondsDone);
     if (state.lastRenderedMetaText !== ratioDone) {
       elements.timerRingMeta.textContent = ratioDone;
       elements.panelGoalRatioButton.textContent = ratioDone;
       state.lastRenderedMetaText = ratioDone;
     }
-    updateDocumentTitle("00:00");
+    setGoalBar(doneRing.baseFraction, doneRing.isOvertime, doneRing.overtimeFraction);
+    updateDocumentTitle(stampClock.text);
     return;
   }
 
@@ -3341,12 +3932,50 @@ function renderTimerControls() {
   elements.blockCompletePanel.hidden = !isComplete;
 
   if (isComplete) {
-    elements.blockCompleteSummary.textContent =
-      Core.fmtSessionDur(state.blockComplete.durationSeconds) +
-      " logged · " +
-      state.blockComplete.label;
-    elements.takeBreakButton.textContent =
-      "Take " + state.blockComplete.breakMinutes + "m break";
+    const stamp = state.blockComplete;
+    const ink = Core.getSubjectInk(stamp.label, state.labels);
+    elements.stampEyebrow.textContent =
+      stamp.kind === "block" ? "Block stamped" : "Session logged";
+    elements.stampSubjectDot.setAttribute("data-ink", ink.id);
+    elements.stampSubjectName.textContent = stamp.label;
+
+    const modeLabel = Core.formatSessionModeLabel(stamp.mode);
+    if (modeLabel) {
+      elements.stampModeBadge.textContent = modeLabel;
+      elements.stampModeBadge.hidden = false;
+    } else {
+      elements.stampModeBadge.textContent = "";
+      elements.stampModeBadge.hidden = true;
+    }
+
+    elements.stampDuration.textContent = Core.fmtSessionDur(stamp.durationSeconds);
+
+    const todayLogged = getTodayLoggedSeconds(getLocalDateString(new Date()));
+    const goalSeconds = state.goalMinutes * 60;
+    const goalProgress = Core.calculateDailyGoalRingProgress(
+      todayLogged * 1000,
+      0,
+      goalSeconds * 1000
+    );
+    elements.stampGoalRatio.textContent = Core.fmtRatio(todayLogged, goalSeconds);
+    elements.stampGoalFill.style.width = (goalProgress.baseFraction * 100).toFixed(1) + "%";
+    elements.stampGoalOvertimeFill.style.width =
+      (goalProgress.isOvertime ? goalProgress.overtimeFraction * 100 : 0).toFixed(1) + "%";
+
+    const streakDays = Core.calculateStreak(state.sessions, state.goalMinutes);
+    if (streakDays >= 1) {
+      elements.stampStreak.textContent = streakDays + "d streak";
+      elements.stampStreak.hidden = false;
+    } else {
+      elements.stampStreak.textContent = "";
+      elements.stampStreak.hidden = true;
+    }
+
+    for (let i = 0; i < elements.stampBreakButtons.length; i += 1) {
+      const btn = elements.stampBreakButtons[i];
+      const mins = Number(btn.getAttribute("data-break-minutes"));
+      btn.classList.toggle("is-recommended", mins === stamp.breakMinutes);
+    }
     return;
   }
 
@@ -3418,9 +4047,21 @@ function createSessionRowElement(session) {
   durationEl.className = "session-duration tabular-nums";
   durationEl.textContent = Core.fmtSessionDur(session.durationSeconds);
 
+  const editBtn = document.createElement("button");
+  editBtn.type = "button";
+  editBtn.className = "icon-btn icon-btn-sm session-action-btn";
+  editBtn.setAttribute(
+    "aria-label",
+    "Edit " + session.label + " session (" + durationEl.textContent + ")"
+  );
+  editBtn.appendChild(createPencilIcon());
+  editBtn.addEventListener("click", function () {
+    openSessionDialog(session);
+  });
+
   const deleteBtn = document.createElement("button");
   deleteBtn.type = "button";
-  deleteBtn.className = "icon-btn icon-btn-delete session-delete-btn";
+  deleteBtn.className = "icon-btn icon-btn-sm icon-btn-delete session-delete-btn";
   deleteBtn.setAttribute(
     "aria-label",
     "Delete " + session.label + " session (" + durationEl.textContent + ")"
@@ -3431,6 +4072,7 @@ function createSessionRowElement(session) {
   });
 
   right.appendChild(durationEl);
+  right.appendChild(editBtn);
   right.appendChild(deleteBtn);
 
   row.appendChild(main);
@@ -3460,12 +4102,12 @@ function renderTodayAndStreak() {
   elements.panelTodayTotal.textContent = totalFormatted;
 
   elements.panelSessionsList.textContent = "";
-  if (todaySessions.length === 0) {
-    elements.panelTodayEmpty.hidden = false;
-    elements.panelSessionsList.hidden = true;
-  } else {
-    elements.panelTodayEmpty.hidden = true;
-    elements.panelSessionsList.hidden = false;
+  const hasTodaySessions = todaySessions.length > 0;
+  elements.panelTodayEmpty.hidden = hasTodaySessions;
+  elements.panelSessionsList.hidden = !hasTodaySessions;
+  elements.panelShareTicketButton.hidden = !hasTodaySessions;
+  elements.panelLogSessionFooterBtn.hidden = !hasTodaySessions;
+  if (hasTodaySessions) {
     for (let i = 0; i < todaySessions.length; i += 1) {
       elements.panelSessionsList.appendChild(createSessionRowElement(todaySessions[i]));
     }
@@ -3828,6 +4470,8 @@ function renderWeeklyChart() {
     svg.appendChild(goalLine);
   }
 
+  let selectedTooltipText = "";
+
   for (let i = 0; i < entries.length; i += 1) {
     const entry = entries[i];
     const centerX = padSide + slotWidth * i + slotWidth / 2;
@@ -3835,11 +4479,31 @@ function renderWeeklyChart() {
     const rawHeight = (entry.seconds / scaleMax) * plotHeight;
     const barHeight = entry.seconds > 0 ? Math.max(4, rawHeight) : 2;
     const barY = baselineY - barHeight;
+    const readoutText = entry.labelInfo.fullDate + " — " + Core.fmtHours(entry.seconds);
+    const isSelected = state.selectedChartDate === entry.dateString;
+    if (isSelected) {
+      selectedTooltipText = readoutText;
+    }
 
     const group = document.createElementNS(SVG_NS, "g");
+    group.setAttribute("class", isSelected ? "chart-bar-group is-selected" : "chart-bar-group");
+    group.setAttribute("tabindex", "0");
+    group.setAttribute("role", "button");
+    group.setAttribute("data-date", entry.dateString);
+    group.setAttribute("aria-label", readoutText);
+
     const tooltip = document.createElementNS(SVG_NS, "title");
-    tooltip.textContent = entry.labelInfo.fullDate + ": " + Core.fmtHours(entry.seconds);
+    tooltip.textContent = readoutText;
     group.appendChild(tooltip);
+
+    // Full-slot transparent hit target so small/zero bars remain easy to tap on touch screens.
+    const hitRect = document.createElementNS(SVG_NS, "rect");
+    hitRect.setAttribute("class", "chart-bar-hit");
+    hitRect.setAttribute("x", String((padSide + slotWidth * i).toFixed(1)));
+    hitRect.setAttribute("y", String(padTop));
+    hitRect.setAttribute("width", String(slotWidth.toFixed(1)));
+    hitRect.setAttribute("height", String((plotHeight + 38).toFixed(1)));
+    group.appendChild(hitRect);
 
     const rect = document.createElementNS(SVG_NS, "rect");
     let rectClass = "chart-bar";
@@ -3884,7 +4548,46 @@ function renderWeeklyChart() {
     numText.textContent = entry.labelInfo.dayNumber;
     group.appendChild(numText);
 
+    const showHoverTooltip = function () {
+      elements.chartTooltip.textContent = readoutText;
+      elements.chartTooltip.hidden = false;
+    };
+    const restoreTooltip = function () {
+      if (selectedTooltipText) {
+        elements.chartTooltip.textContent = selectedTooltipText;
+        elements.chartTooltip.hidden = false;
+      } else {
+        elements.chartTooltip.textContent = "";
+        elements.chartTooltip.hidden = true;
+      }
+    };
+    const toggleSelectBar = function () {
+      state.selectedChartDate =
+        state.selectedChartDate === entry.dateString ? "" : entry.dateString;
+      renderWeeklyChart();
+    };
+
+    group.addEventListener("mouseenter", showHoverTooltip);
+    group.addEventListener("mouseleave", restoreTooltip);
+    group.addEventListener("focus", showHoverTooltip);
+    group.addEventListener("blur", restoreTooltip);
+    group.addEventListener("click", toggleSelectBar);
+    group.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        toggleSelectBar();
+      }
+    });
+
     svg.appendChild(group);
+  }
+
+  if (selectedTooltipText) {
+    elements.chartTooltip.textContent = selectedTooltipText;
+    elements.chartTooltip.hidden = false;
+  } else {
+    elements.chartTooltip.textContent = "";
+    elements.chartTooltip.hidden = true;
   }
 
   elements.weeklyChartContainer.textContent = "";
@@ -3984,9 +4687,55 @@ function renderStudyLog() {
   }
 }
 
+function renderExamPace() {
+  const pace = Core.calculateExamPaceProjection(state.sessions, state.exam, new Date());
+  if (!pace) {
+    elements.insightsExamPace.hidden = true;
+    elements.insightsExamPaceText.textContent = "";
+    return;
+  }
+  elements.insightsExamPaceText.textContent = pace.text;
+  elements.insightsExamPace.hidden = false;
+}
+
 function renderInsights() {
   renderExamCountdown();
+  const hasSessions = state.sessions.length > 0;
+
+  elements.insightsEmptyCard.hidden = hasSessions;
+  elements.insightsShareTicketButton.hidden = !hasSessions;
+  elements.insightsKpiGrid.hidden = !hasSessions;
+  elements.heatmapPanel.hidden = !hasSessions;
+  elements.chartPanel.hidden = !hasSessions;
+  elements.studyLogPanel.hidden = !hasSessions;
+
+  if (!hasSessions) {
+    elements.insightsExamPace.hidden = true;
+    elements.subjectBreakdownPanel.hidden = true;
+    elements.sessionModesPanel.hidden = true;
+
+    const countdown = Core.getExamCountdown(state.exam);
+    if (countdown) {
+      let runwayText = "";
+      if (countdown.status === "upcoming") {
+        const dayWord = countdown.daysRemaining === 1 ? "day" : "days";
+        runwayText = countdown.daysRemaining + " " + dayWord + " until " + countdown.name;
+      } else if (countdown.status === "today") {
+        runwayText = countdown.name + " is today";
+      } else {
+        runwayText = countdown.name + " · Target date passed";
+      }
+      elements.insightsEmptyExam.textContent = runwayText;
+      elements.insightsEmptyExam.hidden = false;
+    } else {
+      elements.insightsEmptyExam.textContent = "";
+      elements.insightsEmptyExam.hidden = true;
+    }
+    return;
+  }
+
   renderKpiCards();
+  renderExamPace();
   renderHeatmap();
   renderSubjectBreakdown();
   renderSessionModes();
@@ -4077,6 +4826,27 @@ function setupEventListeners() {
   elements.viewFullLogButton.addEventListener("click", function () {
     switchView("insights", { scrollToStudyLog: true });
   });
+
+  // Manual session entry triggers
+  elements.panelLogSessionEmptyBtn.addEventListener("click", function () {
+    openSessionDialog(null);
+  });
+  elements.panelLogSessionFooterBtn.addEventListener("click", function () {
+    openSessionDialog(null);
+  });
+  elements.logSessionButton.addEventListener("click", function () {
+    openSessionDialog(null);
+  });
+  elements.insightsEmptyLogBtn.addEventListener("click", function () {
+    openSessionDialog(null);
+  });
+  elements.insightsEmptyStartBtn.addEventListener("click", function () {
+    switchView("focus");
+  });
+
+  // Study Ticket triggers
+  elements.insightsShareTicketButton.addEventListener("click", openStudyTicketDialog);
+  elements.panelShareTicketButton.addEventListener("click", openStudyTicketDialog);
 
   // Timer mode segmented toggle (Stopwatch | Study Block)
   for (let i = 0; i < elements.timerModeButtons.length; i += 1) {
@@ -4215,12 +4985,13 @@ function setupEventListeners() {
   elements.finishTimerButton.addEventListener("click", function () {
     finishSession({ completedBlock: false });
   });
-  elements.takeBreakButton.addEventListener("click", function () {
-    if (state.blockComplete) {
-      startBreak(state.blockComplete.breakMinutes);
-    }
-  });
+  for (let i = 0; i < elements.stampBreakButtons.length; i += 1) {
+    elements.stampBreakButtons[i].addEventListener("click", function () {
+      startBreak(this.getAttribute("data-break-minutes"));
+    });
+  }
   elements.keepGoingButton.addEventListener("click", keepGoingFromBlockComplete);
+  elements.blockCompleteUndoButton.addEventListener("click", undoBlockComplete);
   elements.blockCompleteDoneButton.addEventListener("click", dismissBlockComplete);
   elements.skipBreakButton.addEventListener("click", function () {
     finishBreak(false);
@@ -4441,6 +5212,52 @@ function setupEventListeners() {
     }
   });
 
+  // Manual Session Entry & Edit dialog
+  elements.sessionDialogCloseButton.addEventListener("click", closeSessionDialog);
+  elements.manualSessionCancelButton.addEventListener("click", closeSessionDialog);
+  elements.sessionDialogBackdrop.addEventListener("click", function (event) {
+    if (event.target === elements.sessionDialogBackdrop) {
+      closeSessionDialog();
+    }
+  });
+  elements.manualSessionForm.addEventListener("submit", submitManualSessionForm);
+  elements.manualSessionMinutes.addEventListener("input", renderManualDurationChips);
+  for (let i = 0; i < elements.manualDurationChips.length; i += 1) {
+    elements.manualDurationChips[i].addEventListener("click", function () {
+      elements.manualSessionMinutes.value = this.getAttribute("data-manual-duration");
+      renderManualDurationChips();
+      setFeedback(elements.manualSessionFeedback, "", "");
+    });
+  }
+  for (let i = 0; i < elements.manualModeButtons.length; i += 1) {
+    elements.manualModeButtons[i].addEventListener("click", function () {
+      const choice = Core.normalizeSessionMode(this.getAttribute("data-manual-mode"));
+      state.manualSessionMode = state.manualSessionMode === choice ? null : choice;
+      renderManualSessionMode();
+    });
+  }
+
+  // Daily Study Ticket preview dialog
+  elements.ticketCloseButton.addEventListener("click", closeStudyTicketDialog);
+  elements.ticketBackdrop.addEventListener("click", function (event) {
+    if (event.target === elements.ticketBackdrop) {
+      closeStudyTicketDialog();
+    }
+  });
+  for (let i = 0; i < elements.ticketThemeButtons.length; i += 1) {
+    elements.ticketThemeButtons[i].addEventListener("click", function () {
+      state.ticketTheme = this.getAttribute("data-ticket-theme") === "light" ? "light" : "dark";
+      setFeedback(elements.ticketFeedback, "", "");
+      generateAndPreviewTicket().catch(function () {
+        setFeedback(elements.ticketFeedback, "Could not render ticket preview.", "error");
+      });
+    });
+  }
+  elements.ticketDownloadButton.addEventListener("click", downloadStudyTicket);
+  elements.ticketCopyButton.addEventListener("click", function () {
+    copyStudyTicketImage();
+  });
+
   // Confirm dialog
   elements.confirmCancelButton.addEventListener("click", closeConfirmDialog);
   elements.confirmOkButton.addEventListener("click", function () {
@@ -4462,6 +5279,16 @@ function setupEventListeners() {
 
     if (event.key === "Escape") {
       if (!elements.onboardingBackdrop.hidden) {
+        return;
+      }
+      if (!elements.ticketBackdrop.hidden) {
+        event.preventDefault();
+        closeStudyTicketDialog();
+        return;
+      }
+      if (!elements.sessionDialogBackdrop.hidden) {
+        event.preventDefault();
+        closeSessionDialog();
         return;
       }
       if (!elements.durationBackdrop.hidden) {
