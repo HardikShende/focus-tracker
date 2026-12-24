@@ -2658,6 +2658,13 @@ body[data-hydrated="pending"] #panel-today-total {
 }
 
 /* Full Study Log */
+.study-log-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
 .log-filter-pills {
   display: flex;
   align-items: center;
@@ -2665,13 +2672,85 @@ body[data-hydrated="pending"] #panel-today-total {
   overflow-x: auto;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
-  margin-bottom: 16px;
+  min-width: 0;
+}
+
+.log-date-filter-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.log-date-input {
+  height: 30px;
+  width: auto;
+  min-width: 142px;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: var(--radius-control);
+  background-color: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  color-scheme: inherit;
+}
+
+.log-date-clear {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.study-log-empty-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 20px 0;
+}
+
+.study-log-pagination {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.study-log-show-more {
+  width: 100%;
+  justify-content: center;
+}
+
+.session-lock-note {
+  margin: -2px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.manual-session-form .text-input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 @media (min-width: 768px) {
+  .study-log-controls {
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
   .log-filter-pills {
     flex-wrap: wrap;
     overflow-x: visible;
+    flex: 1 1 auto;
+  }
+
+  .study-log-show-more {
+    width: auto;
+    min-width: 220px;
   }
 }
 

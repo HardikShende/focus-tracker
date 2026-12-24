@@ -14,6 +14,8 @@ const TOAST_UNDO_DURATION_MS = 6000;
 const TOAST_INFO_DURATION_MS = 3000;
 const IMMERSIVE_IDLE_DELAY_MS = 3000;
 const NOTE_SAVE_DEBOUNCE_MS = 300;
+const LOG_INITIAL_LIMIT = 15;
+const LOG_PAGE_STEP = 20;
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const RING_RADIUS = 158;
@@ -163,8 +165,14 @@ const elements = {
   studyLogPanel: document.getElementById("study-log-panel"),
   studyLogCount: document.getElementById("study-log-count"),
   logFilterPills: document.getElementById("log-filter-pills"),
+  logDateFilter: document.getElementById("log-date-filter"),
+  logDateClear: document.getElementById("log-date-clear"),
+  studyLogEmptyWrap: document.getElementById("study-log-empty-wrap"),
   studyLogEmpty: document.getElementById("study-log-empty"),
+  studyLogClearDateEmpty: document.getElementById("study-log-clear-date-empty"),
   studyLogGroups: document.getElementById("study-log-groups"),
+  studyLogPagination: document.getElementById("study-log-pagination"),
+  studyLogShowMore: document.getElementById("study-log-show-more"),
 
   // Settings view
   goalHoursInput: document.getElementById("goal-hours-input"),
@@ -269,7 +277,9 @@ const elements = {
   manualSessionSubject: document.getElementById("manual-session-subject"),
   manualSessionDate: document.getElementById("manual-session-date"),
   manualSessionMinutes: document.getElementById("manual-session-minutes"),
+  manualDurationChipsWrap: document.getElementById("manual-duration-chips"),
   manualDurationChips: document.querySelectorAll("[data-manual-duration]"),
+  manualSessionLockNote: document.getElementById("manual-session-lock-note"),
   manualModeButtons: document.querySelectorAll("[data-manual-mode]"),
   manualSessionNote: document.getElementById("manual-session-note"),
   manualSessionFeedback: document.getElementById("manual-session-feedback"),
@@ -373,6 +383,8 @@ const state = {
     customGoalMinutes: 0,
   },
   logFilterSubject: "all",
+  logFilterDate: "",
+  logVisibleLimit: LOG_INITIAL_LIMIT,
   selectedChartDate: "",
   editingSessionId: null,
   editingLabelName: null,
@@ -3292,7 +3304,10 @@ function openSessionDialog(sessionToEdit) {
   state.dialogLastFocus = document.activeElement;
   setFeedback(elements.manualSessionFeedback, "", "");
 
-  if (sessionToEdit && sessionToEdit.id) {
+  const isEditing = Boolean(sessionToEdit && sessionToEdit.id);
+  const isEditingTimed = isEditing && !Core.isOfflineSession(sessionToEdit);
+
+  if (isEditing) {
     state.editingSessionId = sessionToEdit.id;
     elements.sessionDialogTitle.textContent = "Edit session";
     elements.manualSessionSaveButton.textContent = "Save changes";
@@ -3315,11 +3330,20 @@ function openSessionDialog(sessionToEdit) {
     elements.manualSessionNote.value = "";
   }
 
+  elements.manualSessionDate.disabled = isEditingTimed;
+  elements.manualSessionMinutes.disabled = isEditingTimed;
+  elements.manualDurationChipsWrap.hidden = isEditingTimed;
+  elements.manualSessionLockNote.hidden = !isEditingTimed;
+
   renderManualSessionMode();
   renderManualDurationChips();
   elements.sessionDialogBackdrop.hidden = false;
-  elements.manualSessionMinutes.focus();
-  elements.manualSessionMinutes.select();
+  if (isEditingTimed) {
+    elements.manualSessionSubject.focus();
+  } else {
+    elements.manualSessionMinutes.focus();
+    elements.manualSessionMinutes.select();
+  }
 }
 
 function closeSessionDialog() {
@@ -3357,7 +3381,15 @@ function submitManualSessionForm(event) {
       return;
     }
 
-    const updatedResult = Core.updateSessionRecord(state.sessions[existingIndex], payload);
+    const existing = state.sessions[existingIndex];
+    const patch = Core.isOfflineSession(existing)
+      ? payload
+      : {
+          label: payload.label,
+          mode: payload.mode,
+          note: payload.note,
+        };
+    const updatedResult = Core.updateSessionRecord(existing, patch);
     if (!updatedResult.valid) {
       setFeedback(elements.manualSessionFeedback, updatedResult.error, "error");
       return;
@@ -3443,41 +3475,39 @@ function truncateCanvasText(ctx, text, maxWidth) {
   return truncated + "…";
 }
 
-function drawCadenceLogoMark(ctx, x, y, size) {
+function drawCadenceLogoMark(ctx, x, y, size, color) {
   const scale = size / 64;
+  const fill = color || "#E04F2E";
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(scale, scale);
 
-  // Rounded badge (#181A1D) matching favicon.svg
-  drawRoundedRectPath(ctx, 0, 0, 64, 64, 16);
-  ctx.fillStyle = "#181A1D";
+  // Three evenly spaced concentric C-arcs open on the right (-60° to +60° mouth)
+  const startAngle = (-60 * Math.PI) / 180;
+  const endAngle = (60 * Math.PI) / 180;
+  const radii = [25, 18, 11];
+  ctx.strokeStyle = fill;
+  ctx.lineWidth = 4.2;
+  ctx.lineCap = "butt";
+  for (let i = 0; i < radii.length; i += 1) {
+    ctx.beginPath();
+    ctx.arc(32, 32, radii[i], startAngle, endAngle, true);
+    ctx.stroke();
+  }
+
+  // Tapered tempo needle diagonally up-right at 45° (1:30 clock position)
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.moveTo(30.80, 30.80);
+  ctx.lineTo(33.20, 33.20);
+  ctx.lineTo(49.89, 15.25);
+  ctx.lineTo(48.75, 14.11);
+  ctx.closePath();
   ctx.fill();
 
-  // Open C-clock arc (#E84A27) from +37.5° to -37.5° going CCW (major arc)
-  const startAngle = (-37.5 * Math.PI) / 180;
-  const endAngle = (37.5 * Math.PI) / 180;
+  // Solid circular center pivot dot
   ctx.beginPath();
-  ctx.arc(32, 32, 19, startAngle, endAngle, true);
-  ctx.strokeStyle = "#E84A27";
-  ctx.lineWidth = 8;
-  ctx.lineCap = "butt";
-  ctx.stroke();
-
-  // Minute & hour hands
-  ctx.strokeStyle = "#E84A27";
-  ctx.lineWidth = 2.6;
-  ctx.beginPath();
-  ctx.moveTo(32, 32);
-  ctx.lineTo(32, 20.5);
-  ctx.moveTo(32, 32);
-  ctx.lineTo(39.45, 27.7);
-  ctx.stroke();
-
-  // Center pivot dot
-  ctx.beginPath();
-  ctx.arc(32, 32, 2.3, 0, Math.PI * 2);
-  ctx.fillStyle = "#E84A27";
+  ctx.arc(32, 32, 4.2, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.restore();
@@ -3562,8 +3592,8 @@ function renderStudyTicketCanvas(ticketData, themeMode) {
   const innerW = innerRight - innerX;
   let y = cardY + 56;
 
-  // Header: Cadence C-clock mark + "CADENCE" + human-readable date
-  drawCadenceLogoMark(ctx, innerX, y, 48);
+  // Header: Cadence concentric C logo mark + "CADENCE" + human-readable date
+  drawCadenceLogoMark(ctx, innerX, y, 48, palette.accent);
 
   ctx.textBaseline = "middle";
   ctx.fillStyle = palette.text;
@@ -5685,7 +5715,10 @@ function renderStudyLog() {
   allPill.textContent = "All";
   allPill.setAttribute("aria-pressed", state.logFilterSubject === "all" ? "true" : "false");
   allPill.addEventListener("click", function () {
-    state.logFilterSubject = "all";
+    if (state.logFilterSubject !== "all") {
+      state.logFilterSubject = "all";
+      state.logVisibleLimit = LOG_INITIAL_LIMIT;
+    }
     renderStudyLog();
   });
   elements.logFilterPills.appendChild(allPill);
@@ -5698,14 +5731,25 @@ function renderStudyLog() {
     pill.textContent = subjectName;
     pill.setAttribute("aria-pressed", state.logFilterSubject === subjectName ? "true" : "false");
     pill.addEventListener("click", function () {
-      state.logFilterSubject = subjectName;
+      if (state.logFilterSubject !== subjectName) {
+        state.logFilterSubject = subjectName;
+        state.logVisibleLimit = LOG_INITIAL_LIMIT;
+      }
       renderStudyLog();
     });
     elements.logFilterPills.appendChild(pill);
   }
 
+  const hasDateFilter = Core.isValidDateString(state.logFilterDate);
+  if (elements.logDateFilter.value !== (hasDateFilter ? state.logFilterDate : "")) {
+    elements.logDateFilter.value = hasDateFilter ? state.logFilterDate : "";
+  }
+  elements.logDateClear.hidden = !hasDateFilter;
+
   const grouped = Core.groupSessionsForLog(state.sessions, {
     subject: state.logFilterSubject,
+    date: hasDateFilter ? state.logFilterDate : "",
+    limit: state.logVisibleLimit,
     referenceDate: new Date(),
   });
 
@@ -5713,15 +5757,27 @@ function renderStudyLog() {
   elements.studyLogGroups.textContent = "";
 
   if (grouped.groups.length === 0) {
-    elements.studyLogEmpty.hidden = false;
-    elements.studyLogEmpty.textContent =
-      state.logFilterSubject === "all"
-        ? "No sessions logged yet"
-        : "No sessions for " + state.logFilterSubject;
+    elements.studyLogEmptyWrap.hidden = false;
+    elements.studyLogPagination.hidden = true;
+    if (hasDateFilter) {
+      const formattedDate = Core.formatReadableDate(state.logFilterDate);
+      elements.studyLogEmpty.textContent =
+        state.logFilterSubject === "all"
+          ? "No sessions logged on " + formattedDate
+          : "No " + state.logFilterSubject + " sessions logged on " + formattedDate;
+      elements.studyLogClearDateEmpty.hidden = false;
+    } else {
+      elements.studyLogEmpty.textContent =
+        state.logFilterSubject === "all"
+          ? "No sessions logged yet"
+          : "No sessions for " + state.logFilterSubject;
+      elements.studyLogClearDateEmpty.hidden = true;
+    }
     return;
   }
 
-  elements.studyLogEmpty.hidden = true;
+  elements.studyLogEmptyWrap.hidden = true;
+  elements.studyLogClearDateEmpty.hidden = true;
 
   for (let i = 0; i < grouped.groups.length; i += 1) {
     const group = grouped.groups[i];
@@ -5751,6 +5807,14 @@ function renderStudyLog() {
     section.appendChild(header);
     section.appendChild(list);
     elements.studyLogGroups.appendChild(section);
+  }
+
+  if (grouped.remainingCount > 0) {
+    elements.studyLogPagination.hidden = false;
+    elements.studyLogShowMore.textContent =
+      "Show more (" + grouped.remainingCount + " remaining)";
+  } else {
+    elements.studyLogPagination.hidden = true;
   }
 }
 
@@ -6458,6 +6522,26 @@ function setupEventListeners() {
 
   elements.viewFullLogButton.addEventListener("click", function () {
     switchView("insights", { scrollToStudyLog: true });
+  });
+
+  // Study Log date filter & pagination
+  const clearLogDateFilter = function () {
+    state.logFilterDate = "";
+    state.logVisibleLimit = LOG_INITIAL_LIMIT;
+    elements.logDateFilter.value = "";
+    renderStudyLog();
+  };
+  elements.logDateFilter.addEventListener("change", function () {
+    const raw = elements.logDateFilter.value.trim();
+    state.logFilterDate = Core.isValidDateString(raw) ? raw : "";
+    state.logVisibleLimit = LOG_INITIAL_LIMIT;
+    renderStudyLog();
+  });
+  elements.logDateClear.addEventListener("click", clearLogDateFilter);
+  elements.studyLogClearDateEmpty.addEventListener("click", clearLogDateFilter);
+  elements.studyLogShowMore.addEventListener("click", function () {
+    state.logVisibleLimit += LOG_PAGE_STEP;
+    renderStudyLog();
   });
 
   // Manual (offline) session entry triggers

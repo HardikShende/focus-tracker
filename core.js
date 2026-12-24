@@ -1999,16 +1999,22 @@
     return sameYear ? base : base + ", " + localDate.getFullYear();
   }
 
-  // Group stored sessions by date (newest first) with optional subject filtering.
+  // Group stored sessions by date (newest first) with optional subject/date filtering and pagination.
   function groupSessionsForLog(sessions, options) {
     const opts = options || {};
     const subjectFilter = typeof opts.subject === "string" ? opts.subject : "all";
+    const dateFilter =
+      typeof opts.date === "string" && isValidDateString(opts.date.trim())
+        ? opts.date.trim()
+        : "";
+    const limit =
+      typeof opts.limit === "number" && Number.isFinite(opts.limit) && opts.limit >= 1
+        ? Math.floor(opts.limit)
+        : null;
     const referenceDate = opts.referenceDate || new Date();
     const sourceList = Array.isArray(sessions) ? sessions : [];
 
-    const buckets = Object.create(null);
-    let totalMatchingCount = 0;
-
+    const matching = [];
     for (let i = 0; i < sourceList.length; i += 1) {
       const session = sourceList[i];
       if (!session || !isValidDateString(session.date)) {
@@ -2017,7 +2023,29 @@
       if (subjectFilter !== "all" && session.label !== subjectFilter) {
         continue;
       }
-      totalMatchingCount += 1;
+      if (dateFilter !== "" && session.date !== dateFilter) {
+        continue;
+      }
+      matching.push(session);
+    }
+
+    // Sort newest date first, then newest createdAt first.
+    matching.sort(function (a, b) {
+      const dateCmp = b.date.localeCompare(a.date);
+      if (dateCmp !== 0) {
+        return dateCmp;
+      }
+      return (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
+    });
+
+    const totalMatchingCount = matching.length;
+    const visibleSessions = limit !== null ? matching.slice(0, limit) : matching;
+    const visibleCount = visibleSessions.length;
+    const remainingCount = Math.max(0, totalMatchingCount - visibleCount);
+
+    const buckets = Object.create(null);
+    for (let i = 0; i < visibleSessions.length; i += 1) {
+      const session = visibleSessions[i];
       if (!buckets[session.date]) {
         buckets[session.date] = [];
       }
@@ -2031,9 +2059,7 @@
     const groups = [];
     for (let i = 0; i < dates.length; i += 1) {
       const dateStr = dates[i];
-      const daySessions = buckets[dateStr].slice().sort(function (a, b) {
-        return b.createdAt - a.createdAt;
-      });
+      const daySessions = buckets[dateStr];
       groups.push({
         date: dateStr,
         headerLabel: formatStudyLogDateHeader(dateStr, referenceDate),
@@ -2046,6 +2072,8 @@
     return {
       groups: groups,
       totalMatchingCount: totalMatchingCount,
+      visibleCount: visibleCount,
+      remainingCount: remainingCount,
     };
   }
 
@@ -2475,6 +2503,54 @@
     }
 
     const patch = rawPatch && typeof rawPatch === "object" ? rawPatch : {};
+    const offline = isOfflineSession(existingSession);
+
+    if (!offline) {
+      // Timed sessions strictly lock duration, date, createdAt, and startedAtOriginal.
+      const label =
+        patch.label !== undefined && typeof patch.label === "string"
+          ? patch.label.trim()
+          : existingSession.label;
+      if (label.length === 0) {
+        return { valid: false, error: "Choose a subject." };
+      }
+      if (label.length > 40) {
+        return { valid: false, error: "Subject name must be 40 characters or fewer." };
+      }
+
+      const mode =
+        patch.mode !== undefined
+          ? normalizeSessionMode(patch.mode)
+          : normalizeSessionMode(existingSession.mode);
+      const note =
+        patch.note !== undefined
+          ? normalizeSessionNote(patch.note).trim().slice(0, 240)
+          : normalizeSessionNote(existingSession.note).trim().slice(0, 240);
+
+      const updated = {
+        id: existingSession.id,
+        date: existingSession.date,
+        label: label,
+        durationSeconds: existingSession.durationSeconds,
+        createdAt: existingSession.createdAt,
+        mode: mode,
+        note: note,
+      };
+
+      if (
+        typeof existingSession.startedAtOriginal === "number" &&
+        Number.isFinite(existingSession.startedAtOriginal) &&
+        existingSession.startedAtOriginal >= 0
+      ) {
+        updated.startedAtOriginal = existingSession.startedAtOriginal;
+      }
+
+      return {
+        valid: true,
+        session: updated,
+      };
+    }
+
     const mergedInput = {
       label: patch.label !== undefined ? patch.label : existingSession.label,
       date: patch.date !== undefined ? patch.date : existingSession.date,
@@ -2500,6 +2576,7 @@
       createdAt: existingSession.createdAt,
       mode: val.mode,
       note: val.note,
+      source: "offline",
     };
 
     if (
@@ -2508,10 +2585,6 @@
       existingSession.startedAtOriginal >= 0
     ) {
       updated.startedAtOriginal = existingSession.startedAtOriginal;
-    }
-
-    if (isOfflineSession(existingSession)) {
-      updated.source = "offline";
     }
 
     return {

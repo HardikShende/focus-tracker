@@ -2458,3 +2458,138 @@ describe("Pass 3: Cross-tab sync guards", () => {
     expect(core.isCrossTabSyncMessage({ type: "sync", sourceId: "tab-b" }, "tab-a")).toBe(true);
   });
 });
+
+describe("Final polish: locked timed-session edits and Study Log date filter/pagination", () => {
+  it("locks durationSeconds and date when editing timed sessions while allowing label/mode/note edits", () => {
+    const timed = {
+      id: "timed-lock-1",
+      date: "2026-12-20",
+      label: "DBMS",
+      durationSeconds: 45, // intentionally < 60s to prove exact preservation
+      createdAt: 1_700_000_045_000,
+      startedAtOriginal: 1_700_000_000_000,
+      mode: "learn",
+      note: "ER diagrams",
+    };
+
+    const edited = core.updateSessionRecord(timed, {
+      label: "Operating Systems",
+      mode: "revise",
+      note: "Paging notes",
+      durationMinutes: 120,
+      date: "2026-12-25",
+    });
+    expect(edited.valid).toBe(true);
+    expect(edited.session.label).toBe("Operating Systems");
+    expect(edited.session.mode).toBe("revise");
+    expect(edited.session.note).toBe("Paging notes");
+    expect(edited.session.durationSeconds).toBe(45);
+    expect(edited.session.date).toBe("2026-12-20");
+    expect(edited.session.createdAt).toBe(1_700_000_045_000);
+    expect(edited.session.startedAtOriginal).toBe(1_700_000_000_000);
+    expect(core.isOfflineSession(edited.session)).toBe(false);
+
+    // Rejects empty subject on timed session edit
+    expect(core.updateSessionRecord(timed, { label: "   " }).valid).toBe(false);
+  });
+
+  it("still updates durationSeconds and date normally when editing offline sessions", () => {
+    const offline = core.createManualSessionRecord(
+      {
+        label: "Math",
+        date: "2026-12-19",
+        durationMinutes: 45,
+        mode: "practice",
+        note: "Calculus",
+      },
+      { nowMs: 1_700_000_100_000 }
+    ).session;
+
+    const edited = core.updateSessionRecord(offline, {
+      label: "Aptitude",
+      date: "2026-12-21",
+      durationMinutes: 90,
+      mode: "revise",
+      note: "Probability",
+    });
+    expect(edited.valid).toBe(true);
+    expect(edited.session.label).toBe("Aptitude");
+    expect(edited.session.date).toBe("2026-12-21");
+    expect(edited.session.durationSeconds).toBe(5400);
+    expect(edited.session.mode).toBe("revise");
+    expect(edited.session.note).toBe("Probability");
+    expect(edited.session.source).toBe("offline");
+  });
+
+  it("filters Study Log by exact date (combined with subject) and paginates newest-first with remainingCount", () => {
+    const refDate = new Date(2026, 11, 24, 12, 0, 0, 0);
+    const sessions = [];
+    // Create 22 sessions across several dates (newest = s22 on 2026-12-24)
+    for (let i = 1; i <= 22; i += 1) {
+      const day = i <= 8 ? "2026-12-22" : i <= 15 ? "2026-12-23" : "2026-12-24";
+      sessions.push({
+        id: "s" + i,
+        date: day,
+        label: i % 2 === 0 ? "DBMS" : "Math",
+        durationSeconds: 1800,
+        createdAt: i * 1000,
+      });
+    }
+
+    // Default page cap of 15 sessions
+    const page1 = core.groupSessionsForLog(sessions, {
+      subject: "all",
+      limit: 15,
+      referenceDate: refDate,
+    });
+    expect(page1.totalMatchingCount).toBe(22);
+    expect(page1.visibleCount).toBe(15);
+    expect(page1.remainingCount).toBe(7);
+    expect(page1.groups[0].date).toBe("2026-12-24");
+    expect(page1.groups[0].sessions[0].id).toBe("s22");
+
+    // Expand by +20 (limit = 35)
+    const page2 = core.groupSessionsForLog(sessions, {
+      subject: "all",
+      limit: 35,
+      referenceDate: refDate,
+    });
+    expect(page2.visibleCount).toBe(22);
+    expect(page2.remainingCount).toBe(0);
+
+    // Date filter alone
+    const dec23 = core.groupSessionsForLog(sessions, {
+      subject: "all",
+      date: "2026-12-23",
+      limit: 15,
+      referenceDate: refDate,
+    });
+    expect(dec23.totalMatchingCount).toBe(7);
+    expect(dec23.visibleCount).toBe(7);
+    expect(dec23.remainingCount).toBe(0);
+    expect(dec23.groups).toHaveLength(1);
+    expect(dec23.groups[0].date).toBe("2026-12-23");
+
+    // Date + subject filter combined
+    const dec23Dbms = core.groupSessionsForLog(sessions, {
+      subject: "DBMS",
+      date: "2026-12-23",
+      limit: 15,
+      referenceDate: refDate,
+    });
+    expect(dec23Dbms.totalMatchingCount).toBe(3); // s10, s12, s14
+    expect(dec23Dbms.groups[0].sessions.map((s) => s.id)).toEqual(["s14", "s12", "s10"]);
+
+    // Date with no sessions
+    const emptyDate = core.groupSessionsForLog(sessions, {
+      subject: "all",
+      date: "2026-12-10",
+      limit: 15,
+      referenceDate: refDate,
+    });
+    expect(emptyDate.totalMatchingCount).toBe(0);
+    expect(emptyDate.visibleCount).toBe(0);
+    expect(emptyDate.remainingCount).toBe(0);
+    expect(emptyDate.groups).toEqual([]);
+  });
+});

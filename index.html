@@ -49,11 +49,11 @@
     <aside class="sidebar" aria-label="Primary navigation">
       <div class="sidebar-brand">
         <svg class="brand-mark" viewBox="0 0 64 64" width="24" height="24" aria-hidden="true">
-          <rect width="64" height="64" rx="16" fill="#181A1D"></rect>
-          <path d="M 47.07 20.43 A 19 19 0 1 0 47.07 43.57" fill="none" stroke="#E84A27" stroke-width="8" stroke-linecap="butt"></path>
-          <line x1="32" y1="32" x2="32" y2="20.5" stroke="#E84A27" stroke-width="2.6" stroke-linecap="butt"></line>
-          <line x1="32" y1="32" x2="39.45" y2="27.7" stroke="#E84A27" stroke-width="2.6" stroke-linecap="butt"></line>
-          <circle cx="32" cy="32" r="2.3" fill="#E84A27"></circle>
+          <path d="M 44.50 10.35 A 25 25 0 1 0 44.50 53.65" fill="none" stroke="var(--accent)" stroke-width="4.2" stroke-linecap="butt"></path>
+          <path d="M 41.00 16.41 A 18 18 0 1 0 41.00 47.59" fill="none" stroke="var(--accent)" stroke-width="4.2" stroke-linecap="butt"></path>
+          <path d="M 37.50 22.47 A 11 11 0 1 0 37.50 41.53" fill="none" stroke="var(--accent)" stroke-width="4.2" stroke-linecap="butt"></path>
+          <polygon points="30.80,30.80 33.20,33.20 49.89,15.25 48.75,14.11" fill="var(--accent)"></polygon>
+          <circle cx="32" cy="32" r="4.2" fill="var(--accent)"></circle>
         </svg>
         <span class="brand-name">Cadence</span>
       </div>
@@ -704,12 +704,43 @@
                 + Log offline session
               </button>
             </div>
-            <div id="log-filter-pills" class="log-filter-pills" role="group" aria-label="Filter study log by subject">
-              <!-- Populated by app.js -->
+            <div class="study-log-controls">
+              <div id="log-filter-pills" class="log-filter-pills" role="group" aria-label="Filter study log by subject">
+                <!-- Populated by app.js -->
+              </div>
+              <div class="log-date-filter-wrap">
+                <input
+                  type="date"
+                  id="log-date-filter"
+                  class="text-input log-date-input tabular-nums"
+                  aria-label="Filter study log by date"
+                >
+                <button
+                  type="button"
+                  id="log-date-clear"
+                  class="btn btn-quiet btn-compact log-date-clear"
+                  hidden
+                >Clear</button>
+              </div>
             </div>
-            <p id="study-log-empty" class="empty-state" hidden>No sessions logged yet</p>
+            <div id="study-log-empty-wrap" class="study-log-empty-wrap" hidden>
+              <p id="study-log-empty" class="empty-state">No sessions logged yet</p>
+              <button
+                type="button"
+                id="study-log-clear-date-empty"
+                class="btn btn-secondary btn-compact"
+                hidden
+              >Clear date</button>
+            </div>
             <div id="study-log-groups" class="study-log-groups">
               <!-- Populated by app.js -->
+            </div>
+            <div id="study-log-pagination" class="study-log-pagination" hidden>
+              <button
+                type="button"
+                id="study-log-show-more"
+                class="btn btn-secondary btn-compact study-log-show-more tabular-nums"
+              >Show more</button>
             </div>
           </section>
         </div>
@@ -1406,12 +1437,13 @@
           </label>
         </div>
 
-        <div class="manual-duration-chips" role="group" aria-label="Quick durations">
+        <div id="manual-duration-chips" class="manual-duration-chips" role="group" aria-label="Quick durations">
           <button type="button" class="duration-chip tabular-nums" data-manual-duration="25">25m</button>
           <button type="button" class="duration-chip tabular-nums" data-manual-duration="45">45m</button>
           <button type="button" class="duration-chip tabular-nums" data-manual-duration="60">60m</button>
           <button type="button" class="duration-chip tabular-nums" data-manual-duration="90">90m</button>
         </div>
+        <p id="manual-session-lock-note" class="session-lock-note" hidden>Duration and date are locked for timed sessions.</p>
 
         <div class="custom-field">
           <span class="custom-field-label">Mode (optional)</span>
