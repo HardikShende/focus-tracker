@@ -55,7 +55,7 @@
   const VALID_TIMER_MODES = ["stopwatch", "countdown"];
   const COUNTDOWN_PRESETS_MINUTES = [25, 50, 90, 180];
   const DEFAULT_COUNTDOWN_MINUTES = 50;
-  const HEATMAP_DEFAULT_WEEKS = 16;
+  const HEATMAP_DEFAULT_WEEKS = 26;
   const HEATMAP_WEEKS = 38;
   const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -1847,8 +1847,8 @@
     return 4;
   }
 
-  // Adaptive heatmap span: 16 weeks by default, expanding automatically up to
-  // 38 weeks only when logged sessions exist older than the 16-week window.
+  // Adaptive heatmap span: 26 weeks (~6 months) by default, expanding automatically up to
+  // 38 weeks only when logged sessions exist older than the 26-week window.
   function getHeatmapWeeksCount(sessions, referenceDate) {
     const list = Array.isArray(sessions) ? sessions : [];
     const today = referenceDate ? new Date(referenceDate.getTime()) : new Date();
@@ -1887,7 +1887,7 @@
     return Math.max(HEATMAP_DEFAULT_WEEKS, Math.min(HEATMAP_WEEKS, neededWeeks));
   }
 
-  // Builds a Monday-aligned heatmap grid (default 16w, expanding up to 38w for older history).
+  // Builds a Monday-aligned heatmap grid (default 26w, expanding up to 38w for older history).
   function buildHeatmapGrid(sessions, referenceDate, numWeeks) {
     const weeksCount =
       typeof numWeeks === "number" && numWeeks >= 1
@@ -2300,14 +2300,16 @@
     return Math.max(1, Math.min(windowSize, daysSinceFirst));
   }
 
-  // Format non-zero hour quantities so tiny values show "<0.1h" instead of rounding to "0h".
+  // Format non-zero durations using exact Xh Ym / Xm format, with "<1m" for tiny non-zero values.
   function formatNonZeroHours(totalSeconds) {
     const safe = Math.max(0, Number(totalSeconds) || 0);
     if (safe <= 0) {
       return "0h";
     }
-    const roundedValue = fmtHourValue(safe);
-    return roundedValue === "0" ? "<0.1h" : roundedValue + "h";
+    if (safe < 60) {
+      return "<1m";
+    }
+    return fmtHours(safe);
   }
 
   // Rolling daily average using elapsed days since the first logged session (clamped 1..numDays).

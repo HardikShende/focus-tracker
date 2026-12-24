@@ -1780,9 +1780,9 @@ describe("Stage 4B: distinct active inks, Day-1 behind suppression, Exam Pace, m
     expect(projection).not.toBeNull();
     expect(projection.gated).toBe(false);
     expect(projection.daysRemaining).toBe(142);
-    expect(projection.paceLabel).toBe("4.2h/day");
+    expect(projection.paceLabel).toBe("4h 12m/day");
     expect(projection.projectedHours).toBe(596);
-    expect(projection.text).toBe("At 4.2h/day avg: ~596 study hours before UPSC Prelims");
+    expect(projection.text).toBe("At 4h 12m/day avg: ~596 study hours before UPSC Prelims");
 
     // New user on Day 3 logging 2h/day across 3 consecutive days -> elapsed window is 3 days (not diluted by 7).
     const dayThreePace = core.calculateExamPaceProjection(
@@ -1811,7 +1811,7 @@ describe("Stage 4B: distinct active inks, Day-1 behind suppression, Exam Pace, m
       refDate
     );
     expect(minPace.gated).toBe(false);
-    expect(minPace.paceLabel).toBe("0.1h/day");
+    expect(minPace.paceLabel).toBe("8m/day");
 
     expect(core.calculateExamPaceProjection([], exam, refDate)).toBeNull();
     expect(core.calculateExamPaceProjection(sessions, null, refDate)).toBeNull();
@@ -1820,31 +1820,41 @@ describe("Stage 4B: distinct active inks, Day-1 behind suppression, Exam Pace, m
     expect(core.calculateExamPaceProjection(sessions, { name: "Past Exam", date: "2026-12-20" }, refDate)).toBeNull();
   });
 
-  it("computes Daily Average using elapsed days since first session and shows <0.1h for tiny non-zero totals", () => {
+  it("computes Daily Average using elapsed days since first session with exact Xh Ym / Xm format and <1m fallback", () => {
     const refDate = new Date(2026, 11, 23, 12, 0, 0, 0);
 
     // No sessions -> 0h
     expect(core.calculateDailyAverage([], refDate, 7).label).toBe("0h");
 
-    // Day 1: 20 minutes (1200s) -> elapsedWindowDays = 1 -> 0.3h (never diluted to 0h by / 7)
+    // Day 1: 15 minutes (900s) -> elapsedWindowDays = 1 -> "15m" (matches Last 7 Days)
+    const dayOneFifteen = core.calculateDailyAverage(
+      [{ id: "d15", date: "2026-12-23", label: "Math", durationSeconds: 900, createdAt: 1 }],
+      refDate,
+      7
+    );
+    expect(dayOneFifteen.elapsedWindowDays).toBe(1);
+    expect(dayOneFifteen.label).toBe("15m");
+    expect(dayOneFifteen.label).toBe(core.fmtHours(900));
+
+    // Day 1: 20 minutes (1200s) -> elapsedWindowDays = 1 -> "20m"
     const dayOneAvg = core.calculateDailyAverage(
       [{ id: "d1", date: "2026-12-23", label: "Math", durationSeconds: 1200, createdAt: 1 }],
       refDate,
       7
     );
     expect(dayOneAvg.elapsedWindowDays).toBe(1);
-    expect(dayOneAvg.label).toBe("0.3h");
+    expect(dayOneAvg.label).toBe("20m");
 
-    // Tiny non-zero session (2 minutes = 120s) on Day 1 -> <0.1h
+    // Tiny non-zero session (2 minutes = 120s) on Day 1 -> "2m"
     const tinyDayOne = core.calculateDailyAverage(
       [{ id: "t1", date: "2026-12-23", label: "Math", durationSeconds: 120, createdAt: 1 }],
       refDate,
       7
     );
     expect(tinyDayOne.elapsedWindowDays).toBe(1);
-    expect(tinyDayOne.label).toBe("<0.1h");
+    expect(tinyDayOne.label).toBe("2m");
 
-    // Tiny non-zero session in a 7+ day window -> <0.1h
+    // Tiny non-zero average (< 60s/day) in a 7+ day window -> "<1m"
     const tinyWeek = core.calculateDailyAverage(
       [
         { id: "old", date: "2026-12-10", label: "Math", durationSeconds: 600, createdAt: 1 },
@@ -1854,9 +1864,9 @@ describe("Stage 4B: distinct active inks, Day-1 behind suppression, Exam Pace, m
       7
     );
     expect(tinyWeek.elapsedWindowDays).toBe(7);
-    expect(tinyWeek.label).toBe("<0.1h");
+    expect(tinyWeek.label).toBe("<1m");
 
-    // 7+ days elapsed -> full 7-day average (105,840s / 7 = 4.2h)
+    // 7+ days elapsed -> full 7-day average (105,840s / 7 = 4h 12m)
     const fullWeek = core.calculateDailyAverage(
       [
         { id: "w0", date: "2026-12-10", label: "History", durationSeconds: 36_000, createdAt: 0 },
@@ -1868,7 +1878,15 @@ describe("Stage 4B: distinct active inks, Day-1 behind suppression, Exam Pace, m
       7
     );
     expect(fullWeek.elapsedWindowDays).toBe(7);
-    expect(fullWeek.label).toBe("4.2h");
+    expect(fullWeek.label).toBe("4h 12m");
+
+    // Exact 6h 12m/day average -> "6h 12m"
+    const sixTwelveAvg = core.calculateDailyAverage(
+      [{ id: "s6", date: "2026-12-23", label: "Polity", durationSeconds: 6 * 3600 + 12 * 60, createdAt: 1 }],
+      refDate,
+      7
+    );
+    expect(sixTwelveAvg.label).toBe("6h 12m");
   });
 
   it("validates, creates, and edits manual sessions while preserving immutable fields", () => {
@@ -2052,31 +2070,31 @@ describe("Pass 1: Timed vs Offline separation, unified heatmap constant, rename 
     expect(ticket.splitText).toBe("4h timed · 2h offline");
   });
 
-  it("defaults heatmap to 16 weeks for recent logs and expands up to 38 weeks for older history", () => {
+  it("defaults heatmap to 26 weeks for recent logs and expands up to 38 weeks for older history", () => {
     const refDate = new Date(2026, 11, 23, 12, 0, 0, 0);
-    expect(core.HEATMAP_DEFAULT_WEEKS).toBe(16);
+    expect(core.HEATMAP_DEFAULT_WEEKS).toBe(26);
     expect(core.HEATMAP_WEEKS).toBe(38);
 
-    // Empty history -> 16 weeks
+    // Empty history -> 26 weeks
     const emptyGrid = core.buildHeatmapGrid([], refDate);
-    expect(emptyGrid.weeks).toHaveLength(16);
-    expect(emptyGrid.totalDays).toBe(112);
+    expect(emptyGrid.weeks).toHaveLength(26);
+    expect(emptyGrid.totalDays).toBe(182);
 
-    // Recent session (within 16 weeks) -> stays at 16 weeks
+    // Recent session (within 26 weeks) -> stays at 26 weeks
     const recentGrid = core.buildHeatmapGrid(
-      [{ id: "r1", date: "2026-10-01", label: "DBMS", durationSeconds: 3600, createdAt: 1 }],
+      [{ id: "r1", date: "2026-08-05", label: "DBMS", durationSeconds: 3600, createdAt: 1 }],
       refDate
     );
-    expect(recentGrid.weeks).toHaveLength(16);
+    expect(recentGrid.weeks).toHaveLength(26);
 
-    // Older session (~20 weeks back) -> expands automatically past 16 weeks
+    // Older session (~30 weeks back) -> expands automatically past 26 weeks
     const olderGrid = core.buildHeatmapGrid(
-      [{ id: "o1", date: "2026-08-05", label: "DBMS", durationSeconds: 3600, createdAt: 1 }],
+      [{ id: "o1", date: "2026-05-25", label: "DBMS", durationSeconds: 3600, createdAt: 1 }],
       refDate
     );
-    expect(olderGrid.weeks.length).toBeGreaterThan(16);
+    expect(olderGrid.weeks.length).toBeGreaterThan(26);
     expect(olderGrid.weeks.length).toBeLessThanOrEqual(38);
-    expect(olderGrid.weeks.flat().some((c) => c.date === "2026-08-05" && c.seconds === 3600)).toBe(true);
+    expect(olderGrid.weeks.flat().some((c) => c.date === "2026-05-25" && c.seconds === 3600)).toBe(true);
 
     // Very old session (> 1 year back) -> capped at 38 weeks
     const veryOldGrid = core.buildHeatmapGrid(
