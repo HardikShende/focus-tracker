@@ -2148,14 +2148,14 @@ body[data-hydrated="pending"] #panel-today-total {
   color: var(--muted);
   user-select: none;
   min-width: 12px;
-  min-height: 12px;
+  min-height: 14px;
 }
 
 .heatmap-months-row {
   grid-column: 2;
   grid-row: 1;
   display: grid;
-  grid-template-columns: repeat(var(--heatmap-weeks, 30), 12px);
+  grid-template-columns: repeat(var(--heatmap-weeks, 30), 14px);
   column-gap: 5px;
   height: 16px;
   padding-left: 2px;
@@ -2178,7 +2178,7 @@ body[data-hydrated="pending"] #panel-today-total {
   grid-column: 2;
   grid-row: 2;
   display: grid;
-  grid-template-columns: repeat(var(--heatmap-weeks, 30), 12px);
+  grid-template-columns: repeat(var(--heatmap-weeks, 30), 14px);
   column-gap: 5px;
   padding: 4px 20px 4px 2px;
 }
@@ -2199,8 +2199,10 @@ body[data-hydrated="pending"] #panel-today-total {
 
 .heatmap-legend {
   display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
 }
 
 .heatmap-legend-item {
@@ -2232,10 +2234,10 @@ body[data-hydrated="pending"] #panel-today-total {
 .heat-cell {
   appearance: none;
   -webkit-appearance: none;
-  width: 12px;
-  height: 12px;
-  min-width: 12px;
-  min-height: 12px;
+  width: 14px;
+  height: 14px;
+  min-width: 14px;
+  min-height: 14px;
   padding: 0;
   border: 0;
   border-radius: 9999px;
@@ -2262,7 +2264,7 @@ body[data-hydrated="pending"] #panel-today-total {
   outline-offset: 2px;
 }
 
-/* Desktop: evenly distribute 30w (up to 38w) across 100% width with crisp 13px dots */
+/* Desktop: evenly distribute 30w (up to 38w) across 100% width with crisp 15px dots */
 @media (min-width: 768px) {
   .heatmap-scroll-wrap::after {
     display: none;
@@ -2278,7 +2280,7 @@ body[data-hydrated="pending"] #panel-today-total {
   }
 
   .heatmap-day-label {
-    min-height: 13px;
+    min-height: 15px;
   }
 
   .heatmap-months-row {
@@ -2299,10 +2301,10 @@ body[data-hydrated="pending"] #panel-today-total {
   }
 
   .heat-cell {
-    width: 13px;
-    height: 13px;
-    min-width: 13px;
-    min-height: 13px;
+    width: 15px;
+    height: 15px;
+    min-width: 15px;
+    min-height: 15px;
   }
 }
 
