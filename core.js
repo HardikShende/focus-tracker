@@ -55,6 +55,7 @@
   const VALID_TIMER_MODES = ["stopwatch", "countdown"];
   const COUNTDOWN_PRESETS_MINUTES = [25, 50, 90, 180];
   const DEFAULT_COUNTDOWN_MINUTES = 50;
+  const HEATMAP_DEFAULT_WEEKS = 16;
   const HEATMAP_WEEKS = 38;
   const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -69,6 +70,42 @@
     { id: "brick", name: "Brick", dark: "#C76767", light: "#993E3E" },
     { id: "olive", name: "Olive", dark: "#97A362", light: "#687336" },
   ];
+
+  // Stable name-to-ink lookup for preset subjects so each subject keeps the exact
+  // same color regardless of list order or added/removed subjects (e.g., "General").
+  const PRESET_SUBJECT_INK_IDS = Object.freeze({
+    // GATE CS (8 distinct inks)
+    "algorithms & ds": "brick",
+    "operating systems": "sage",
+    dbms: "ochre",
+    "computer networks": "olive",
+    "toc & compilers": "cobalt",
+    "coa & digital": "terracotta",
+    math: "teal",
+    aptitude: "plum",
+    // UPSC Prelims (6 distinct inks)
+    polity: "terracotta",
+    economy: "olive",
+    history: "sage",
+    geography: "cobalt",
+    "current affairs": "plum",
+    csat: "brick",
+    // JEE / NEET
+    physics: "sage",
+    chemistry: "teal",
+    mathematics: "cobalt",
+    biology: "plum",
+    // CAT (3 distinct inks)
+    varc: "olive",
+    dilr: "plum",
+    quant: "cobalt",
+    // USMLE Step 1 (5 distinct inks)
+    pathology: "brick",
+    pharmacology: "olive",
+    physiology: "plum",
+    microbiology: "sage",
+    biochemistry: "cobalt",
+  });
 
   const SHORT_MONTH_NAMES = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun",
@@ -518,29 +555,42 @@
     return { valid: true, totalMinutes: totalMinutes };
   }
 
-  // Compact decimal-hour formatting (no trailing .0, no mixed "1h 50m of 10 hrs").
+  // Compact decimal-hour helper (kept for Daily Average / Exam Pace rates).
   function fmtHourValue(totalSeconds) {
     const safe = Math.max(0, Number(totalSeconds) || 0);
     const rounded = Math.round((safe / 3600) * 10) / 10;
     return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
   }
 
+  // Exact additive duration formatting (Xh Ym / Xm / Xh) so sub-parts always sum cleanly.
   function fmtHours(totalSeconds) {
-    return fmtHourValue(totalSeconds) + "h";
+    const safe = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+    const totalMinutes = Math.floor(safe / 60);
+    if (totalMinutes <= 0) {
+      return "0h";
+    }
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    if (hours === 0) {
+      return minutes + "m";
+    }
+    if (minutes === 0) {
+      return hours + "h";
+    }
+    return hours + "h " + padTwoDigits(minutes) + "m";
   }
 
   function fmtRatio(loggedSeconds, targetSeconds) {
-    return fmtHourValue(loggedSeconds) + " / " + fmtHours(targetSeconds);
+    const safeLogged = Math.max(0, Math.floor(Number(loggedSeconds) || 0));
+    const loggedStr = Math.floor(safeLogged / 60) <= 0 ? "0" : fmtHours(safeLogged);
+    return loggedStr + " / " + fmtHours(targetSeconds);
   }
 
-  // Single-session duration: seconds under 1m, whole minutes under 60m, decimal hours at 60m+.
+  // Single-session duration: seconds under 1m, whole minutes under 60m, exact Xh Ym at 60m+.
   function fmtSessionDur(totalSeconds) {
     const safe = Math.max(0, Math.floor(Number(totalSeconds) || 0));
     if (safe < 60) {
       return safe + "s";
-    }
-    if (safe < 3600) {
-      return Math.floor(safe / 60) + "m";
     }
     return fmtHours(safe);
   }
@@ -583,16 +633,13 @@
     return hash % SUBJECT_INKS.length;
   }
 
-  // Assign distinct archival inks across the active subject list (linear probing
-  // from each label's FNV-1a slot so up to 8 active subjects never collide).
+  // Build a name-keyed archival ink map using deterministic name lookup/hash
+  // so every subject keeps the exact same color independent of list index.
   function getActiveSubjectInkMap(activeLabels) {
     const map = Object.create(null);
     if (!Array.isArray(activeLabels) || activeLabels.length === 0) {
       return map;
     }
-
-    const used = new Array(SUBJECT_INKS.length).fill(false);
-    const paletteSize = SUBJECT_INKS.length;
 
     for (let i = 0; i < activeLabels.length; i += 1) {
       const raw = activeLabels[i];
@@ -603,36 +650,26 @@
       if (key.length === 0 || map[key] !== undefined) {
         continue;
       }
-
-      const preferred = hashSubjectInkIndex(key);
-      let chosen = preferred;
-      let assignedUnused = false;
-      for (let step = 0; step < paletteSize; step += 1) {
-        const candidate = (preferred + step) % paletteSize;
-        if (!used[candidate]) {
-          chosen = candidate;
-          used[candidate] = true;
-          assignedUnused = true;
-          break;
-        }
-      }
-
-      // Beyond 8 active labels, fall back to deterministic preferred hash slot.
-      map[key] = assignedUnused ? SUBJECT_INKS[chosen] : SUBJECT_INKS[preferred];
+      map[key] = getSubjectInk(key);
     }
 
     return map;
   }
 
-  // Resolve a subject's archival ink: distinct slot if present in activeLabels,
-  // otherwise deterministic FNV-1a hash (for archived/historical labels).
-  function getSubjectInk(subjectName, activeLabels) {
+  // Resolve a subject's archival ink deterministically from its normalized name
+  // (preset lookup table first, then FNV-1a hash — never affected by array index).
+  function getSubjectInk(subjectName) {
     const normalized =
       typeof subjectName === "string" ? subjectName.trim().toLowerCase() : "";
-    if (normalized.length > 0 && Array.isArray(activeLabels) && activeLabels.length > 0) {
-      const activeMap = getActiveSubjectInkMap(activeLabels);
-      if (activeMap[normalized] !== undefined) {
-        return activeMap[normalized];
+    if (
+      normalized.length > 0 &&
+      Object.prototype.hasOwnProperty.call(PRESET_SUBJECT_INK_IDS, normalized)
+    ) {
+      const targetId = PRESET_SUBJECT_INK_IDS[normalized];
+      for (let i = 0; i < SUBJECT_INKS.length; i += 1) {
+        if (SUBJECT_INKS[i].id === targetId) {
+          return SUBJECT_INKS[i];
+        }
       }
     }
     return SUBJECT_INKS[hashSubjectInkIndex(normalized)];
@@ -1810,9 +1847,52 @@
     return 4;
   }
 
-  // Builds a Monday-aligned 38-week (266-cell) heatmap grid from real stored sessions.
+  // Adaptive heatmap span: 16 weeks by default, expanding automatically up to
+  // 38 weeks only when logged sessions exist older than the 16-week window.
+  function getHeatmapWeeksCount(sessions, referenceDate) {
+    const list = Array.isArray(sessions) ? sessions : [];
+    const today = referenceDate ? new Date(referenceDate.getTime()) : new Date();
+    today.setHours(12, 0, 0, 0);
+
+    const mondayOffset = (today.getDay() + 6) % 7;
+    const currentWeekMonday = new Date(today.getTime());
+    currentWeekMonday.setDate(today.getDate() - mondayOffset);
+    const currentWeekMondayMs = currentWeekMonday.getTime();
+
+    let earliestDate = "";
+    for (let i = 0; i < list.length; i += 1) {
+      const s = list[i];
+      if (!s || typeof s.durationSeconds !== "number" || s.durationSeconds <= 0) {
+        continue;
+      }
+      if (!isValidDateString(s.date)) {
+        continue;
+      }
+      if (earliestDate === "" || s.date < earliestDate) {
+        earliestDate = s.date;
+      }
+    }
+
+    if (earliestDate === "") {
+      return HEATMAP_DEFAULT_WEEKS;
+    }
+
+    const earliestMs = getLocalNoonTimestamp(earliestDate);
+    if (earliestMs >= currentWeekMondayMs) {
+      return HEATMAP_DEFAULT_WEEKS;
+    }
+
+    const daysBeforeCurrentMonday = Math.round((currentWeekMondayMs - earliestMs) / MS_PER_DAY);
+    const neededWeeks = Math.ceil(daysBeforeCurrentMonday / 7) + 1;
+    return Math.max(HEATMAP_DEFAULT_WEEKS, Math.min(HEATMAP_WEEKS, neededWeeks));
+  }
+
+  // Builds a Monday-aligned heatmap grid (default 16w, expanding up to 38w for older history).
   function buildHeatmapGrid(sessions, referenceDate, numWeeks) {
-    const weeksCount = typeof numWeeks === "number" && numWeeks >= 1 ? Math.floor(numWeeks) : HEATMAP_WEEKS;
+    const weeksCount =
+      typeof numWeeks === "number" && numWeeks >= 1
+        ? Math.floor(numWeeks)
+        : getHeatmapWeeksCount(sessions, referenceDate);
     const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     const totalsByDate = groupSecondsByDate(Array.isArray(sessions) ? sessions : []);
 
@@ -3426,6 +3506,7 @@
     VALID_TIMER_MODES: VALID_TIMER_MODES,
     COUNTDOWN_PRESETS_MINUTES: COUNTDOWN_PRESETS_MINUTES,
     DEFAULT_COUNTDOWN_MINUTES: DEFAULT_COUNTDOWN_MINUTES,
+    HEATMAP_DEFAULT_WEEKS: HEATMAP_DEFAULT_WEEKS,
     HEATMAP_WEEKS: HEATMAP_WEEKS,
     SUBJECT_INKS: SUBJECT_INKS,
     EXAM_PRESETS: EXAM_PRESETS,
@@ -3503,6 +3584,7 @@
     calculateBestStreak: calculateBestStreak,
     countSessionsInDates: countSessionsInDates,
     getHeatmapLevel: getHeatmapLevel,
+    getHeatmapWeeksCount: getHeatmapWeeksCount,
     buildHeatmapGrid: buildHeatmapGrid,
     formatStudyLogDateHeader: formatStudyLogDateHeader,
     groupSessionsForLog: groupSessionsForLog,

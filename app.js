@@ -505,8 +505,8 @@ async function reloadStateFromStorage() {
     // Never clobber an active running or paused timer in this tab.
     const previousActive = state.activeSession;
     state.activeSession = Core.resolveCrossTabActiveSession(state.activeSession, remoteActive);
-    if (state.activeSession === null && !Core.hasLabelCaseInsensitive(state.labels, state.selectedLabel)) {
-      state.selectedLabel = state.labels[0];
+    if (state.activeSession === null) {
+      ensureValidSelectedLabel();
     } else if (previousActive === null && state.activeSession !== null) {
       state.selectedLabel = state.activeSession.label;
       state.selectedMode = state.activeSession.mode || null;
@@ -2142,6 +2142,30 @@ function commitGoalFromPicker() {
   return true;
 }
 
+function ensureValidSelectedLabel() {
+  if (!Array.isArray(state.labels) || state.labels.length === 0) {
+    state.labels = DEFAULT_LABELS.slice();
+  }
+  if (state.activeSession !== null) {
+    state.selectedLabel = state.activeSession.label;
+    return state.selectedLabel;
+  }
+  if (state.labels.indexOf(state.selectedLabel) !== -1) {
+    return state.selectedLabel;
+  }
+  if (typeof state.selectedLabel === "string" && state.selectedLabel.length > 0) {
+    const lower = state.selectedLabel.toLowerCase();
+    for (let i = 0; i < state.labels.length; i += 1) {
+      if (state.labels[i].toLowerCase() === lower) {
+        state.selectedLabel = state.labels[i];
+        return state.selectedLabel;
+      }
+    }
+  }
+  state.selectedLabel = state.labels[0];
+  return state.selectedLabel;
+}
+
 function addCustomLabel(rawInput, feedbackElement) {
   const trimmed = rawInput.trim();
   if (trimmed.length === 0) {
@@ -2164,6 +2188,7 @@ function addCustomLabel(rawInput, feedbackElement) {
   }
 
   renderLabels();
+  renderTimerLive(Date.now());
   if (state.currentView === "insights") {
     renderStudyLog();
   }
@@ -2237,6 +2262,7 @@ function deleteLabel(labelToDelete) {
 
   setFeedback(elements.settingsLabelFeedback, "", "");
   renderLabels();
+  renderTimerLive(Date.now());
   if (state.currentView === "insights") {
     renderSubjectBreakdown();
     renderStudyLog();
@@ -2542,8 +2568,8 @@ function handleImportFileChange(event) {
         state.revisionQueue = merged.revisionQueue;
         state.onboardingCompleted = true;
 
-        if (state.activeSession === null && state.labels.indexOf(state.selectedLabel) === -1) {
-          state.selectedLabel = state.labels[0];
+        if (state.activeSession === null) {
+          ensureValidSelectedLabel();
         }
 
         syncGoalPickerInputs();
@@ -3582,9 +3608,14 @@ function renderStudyTicketCanvas(ticketData, themeMode) {
   ctx.fillText(ticketData.scopeLabel, innerX, y);
   y += 34;
 
-  // Oversized monospace total study time
+  // Oversized monospace total study time (auto-fits width so long Xh Ym strings never overflow)
   ctx.fillStyle = palette.text;
-  ctx.font = "600 124px " + monoFont;
+  let totalFontSize = 124;
+  ctx.font = "600 " + totalFontSize + "px " + monoFont;
+  while (totalFontSize > 64 && ctx.measureText(ticketData.totalFormatted).width > innerW) {
+    totalFontSize -= 4;
+    ctx.font = "600 " + totalFontSize + "px " + monoFont;
+  }
   ctx.fillText(ticketData.totalFormatted, innerX - 4, y);
   y += 148;
 
@@ -3668,7 +3699,7 @@ function renderStudyTicketCanvas(ticketData, themeMode) {
       ctx.textBaseline = "top";
       ctx.fillStyle = palette.text;
       ctx.font = "500 26px " + sansFont;
-      const safeName = truncateCanvasText(ctx, row.label, innerW - 180);
+      const safeName = truncateCanvasText(ctx, row.label, innerW - 220);
       ctx.fillText(safeName, innerX + 28, y);
 
       ctx.textAlign = "right";
@@ -4193,10 +4224,11 @@ function renderLabels() {
   if (isLocked) {
     closeInlineAddLabel();
   } else {
+    const activeLabel = ensureValidSelectedLabel();
     elements.labelChips.textContent = "";
     for (let i = 0; i < state.labels.length; i += 1) {
       const labelText = state.labels[i];
-      const isSelected = labelText === state.selectedLabel;
+      const isSelected = labelText === activeLabel;
 
       const chip = document.createElement("button");
       chip.type = "button";
@@ -4669,7 +4701,7 @@ function renderTimerLive(nowMs) {
   setDotTransform("rotate(" + (dotFraction * 360).toFixed(2) + "deg)");
 
   // Context line inside ring: "Polity · Learn" or just "Polity"
-  const activeSubject = session !== null ? session.label : state.selectedLabel || state.labels[0] || "";
+  const activeSubject = session !== null ? session.label : ensureValidSelectedLabel();
   const activeMode = session !== null ? session.mode : state.selectedMode;
   const modeLabel = Core.formatSessionModeLabel(activeMode);
   let contextText = modeLabel ? activeSubject + " · " + modeLabel : activeSubject;
@@ -5181,7 +5213,7 @@ function renderKpiCards() {
 }
 
 function renderHeatmap() {
-  const gridData = Core.buildHeatmapGrid(state.sessions, new Date(), HEATMAP_WEEKS);
+  const gridData = Core.buildHeatmapGrid(state.sessions, new Date());
   elements.heatmapContainer.textContent = "";
 
   // Find today's readout as quiet default.
@@ -5352,7 +5384,10 @@ function renderSubjectBreakdown() {
     const valueEl = document.createElement("span");
     valueEl.className = "subject-value tabular-nums";
     if (entry.hasTarget) {
-      const loggedStr = Core.fmtHourValue(entry.loggedSeconds);
+      const loggedStr =
+        Math.floor(Math.max(0, entry.loggedSeconds) / 60) <= 0
+          ? "0"
+          : Core.fmtHours(entry.loggedSeconds);
       const targetStr = Core.fmtHours(entry.targetSeconds);
       const strong = document.createElement("strong");
       strong.textContent = loggedStr;
@@ -6287,6 +6322,7 @@ function renderInsights() {
 }
 
 function renderAll() {
+  ensureValidSelectedLabel();
   renderExamCountdown();
   renderExamSettings();
   renderLabels();

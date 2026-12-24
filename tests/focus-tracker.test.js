@@ -726,20 +726,37 @@ describe("Exam OS upgrade: ring overtime, decimal formatting, heatmap, countdown
     expect(overtime.dotFraction).toBeCloseTo(0.35, 6);
   });
 
-  it("formats compact decimal hours, ratios, session durations, clock digits, and HH:MM goals", () => {
+  it("formats exact additive Xh Ym / Xm durations, ratios, session durations, clock digits, and HH:MM goals", () => {
     expect(core.fmtHours(0)).toBe("0h");
     expect(core.fmtHours(6 * 3600)).toBe("6h");
-    expect(core.fmtHours(Math.round(34.3 * 3600))).toBe("34.3h");
-    expect(core.fmtHours(Math.round(4.9 * 3600))).toBe("4.9h");
+    expect(core.fmtHours(Math.round(34.3 * 3600))).toBe("34h 18m");
+    expect(core.fmtHours(Math.round(4.9 * 3600))).toBe("4h 54m");
+    expect(core.fmtHours(45 * 60)).toBe("45m");
+    expect(core.fmtHours(65 * 60)).toBe("1h 05m");
 
-    expect(core.fmtRatio(Math.round(3.7 * 3600), 6 * 3600)).toBe("3.7 / 6h");
-    expect(core.fmtRatio(Math.round(1.8 * 3600), 10 * 3600)).toBe("1.8 / 10h");
+    // Regression: 90m + 75m + 65m = 230m sums cleanly with zero rounding drift.
+    const timedA = 90 * 60;
+    const timedB = 75 * 60;
+    const offlineC = 65 * 60;
+    const total = timedA + timedB + offlineC;
+    expect(core.fmtSessionDur(timedA)).toBe("1h 30m");
+    expect(core.fmtSessionDur(timedB)).toBe("1h 15m");
+    expect(core.fmtSessionDur(offlineC)).toBe("1h 05m");
+    expect(core.fmtHours(timedA + timedB)).toBe("2h 45m");
+    expect(core.fmtHours(total)).toBe("3h 50m");
+    expect(core.formatTimedOfflineSplit(timedA + timedB, offlineC)).toBe(
+      "2h 45m timed · 1h 05m offline"
+    );
+    expect(core.fmtRatio(total, 6 * 3600)).toBe("3h 50m / 6h");
+
+    expect(core.fmtRatio(Math.round(3.7 * 3600), 6 * 3600)).toBe("3h 42m / 6h");
+    expect(core.fmtRatio(Math.round(1.8 * 3600), 10 * 3600)).toBe("1h 48m / 10h");
     expect(core.fmtRatio(0, 6 * 3600)).toBe("0 / 6h");
 
     expect(core.fmtSessionDur(45)).toBe("45s");
     expect(core.fmtSessionDur(55 * 60)).toBe("55m");
     expect(core.fmtSessionDur(60 * 60)).toBe("1h");
-    expect(core.fmtSessionDur(90 * 60)).toBe("1.5h");
+    expect(core.fmtSessionDur(90 * 60)).toBe("1h 30m");
 
     expect(core.formatClockDisplay(0)).toEqual({ text: "00:00", isLong: false });
     expect(core.formatClockDisplay(59 * 60 * 1000)).toEqual({ text: "59:00", isLong: false });
@@ -1621,11 +1638,22 @@ describe("Stage 4B: distinct active inks, Day-1 behind suppression, Exam Pace, m
     expect(core.getSubjectInk("  polity ", upsc)).toEqual(core.getSubjectInk("Polity", upsc));
     expect(core.getSubjectInk("Archived Subject", upsc)).toEqual(core.getSubjectInk("Archived Subject"));
 
-    // Lists with >8 active subjects still keep the first 8 distinct and fall back cleanly beyond 8.
-    const tenSubjects = ["S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10"];
-    const firstEight = new Set(tenSubjects.slice(0, 8).map((s) => core.getSubjectInk(s, tenSubjects).id));
-    expect(firstEight.size).toBe(8);
-    expect(core.SUBJECT_INKS.some((ink) => ink.id === core.getSubjectInk("S9", tenSubjects).id)).toBe(true);
+    // Deterministic subject colors stay identical regardless of list order or prepending/removing "General".
+    const gate = core.EXAM_PRESETS.find((p) => p.id === "gate").subjects;
+    const withGeneral = ["General", ...gate];
+    const withoutDbms = gate.filter((s) => s !== "DBMS");
+    expect(core.getSubjectInk("DBMS", gate).id).toBe("ochre");
+    expect(core.getSubjectInk("DBMS", withGeneral).id).toBe("ochre");
+    expect(core.getSubjectInk("DBMS", [])).toEqual(core.getSubjectInk("DBMS", withGeneral));
+    for (const subject of gate) {
+      expect(core.getSubjectInk(subject, withGeneral)).toEqual(core.getSubjectInk(subject, gate));
+    }
+    for (const subject of withoutDbms) {
+      expect(core.getSubjectInk(subject, withoutDbms)).toEqual(core.getSubjectInk(subject, gate));
+    }
+    expect(core.getSubjectInk("CustomTopic", ["General", "CustomTopic"])).toEqual(
+      core.getSubjectInk("CustomTopic", ["CustomTopic"])
+    );
   });
 
   it("suppresses isBehind badges when total 7-day logged time is 0 or during the first week (<3 days and <7d elapsed)", () => {
@@ -1909,7 +1937,7 @@ describe("Stage 4B: distinct active inks, Day-1 behind suppression, Exam Pace, m
     expect(todayTicket.scope).toBe("today");
     expect(todayTicket.scopeLabel).toBe("TODAY");
     expect(todayTicket.totalSeconds).toBe(9000);
-    expect(todayTicket.totalFormatted).toBe("2.5h");
+    expect(todayTicket.totalFormatted).toBe("2h 30m");
     expect(todayTicket.timedSeconds).toBe(9000);
     expect(todayTicket.offlineSeconds).toBe(0);
     expect(todayTicket.hasOffline).toBe(false);
@@ -1919,6 +1947,22 @@ describe("Stage 4B: distinct active inks, Day-1 behind suppression, Exam Pace, m
     expect(todayTicket.topSubjects.map((s) => s.label)).toEqual(["Polity", "Economy"]);
     expect(todayTicket.topSubjects[0].inkId).not.toBe(todayTicket.topSubjects[1].inkId);
     expect(todayTicket.footerText).toBe("cadencelog.vercel.app");
+
+    // Ticket exact additive check for 90m + 75m timed + 65m offline = 230m (3h 50m)
+    const driftFreeTicket = core.buildStudyTicketData({
+      sessions: [
+        { id: "d1", date: "2026-12-23", label: "DBMS", durationSeconds: 90 * 60, createdAt: 1 },
+        { id: "d2", date: "2026-12-23", label: "Math", durationSeconds: 75 * 60, createdAt: 2 },
+        { id: "d3", date: "2026-12-23", label: "Aptitude", durationSeconds: 65 * 60, createdAt: 3, source: "offline" },
+      ],
+      labels: core.EXAM_PRESETS.find((p) => p.id === "gate").subjects,
+      goalMinutes: 360,
+      referenceDate: refDate,
+    });
+    expect(driftFreeTicket.totalFormatted).toBe("3h 50m");
+    expect(driftFreeTicket.splitText).toBe("2h 45m timed · 1h 05m offline");
+    expect(driftFreeTicket.goalRatioText).toBe("3h 50m / 6h");
+    expect(driftFreeTicket.topSubjects.map((s) => s.formatted)).toEqual(["1h 30m", "1h 15m", "1h 05m"]);
 
     const weekFallbackTicket = core.buildStudyTicketData({
       sessions: [
@@ -2008,11 +2052,39 @@ describe("Pass 1: Timed vs Offline separation, unified heatmap constant, rename 
     expect(ticket.splitText).toBe("4h timed · 2h offline");
   });
 
-  it("unifies HEATMAP_WEEKS to 38 and defaults buildHeatmapGrid to 38 weeks", () => {
+  it("defaults heatmap to 16 weeks for recent logs and expands up to 38 weeks for older history", () => {
+    const refDate = new Date(2026, 11, 23, 12, 0, 0, 0);
+    expect(core.HEATMAP_DEFAULT_WEEKS).toBe(16);
     expect(core.HEATMAP_WEEKS).toBe(38);
-    const grid = core.buildHeatmapGrid([], new Date(2026, 11, 23, 12, 0, 0, 0));
-    expect(grid.weeks).toHaveLength(38);
-    expect(grid.totalDays).toBe(266);
+
+    // Empty history -> 16 weeks
+    const emptyGrid = core.buildHeatmapGrid([], refDate);
+    expect(emptyGrid.weeks).toHaveLength(16);
+    expect(emptyGrid.totalDays).toBe(112);
+
+    // Recent session (within 16 weeks) -> stays at 16 weeks
+    const recentGrid = core.buildHeatmapGrid(
+      [{ id: "r1", date: "2026-10-01", label: "DBMS", durationSeconds: 3600, createdAt: 1 }],
+      refDate
+    );
+    expect(recentGrid.weeks).toHaveLength(16);
+
+    // Older session (~20 weeks back) -> expands automatically past 16 weeks
+    const olderGrid = core.buildHeatmapGrid(
+      [{ id: "o1", date: "2026-08-05", label: "DBMS", durationSeconds: 3600, createdAt: 1 }],
+      refDate
+    );
+    expect(olderGrid.weeks.length).toBeGreaterThan(16);
+    expect(olderGrid.weeks.length).toBeLessThanOrEqual(38);
+    expect(olderGrid.weeks.flat().some((c) => c.date === "2026-08-05" && c.seconds === 3600)).toBe(true);
+
+    // Very old session (> 1 year back) -> capped at 38 weeks
+    const veryOldGrid = core.buildHeatmapGrid(
+      [{ id: "v1", date: "2025-01-01", label: "DBMS", durationSeconds: 3600, createdAt: 1 }],
+      refDate
+    );
+    expect(veryOldGrid.weeks).toHaveLength(38);
+    expect(veryOldGrid.totalDays).toBe(266);
   });
 
   it("validates inline subject rename cleanly including case-only rename and duplicate rejection", () => {
