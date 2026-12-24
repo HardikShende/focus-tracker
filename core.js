@@ -55,7 +55,7 @@
   const VALID_TIMER_MODES = ["stopwatch", "countdown"];
   const COUNTDOWN_PRESETS_MINUTES = [25, 50, 90, 180];
   const DEFAULT_COUNTDOWN_MINUTES = 50;
-  const HEATMAP_DEFAULT_WEEKS = 26;
+  const HEATMAP_DEFAULT_WEEKS = 30;
   const HEATMAP_WEEKS = 38;
   const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -1828,27 +1828,32 @@
     return count;
   }
 
-  // 5-level heatmap bucketing (0h, >0 to <2h, 2 to <4h, 4 to <6h, 6h+).
-  function getHeatmapLevel(totalSeconds) {
-    const safe = Math.max(0, Number(totalSeconds) || 0);
-    if (safe <= 0) {
+  // 5-level goal-ring dot bucketing against the user's daily goal (default 360m):
+  // 0 = rest (0m), 1 = >0 to <50%, 2 = 50% to <100%, 3 = 100% to <130% (Goal Hit), 4 = >=130% (Deep Day).
+  function getHeatmapLevel(totalSeconds, goalMinutes) {
+    const safeSeconds = Math.max(0, Number(totalSeconds) || 0);
+    if (safeSeconds <= 0) {
       return 0;
     }
-    const hours = safe / 3600;
-    if (hours < 2) {
+    const safeGoalMinutes =
+      typeof goalMinutes === "number" && Number.isFinite(goalMinutes) && goalMinutes > 0
+        ? goalMinutes
+        : 360;
+    const goalSeconds = safeGoalMinutes * 60;
+    if (safeSeconds * 2 < goalSeconds) {
       return 1;
     }
-    if (hours < 4) {
+    if (safeSeconds < goalSeconds) {
       return 2;
     }
-    if (hours < 6) {
+    if (safeSeconds * 10 < goalSeconds * 13) {
       return 3;
     }
     return 4;
   }
 
-  // Adaptive heatmap span: 26 weeks (~6 months) by default, expanding automatically up to
-  // 38 weeks only when logged sessions exist older than the 26-week window.
+  // Adaptive heatmap span: 30 weeks by default, expanding automatically up to
+  // 38 weeks only when logged sessions exist older than the 30-week window.
   function getHeatmapWeeksCount(sessions, referenceDate) {
     const list = Array.isArray(sessions) ? sessions : [];
     const today = referenceDate ? new Date(referenceDate.getTime()) : new Date();
@@ -1887,8 +1892,8 @@
     return Math.max(HEATMAP_DEFAULT_WEEKS, Math.min(HEATMAP_WEEKS, neededWeeks));
   }
 
-  // Builds a Monday-aligned heatmap grid (default 26w, expanding up to 38w for older history).
-  function buildHeatmapGrid(sessions, referenceDate, numWeeks) {
+  // Builds a Monday-aligned goal-ring dot matrix (default 30w, expanding up to 38w for older history).
+  function buildHeatmapGrid(sessions, referenceDate, numWeeks, goalMinutes) {
     const weeksCount =
       typeof numWeeks === "number" && numWeeks >= 1
         ? Math.floor(numWeeks)
@@ -1923,7 +1928,7 @@
         const dateString = getLocalDateString(cellDate);
         const isFuture = cellDate.getTime() > todayNoon;
         const seconds = isFuture ? 0 : totalsByDate[dateString] || 0;
-        const level = isFuture ? 0 : getHeatmapLevel(seconds);
+        const level = isFuture ? 0 : getHeatmapLevel(seconds, goalMinutes);
         const monthIndex = cellDate.getMonth();
         const dayNum = cellDate.getDate();
 

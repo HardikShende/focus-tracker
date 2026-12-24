@@ -5213,7 +5213,7 @@ function renderKpiCards() {
 }
 
 function renderHeatmap() {
-  const gridData = Core.buildHeatmapGrid(state.sessions, new Date());
+  const gridData = Core.buildHeatmapGrid(state.sessions, new Date(), undefined, state.goalMinutes);
   elements.heatmapContainer.textContent = "";
 
   // Find today's readout as quiet default.

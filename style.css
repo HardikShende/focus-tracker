@@ -54,12 +54,12 @@
   --well-shadow: rgba(0, 0, 0, 0.36);
   --cap-shadow: rgba(0, 0, 0, 0.3);
 
-  /* Study Consistency Heatmap — Night Desk Signal Vermilion progression */
-  --heat-0: #1C1E22;
-  --heat-1: #4A2117;
-  --heat-2: #7D2D1B;
-  --heat-3: #B43B21;
-  --heat-4: #E84A27;
+  /* Study Consistency Goal-Ring Dot Matrix — Night Desk */
+  --dot-rest: rgba(255, 255, 255, 0.08);
+  --dot-ring-1: rgba(232, 74, 39, 0.58);
+  --dot-tint-2: rgba(232, 74, 39, 0.16);
+  --dot-deep-fill: #E84A27;
+  --dot-deep-shadow: 0 0 0 2.5px rgba(232, 74, 39, 0.24), 0 0 8px rgba(232, 74, 39, 0.34);
 
   /* 8 Muted Archival Subject Inks (Night Desk) */
   --ink-terracotta: #D47254;
@@ -129,12 +129,12 @@
     --well-shadow: rgba(22, 22, 22, 0.08);
     --cap-shadow: rgba(22, 22, 22, 0.08);
 
-    /* Study Consistency Heatmap — Archival Paper Signal Vermilion progression */
-    --heat-0: #E8E3D7;
-    --heat-1: #ECC9BC;
-    --heat-2: #E29B82;
-    --heat-3: #D46C4C;
-    --heat-4: #C43C1A;
+    /* Study Consistency Goal-Ring Dot Matrix — Archival Paper */
+    --dot-rest: rgba(28, 25, 23, 0.10);
+    --dot-ring-1: rgba(196, 60, 26, 0.56);
+    --dot-tint-2: rgba(196, 60, 26, 0.14);
+    --dot-deep-fill: #A42E12;
+    --dot-deep-shadow: 0 0 0 2px rgba(164, 46, 18, 0.20);
 
     /* 8 Muted Archival Subject Inks (Archival Paper) */
     --ink-terracotta: #B55033;
@@ -175,12 +175,12 @@
   --well-shadow: rgba(22, 22, 22, 0.08);
   --cap-shadow: rgba(22, 22, 22, 0.08);
 
-  /* Study Consistency Heatmap — Archival Paper Signal Vermilion progression */
-  --heat-0: #E8E3D7;
-  --heat-1: #ECC9BC;
-  --heat-2: #E29B82;
-  --heat-3: #D46C4C;
-  --heat-4: #C43C1A;
+  /* Study Consistency Goal-Ring Dot Matrix — Archival Paper */
+  --dot-rest: rgba(28, 25, 23, 0.10);
+  --dot-ring-1: rgba(196, 60, 26, 0.56);
+  --dot-tint-2: rgba(196, 60, 26, 0.14);
+  --dot-deep-fill: #A42E12;
+  --dot-deep-shadow: 0 0 0 2px rgba(164, 46, 18, 0.20);
 
   /* 8 Muted Archival Subject Inks (Archival Paper) */
   --ink-terracotta: #B55033;
@@ -2029,13 +2029,14 @@ body[data-hydrated="pending"] #panel-today-total {
 .stat-sub {
   font-family: var(--font-mono);
   font-size: 12px;
+  line-height: 1.35;
   color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
 }
 
-/* Study Consistency Heatmap — Responsive full-width grid (16px min cells, 4px gap) */
+/* Study Consistency Goal-Ring Dot Matrix — 30w default (adaptive up to 38w) */
 .heatmap-panel-header {
   display: flex;
   align-items: baseline;
@@ -2130,7 +2131,9 @@ body[data-hydrated="pending"] #panel-today-total {
   z-index: 2;
   display: grid;
   grid-template-rows: repeat(7, 1fr);
-  row-gap: 4px;
+  row-gap: 5px;
+  padding-top: 4px;
+  padding-bottom: 4px;
   padding-right: 8px;
   padding-left: 2px;
   background-color: var(--surface);
@@ -2145,15 +2148,15 @@ body[data-hydrated="pending"] #panel-today-total {
   color: var(--muted);
   user-select: none;
   min-width: 12px;
-  min-height: 16px;
+  min-height: 12px;
 }
 
 .heatmap-months-row {
   grid-column: 2;
   grid-row: 1;
   display: grid;
-  grid-template-columns: repeat(var(--heatmap-weeks, 26), minmax(16px, 24px));
-  column-gap: 4px;
+  grid-template-columns: repeat(var(--heatmap-weeks, 30), 12px);
+  column-gap: 5px;
   height: 16px;
   padding-left: 2px;
   padding-right: 20px;
@@ -2175,29 +2178,41 @@ body[data-hydrated="pending"] #panel-today-total {
   grid-column: 2;
   grid-row: 2;
   display: grid;
-  grid-template-columns: repeat(var(--heatmap-weeks, 26), minmax(16px, 24px));
-  column-gap: 4px;
-  padding-left: 2px;
-  padding-right: 20px;
+  grid-template-columns: repeat(var(--heatmap-weeks, 30), 12px);
+  column-gap: 5px;
+  padding: 4px 20px 4px 2px;
 }
 
 .heatmap-week {
   display: grid;
   grid-template-rows: repeat(7, auto);
-  row-gap: 4px;
+  row-gap: 5px;
+  justify-items: center;
 }
 
 .heatmap-footer {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  margin-top: 10px;
+  margin-top: 12px;
 }
 
 .heatmap-legend {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
+}
+
+.heatmap-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.heatmap-legend-sep {
+  font-size: 11px;
+  color: var(--muted);
+  opacity: 0.6;
 }
 
 .heatmap-legend-text {
@@ -2206,23 +2221,27 @@ body[data-hydrated="pending"] #panel-today-total {
 }
 
 .heat-legend-swatch {
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  box-sizing: border-box;
+  flex: 0 0 auto;
   display: inline-block;
 }
 
 .heat-cell {
   appearance: none;
   -webkit-appearance: none;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 1 / 1;
-  min-width: 16px;
-  min-height: 16px;
+  width: 12px;
+  height: 12px;
+  min-width: 12px;
+  min-height: 12px;
   padding: 0;
   border: 0;
-  border-radius: 3px;
+  border-radius: 9999px;
+  box-sizing: border-box;
+  justify-self: center;
+  align-self: center;
   cursor: pointer;
   transition: outline-color var(--duration-fast) var(--ease-out);
 }
@@ -2230,7 +2249,7 @@ body[data-hydrated="pending"] #panel-today-total {
 .heat-cell:hover,
 .heat-cell:focus-visible {
   outline: 1.5px solid var(--text);
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 
 .heat-cell.is-future {
@@ -2239,11 +2258,11 @@ body[data-hydrated="pending"] #panel-today-total {
 }
 
 .heat-cell.is-today {
-  outline: 1px solid var(--text);
-  outline-offset: -1px;
+  outline: 1.5px solid var(--text);
+  outline-offset: 2px;
 }
 
-/* Desktop: span 100% of card width edge-to-edge with aligned month headers */
+/* Desktop: evenly distribute 30w (up to 38w) across 100% width with crisp 13px dots */
 @media (min-width: 768px) {
   .heatmap-scroll-wrap::after {
     display: none;
@@ -2254,40 +2273,67 @@ body[data-hydrated="pending"] #panel-today-total {
     min-width: 0;
   }
 
-  .heatmap-months-row,
-  .heatmap-grid {
-    grid-template-columns: repeat(var(--heatmap-weeks, 26), minmax(0, 1fr));
-    padding-right: 2px;
+  .heatmap-day-col {
+    row-gap: 6px;
   }
 
   .heatmap-day-label {
-    min-height: 0;
+    min-height: 13px;
+  }
+
+  .heatmap-months-row {
+    grid-template-columns: repeat(var(--heatmap-weeks, 30), minmax(0, 1fr));
+    column-gap: 0;
+    padding-left: 2px;
+    padding-right: 4px;
+  }
+
+  .heatmap-grid {
+    grid-template-columns: repeat(var(--heatmap-weeks, 30), minmax(0, 1fr));
+    column-gap: 0;
+    padding: 4px 4px 4px 2px;
+  }
+
+  .heatmap-week {
+    row-gap: 6px;
   }
 
   .heat-cell {
-    min-width: 0;
-    min-height: 0;
+    width: 13px;
+    height: 13px;
+    min-width: 13px;
+    min-height: 13px;
   }
 }
 
 .heat-level-0 {
-  background-color: var(--heat-0);
+  background-color: var(--dot-rest);
+  border: 0;
+  box-shadow: none;
 }
 
 .heat-level-1 {
-  background-color: var(--heat-1);
+  background-color: transparent;
+  border: 1.5px solid var(--dot-ring-1);
+  box-shadow: none;
 }
 
 .heat-level-2 {
-  background-color: var(--heat-2);
+  background-color: var(--dot-tint-2);
+  border: 2px solid var(--accent);
+  box-shadow: none;
 }
 
 .heat-level-3 {
-  background-color: var(--heat-3);
+  background-color: var(--accent);
+  border: 0;
+  box-shadow: none;
 }
 
 .heat-level-4 {
-  background-color: var(--heat-4);
+  background-color: var(--dot-deep-fill);
+  border: 0;
+  box-shadow: var(--dot-deep-shadow);
 }
 
 /* Subject Targets (7 days) */

@@ -559,7 +559,7 @@
             <span id="insights-exam-pace-text" class="exam-pace-text tabular-nums"></span>
           </div>
 
-          <!-- Study Consistency Heatmap (GitHub-style, 38 weeks, responsive full-width grid) -->
+          <!-- Study Consistency Goal-Ring Dot Matrix (30 weeks default, expands up to 38) -->
           <section id="heatmap-panel" class="panel heatmap-panel" aria-labelledby="heatmap-heading">
             <div class="panel-header heatmap-panel-header">
               <h2 id="heatmap-heading" class="panel-title">Study Consistency</h2>
@@ -574,13 +574,20 @@
             </div>
             <div class="heatmap-footer">
               <div class="heatmap-legend" aria-hidden="true">
-                <span class="heatmap-legend-text">Less</span>
-                <span class="heat-legend-swatch heat-level-0"></span>
-                <span class="heat-legend-swatch heat-level-1"></span>
-                <span class="heat-legend-swatch heat-level-2"></span>
-                <span class="heat-legend-swatch heat-level-3"></span>
-                <span class="heat-legend-swatch heat-level-4"></span>
-                <span class="heatmap-legend-text">More</span>
+                <span class="heatmap-legend-item">
+                  <span class="heat-legend-swatch heat-level-0"></span>
+                  <span class="heatmap-legend-text">Rest</span>
+                </span>
+                <span class="heatmap-legend-sep">·</span>
+                <span class="heatmap-legend-item">
+                  <span class="heat-legend-swatch heat-level-1"></span>
+                  <span class="heatmap-legend-text">Partial</span>
+                </span>
+                <span class="heatmap-legend-sep">·</span>
+                <span class="heatmap-legend-item">
+                  <span class="heat-legend-swatch heat-level-3"></span>
+                  <span class="heatmap-legend-text">Goal</span>
+                </span>
               </div>
             </div>
           </section>

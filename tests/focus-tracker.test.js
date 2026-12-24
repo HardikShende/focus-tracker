@@ -771,30 +771,48 @@ describe("Exam OS upgrade: ring overtime, decimal formatting, heatmap, countdown
     expect(core.hoursMinutesToMinutes("01", "60").valid).toBe(false);
   });
 
-  it("buckets heatmap into 5 Warm Terracotta levels and builds a 20-week grid from real sessions", () => {
+  it("buckets goal-ring dot matrix into 5 goal-relative levels and builds a 20-week grid from real sessions", () => {
+    // Default goalMinutes = 360 (6h): 0 -> 0, <3h (<50%) -> 1, 3h..<6h (50-99%) -> 2, 6h..<7.8h (100-129%) -> 3, >=7.8h (>=130%) -> 4
     expect(core.getHeatmapLevel(0)).toBe(0);
     expect(core.getHeatmapLevel(1.5 * 3600)).toBe(1);
+    expect(core.getHeatmapLevel(3 * 3600 - 1)).toBe(1);
     expect(core.getHeatmapLevel(3 * 3600)).toBe(2);
-    expect(core.getHeatmapLevel(5 * 3600)).toBe(3);
-    expect(core.getHeatmapLevel(6.5 * 3600)).toBe(4);
+    expect(core.getHeatmapLevel(5 * 3600)).toBe(2);
+    expect(core.getHeatmapLevel(6 * 3600 - 1)).toBe(2);
+    expect(core.getHeatmapLevel(6 * 3600)).toBe(3);
+    expect(core.getHeatmapLevel(7.5 * 3600)).toBe(3);
+    expect(core.getHeatmapLevel(7.8 * 3600)).toBe(4);
+    expect(core.getHeatmapLevel(9 * 3600)).toBe(4);
+
+    // Custom daily goal (240m = 4h): 0m -> 0, 1h -> 1, 2h -> 2, 4h -> 3, 5h 12m (312m = 130%) -> 4
+    expect(core.getHeatmapLevel(0, 240)).toBe(0);
+    expect(core.getHeatmapLevel(60 * 60, 240)).toBe(1);
+    expect(core.getHeatmapLevel(120 * 60, 240)).toBe(2);
+    expect(core.getHeatmapLevel(240 * 60, 240)).toBe(3);
+    expect(core.getHeatmapLevel(311 * 60, 240)).toBe(3);
+    expect(core.getHeatmapLevel(312 * 60, 240)).toBe(4);
 
     const refDate = new Date(2026, 11, 20, 12, 0, 0, 0);
     const sessions = [
       { id: "h1", date: "2026-12-18", label: "Polity", durationSeconds: 5 * 3600, createdAt: 1 },
-      { id: "h2", date: "2026-12-19", label: "Economy", durationSeconds: 6.5 * 3600, createdAt: 2 },
+      { id: "h2", date: "2026-12-19", label: "Economy", durationSeconds: 8 * 3600, createdAt: 2 },
       { id: "h3", date: "2026-12-20", label: "Polity", durationSeconds: 1.5 * 3600, createdAt: 3 },
     ];
-    const grid = core.buildHeatmapGrid(sessions, refDate, 20);
+    const grid = core.buildHeatmapGrid(sessions, refDate, 20, 360);
     expect(grid.weeks).toHaveLength(20);
     expect(grid.totalDays).toBe(140);
 
     const flat = grid.weeks.flat();
-    expect(flat.find((c) => c.date === "2026-12-18").level).toBe(3);
+    expect(flat.find((c) => c.date === "2026-12-18").level).toBe(2);
     expect(flat.find((c) => c.date === "2026-12-18").readout).toBe("Dec 18 · 5h");
     expect(flat.find((c) => c.date === "2026-12-19").level).toBe(4);
     expect(flat.find((c) => c.date === "2026-12-20").level).toBe(1);
     expect(flat.find((c) => c.date === "2026-12-20").isToday).toBe(true);
     expect(flat.find((c) => c.date === "2026-12-17").level).toBe(0);
+
+    // Same 5h session hits Goal (level 3) when daily goal is 240m (4h)
+    const customGoalGrid = core.buildHeatmapGrid(sessions, refDate, 20, 240);
+    expect(customGoalGrid.weeks.flat().find((c) => c.date === "2026-12-18").level).toBe(3);
   });
 
   it("groups study log by date, filters by subject, and persists session notes", async () => {
@@ -2070,31 +2088,31 @@ describe("Pass 1: Timed vs Offline separation, unified heatmap constant, rename 
     expect(ticket.splitText).toBe("4h timed · 2h offline");
   });
 
-  it("defaults heatmap to 26 weeks for recent logs and expands up to 38 weeks for older history", () => {
+  it("defaults heatmap to 30 weeks for recent logs and expands up to 38 weeks for older history", () => {
     const refDate = new Date(2026, 11, 23, 12, 0, 0, 0);
-    expect(core.HEATMAP_DEFAULT_WEEKS).toBe(26);
+    expect(core.HEATMAP_DEFAULT_WEEKS).toBe(30);
     expect(core.HEATMAP_WEEKS).toBe(38);
 
-    // Empty history -> 26 weeks
+    // Empty history -> 30 weeks
     const emptyGrid = core.buildHeatmapGrid([], refDate);
-    expect(emptyGrid.weeks).toHaveLength(26);
-    expect(emptyGrid.totalDays).toBe(182);
+    expect(emptyGrid.weeks).toHaveLength(30);
+    expect(emptyGrid.totalDays).toBe(210);
 
-    // Recent session (within 26 weeks) -> stays at 26 weeks
+    // Recent session (within 30 weeks) -> stays at 30 weeks
     const recentGrid = core.buildHeatmapGrid(
-      [{ id: "r1", date: "2026-08-05", label: "DBMS", durationSeconds: 3600, createdAt: 1 }],
+      [{ id: "r1", date: "2026-07-01", label: "DBMS", durationSeconds: 3600, createdAt: 1 }],
       refDate
     );
-    expect(recentGrid.weeks).toHaveLength(26);
+    expect(recentGrid.weeks).toHaveLength(30);
 
-    // Older session (~30 weeks back) -> expands automatically past 26 weeks
+    // Older session (~33 weeks back) -> expands automatically past 30 weeks
     const olderGrid = core.buildHeatmapGrid(
-      [{ id: "o1", date: "2026-05-25", label: "DBMS", durationSeconds: 3600, createdAt: 1 }],
+      [{ id: "o1", date: "2026-05-05", label: "DBMS", durationSeconds: 3600, createdAt: 1 }],
       refDate
     );
-    expect(olderGrid.weeks.length).toBeGreaterThan(26);
+    expect(olderGrid.weeks.length).toBeGreaterThan(30);
     expect(olderGrid.weeks.length).toBeLessThanOrEqual(38);
-    expect(olderGrid.weeks.flat().some((c) => c.date === "2026-05-25" && c.seconds === 3600)).toBe(true);
+    expect(olderGrid.weeks.flat().some((c) => c.date === "2026-05-05" && c.seconds === 3600)).toBe(true);
 
     // Very old session (> 1 year back) -> capped at 38 weeks
     const veryOldGrid = core.buildHeatmapGrid(
