@@ -3914,12 +3914,17 @@
         resolvedLabel = candidate.slice(0, 40);
       }
     }
-    return {
+    const step = {
       id: id,
       type: "study",
       minutes: minutes,
       label: resolvedLabel,
     };
+    const note = normalizeSessionNote(rawStep.note);
+    if (note.length > 0) {
+      step.note = note;
+    }
+    return step;
   }
 
   function normalizeSequenceSteps(rawSteps, validLabels, fallbackLabel) {
@@ -4040,6 +4045,418 @@
     };
   }
 
+  // ========================================================================
+  // Exam-Aware Priority Engine (deterministic; zero randomness)
+  // ========================================================================
+  function resolveReferenceDate(now) {
+    if (now instanceof Date && Number.isFinite(now.getTime())) {
+      return new Date(now.getTime());
+    }
+    if (typeof now === "number" && Number.isFinite(now)) {
+      return new Date(now);
+    }
+    return new Date();
+  }
+
+  function getUniqueConfiguredLabels(rawLabels) {
+    const out = [];
+    const seen = Object.create(null);
+    if (!Array.isArray(rawLabels)) {
+      return out;
+    }
+    for (let i = 0; i < rawLabels.length; i += 1) {
+      const val = rawLabels[i];
+      if (typeof val !== "string") {
+        continue;
+      }
+      const trimmed = val.trim();
+      if (trimmed.length === 0) {
+        continue;
+      }
+      const key = trimmed.toLowerCase();
+      if (!seen[key]) {
+        seen[key] = true;
+        out.push(trimmed);
+      }
+    }
+    return out;
+  }
+
+  function getSessionRecencyTimestamp(session) {
+    if (
+      typeof session.startedAtOriginal === "number" &&
+      Number.isFinite(session.startedAtOriginal) &&
+      session.startedAtOriginal > 0
+    ) {
+      return session.startedAtOriginal;
+    }
+    if (isValidDateString(session.date)) {
+      const noon = getLocalNoonTimestamp(session.date);
+      if (
+        typeof session.createdAt === "number" &&
+        Number.isFinite(session.createdAt) &&
+        session.createdAt > 0 &&
+        getLocalDateString(new Date(session.createdAt)) === session.date
+      ) {
+        return session.createdAt;
+      }
+      return noon;
+    }
+    if (
+      typeof session.createdAt === "number" &&
+      Number.isFinite(session.createdAt) &&
+      session.createdAt > 0
+    ) {
+      return session.createdAt;
+    }
+    return 0;
+  }
+
+  function getSubjectsByLeastRecentlyStudied(validLabels, sessions) {
+    const canonicalByKey = Object.create(null);
+    const lastStudiedByKey = Object.create(null);
+    for (let i = 0; i < validLabels.length; i += 1) {
+      const key = validLabels[i].toLowerCase();
+      canonicalByKey[key] = validLabels[i];
+      lastStudiedByKey[key] = -1;
+    }
+
+    const list = Array.isArray(sessions) ? sessions : [];
+    for (let i = 0; i < list.length; i += 1) {
+      const session = list[i];
+      if (
+        !session ||
+        typeof session !== "object" ||
+        typeof session.label !== "string" ||
+        typeof session.durationSeconds !== "number" ||
+        session.durationSeconds <= 0
+      ) {
+        continue;
+      }
+      const key = session.label.trim().toLowerCase();
+      if (!Object.prototype.hasOwnProperty.call(lastStudiedByKey, key)) {
+        continue;
+      }
+      const ts = getSessionRecencyTimestamp(session);
+      if (ts > lastStudiedByKey[key]) {
+        lastStudiedByKey[key] = ts;
+      }
+    }
+
+    return validLabels
+      .map(function (label) {
+        const key = label.toLowerCase();
+        return {
+          label: canonicalByKey[key],
+          lastStudiedAt: lastStudiedByKey[key],
+        };
+      })
+      .sort(function (a, b) {
+        if (a.lastStudiedAt !== b.lastStudiedAt) {
+          return a.lastStudiedAt - b.lastStudiedAt;
+        }
+        return a.label.localeCompare(b.label);
+      });
+  }
+
+  function getWeeklyTargetDeficits(state, refDate, validLabels, last7) {
+    const input = state && typeof state === "object" ? state : {};
+    const validLabelsArg = validLabels.length > 0 ? validLabels : undefined;
+    const cleanTargets = normalizeLabelTargets(input.labelTargets, validLabelsArg);
+    if (Object.keys(cleanTargets).length === 0) {
+      return [];
+    }
+    const sessions = Array.isArray(input.sessions) ? input.sessions : [];
+    const breakdown = calculateSubjectBreakdown(
+      sessions,
+      validLabelsArg,
+      cleanTargets,
+      last7,
+      refDate
+    );
+    const deficits = [];
+    for (let i = 0; i < breakdown.length; i += 1) {
+      const row = breakdown[i];
+      if (!row.hasTarget || typeof row.targetSeconds !== "number") {
+        continue;
+      }
+      const deficitSeconds = row.targetSeconds - row.loggedSeconds;
+      if (deficitSeconds > 0) {
+        deficits.push({
+          label: row.label,
+          deficitSeconds: deficitSeconds,
+          loggedSeconds: row.loggedSeconds,
+          targetSeconds: row.targetSeconds,
+        });
+      }
+    }
+    deficits.sort(function (a, b) {
+      if (a.deficitSeconds !== b.deficitSeconds) {
+        return b.deficitSeconds - a.deficitSeconds;
+      }
+      return a.label.localeCompare(b.label);
+    });
+    return deficits;
+  }
+
+  function pickModeFromStudyBalance(sessions, last7) {
+    const split = calculateModeSplit(sessions, last7);
+    if (!split || split.totalSeconds <= 0) {
+      return DEFAULT_STUDY_MODE;
+    }
+    let reviseSeconds = 0;
+    let practiceSeconds = 0;
+    for (let i = 0; i < split.entries.length; i += 1) {
+      const entry = split.entries[i];
+      if (entry.mode === "revise") {
+        reviseSeconds = entry.seconds;
+      } else if (entry.mode === "practice") {
+        practiceSeconds = entry.seconds;
+      }
+    }
+    const reviseShare = reviseSeconds / split.totalSeconds;
+    const practiceShare = practiceSeconds / split.totalSeconds;
+    if (reviseShare < 0.2) {
+      return "revise";
+    }
+    if (practiceShare < 0.3) {
+      return "practice";
+    }
+    return "learn";
+  }
+
+  function formatDeficitDuration(deficitSeconds) {
+    const safe = Math.max(1, Math.floor(Number(deficitSeconds) || 0));
+    if (safe >= 60) {
+      return fmtHours(safe);
+    }
+    return fmtSessionDur(safe);
+  }
+
+  function getRecommendedPlan(state, now) {
+    if (!state || typeof state !== "object") {
+      return null;
+    }
+    const refDate = resolveReferenceDate(now);
+    const sessions = Array.isArray(state.sessions) ? state.sessions : [];
+    const validLabels = getUniqueConfiguredLabels(state.labels);
+    const dueRevisions = getDueRevisions(state.revisionQueue, refDate);
+
+    // Priority 1: Due revision (oldest overdue first, then due today)
+    if (dueRevisions.length > 0) {
+      const rev = dueRevisions[0];
+      return {
+        kind: "revision",
+        label: rev.subject,
+        mode: "revise",
+        durationMinutes: 25,
+        note: rev.topic,
+        reason: rev.isOverdue ? rev.daysOverdue + "d overdue" : "Due today",
+        revisionId: rev.id,
+      };
+    }
+
+    const last7 = getLastNDaysDateStrings(7, refDate);
+    const deficits = getWeeklyTargetDeficits(state, refDate, validLabels, last7);
+
+    // Priority 2: Largest weekly target deficit
+    if (deficits.length > 0) {
+      const top = deficits[0];
+      return {
+        kind: "target",
+        label: top.label,
+        mode: pickModeFromStudyBalance(sessions, last7),
+        durationMinutes: top.deficitSeconds >= 45 * 60 ? 50 : 25,
+        note: "",
+        reason: formatDeficitDuration(top.deficitSeconds) + " left",
+        revisionId: null,
+      };
+    }
+
+    // Priority 3: Daily goal fallback (requires historical session or non-default subject)
+    let hasHistoricalSession = false;
+    const todayStr = getLocalDateString(refDate);
+    let todaySeconds = 0;
+    for (let i = 0; i < sessions.length; i += 1) {
+      const s = sessions[i];
+      if (!s || typeof s !== "object" || typeof s.durationSeconds !== "number" || s.durationSeconds <= 0) {
+        continue;
+      }
+      hasHistoricalSession = true;
+      if (s.date === todayStr) {
+        todaySeconds += s.durationSeconds;
+      }
+    }
+
+    const defaultLabelKey = DEFAULT_LABELS[0].toLowerCase();
+    const hasNonDefaultSubject = validLabels.some(function (lbl) {
+      return lbl.toLowerCase() !== defaultLabelKey;
+    });
+
+    const dailyGoalSeconds =
+      typeof state.dailyGoalSeconds === "number" && Number.isFinite(state.dailyGoalSeconds)
+        ? Math.max(0, state.dailyGoalSeconds)
+        : normalizeGoalMinutes(state.goalMinutes).goalMinutes * 60;
+
+    if (
+      validLabels.length > 0 &&
+      todaySeconds < dailyGoalSeconds &&
+      (hasHistoricalSession || hasNonDefaultSubject)
+    ) {
+      const leastRecent = getSubjectsByLeastRecentlyStudied(validLabels, sessions);
+      return {
+        kind: "daily",
+        label: leastRecent[0].label,
+        mode: normalizeSessionMode(state.lastStudyMode) || DEFAULT_STUDY_MODE,
+        durationMinutes: 50,
+        note: "",
+        reason: "Least studied recently",
+        revisionId: null,
+      };
+    }
+
+    // Cold start or all targets & daily goal satisfied
+    return null;
+  }
+
+  function buildAutoSequence(state, now) {
+    if (!state || typeof state !== "object") {
+      return null;
+    }
+    const refDate = resolveReferenceDate(now);
+    const sessions = Array.isArray(state.sessions) ? state.sessions : [];
+    const validLabels = getUniqueConfiguredLabels(state.labels);
+    const dueRevisions = getDueRevisions(state.revisionQueue, refDate);
+    const last7 = getLastNDaysDateStrings(7, refDate);
+    const deficits = getWeeklyTargetDeficits(state, refDate, validLabels, last7);
+
+    if (dueRevisions.length === 0 && deficits.length === 0) {
+      return null;
+    }
+
+    const studyBlocks = [];
+    const usedLabelKeys = Object.create(null);
+    const hasDueRevision = dueRevisions.length > 0;
+    const hasOverdueRevision = hasDueRevision && dueRevisions[0].isOverdue;
+    let usedDeficitCount = 0;
+    let usedFallbackCount = 0;
+
+    if (hasDueRevision) {
+      const rev = dueRevisions[0];
+      studyBlocks.push({
+        label: rev.subject,
+        minutes: 25,
+        breakAfterMinutes: 5,
+        note: normalizeSessionNote(rev.topic),
+      });
+      usedLabelKeys[rev.subject.toLowerCase()] = true;
+    }
+
+    // Fill remaining slots (up to 3 total) with top distinct weekly deficit subjects
+    for (let i = 0; i < deficits.length && studyBlocks.length < 3; i += 1) {
+      const candidate = deficits[i].label;
+      const key = candidate.toLowerCase();
+      if (usedLabelKeys[key]) {
+        continue;
+      }
+      studyBlocks.push({
+        label: candidate,
+        minutes: 50,
+        breakAfterMinutes: 10,
+        note: "",
+      });
+      usedLabelKeys[key] = true;
+      usedDeficitCount += 1;
+    }
+
+    // If fewer than 2 blocks so far, fill up to 2 with least-recently studied subjects
+    if (studyBlocks.length < 2) {
+      const fallbackPoolLabels = validLabels.slice();
+      for (let i = 0; i < deficits.length; i += 1) {
+        const key = deficits[i].label.toLowerCase();
+        const exists = fallbackPoolLabels.some(function (l) {
+          return l.toLowerCase() === key;
+        });
+        if (!exists) {
+          fallbackPoolLabels.push(deficits[i].label);
+        }
+      }
+      const leastRecent = getSubjectsByLeastRecentlyStudied(fallbackPoolLabels, sessions);
+      // Distinct subjects first
+      for (let i = 0; i < leastRecent.length && studyBlocks.length < 2; i += 1) {
+        const candidate = leastRecent[i].label;
+        const key = candidate.toLowerCase();
+        if (usedLabelKeys[key]) {
+          continue;
+        }
+        studyBlocks.push({
+          label: candidate,
+          minutes: 50,
+          breakAfterMinutes: 10,
+          note: "",
+        });
+        usedLabelKeys[key] = true;
+        usedFallbackCount += 1;
+      }
+      // If only 1 distinct subject exists, still allow a 2nd block on it
+      if (studyBlocks.length < 2 && leastRecent.length > 0) {
+        studyBlocks.push({
+          label: leastRecent[0].label,
+          minutes: 50,
+          breakAfterMinutes: 10,
+          note: "",
+        });
+        usedFallbackCount += 1;
+      }
+    }
+
+    const steps = [];
+    for (let i = 0; i < studyBlocks.length; i += 1) {
+      const block = studyBlocks[i];
+      const studyStep = {
+        id: "seq-auto-s-" + i,
+        type: "study",
+        minutes: block.minutes,
+        label: block.label,
+      };
+      if (block.note && block.note.length > 0) {
+        studyStep.note = block.note;
+      }
+      steps.push(studyStep);
+      if (i < studyBlocks.length - 1) {
+        steps.push({
+          id: "seq-auto-b-" + i,
+          type: "break",
+          minutes: block.breakAfterMinutes,
+        });
+      }
+    }
+
+    const recommended = getRecommendedPlan(state, refDate);
+    const mode = (recommended && normalizeSessionMode(recommended.mode)) || DEFAULT_STUDY_MODE;
+    const blockCount = studyBlocks.length;
+    const blockWord = blockCount === 1 ? "block" : "blocks";
+    const revPhrase = hasOverdueRevision ? "overdue revision" : "due revision";
+    let summary;
+    if (hasDueRevision && usedDeficitCount > 0) {
+      summary = "Planned " + blockCount + " " + blockWord + " from " + revPhrase + " & weekly targets";
+    } else if (hasDueRevision && usedFallbackCount > 0) {
+      summary = "Planned " + blockCount + " " + blockWord + " from " + revPhrase + " & recent history";
+    } else if (hasDueRevision) {
+      summary = "Planned " + blockCount + " " + blockWord + " from " + revPhrase;
+    } else if (usedFallbackCount > 0) {
+      summary = "Planned " + blockCount + " " + blockWord + " from weekly targets & recent history";
+    } else {
+      summary = "Planned " + blockCount + " " + blockWord + " from weekly targets";
+    }
+
+    return {
+      steps: steps,
+      mode: mode,
+      summary: summary,
+    };
+  }
+
   return {
     STORAGE_KEYS: STORAGE_KEYS,
     LIMITS: LIMITS,
@@ -4087,6 +4504,8 @@
     getSequenceStepSummary: getSequenceStepSummary,
     getSequenceRunTotals: getSequenceRunTotals,
     advanceSequenceRun: advanceSequenceRun,
+    getRecommendedPlan: getRecommendedPlan,
+    buildAutoSequence: buildAutoSequence,
     hasLegacyUserData: hasLegacyUserData,
     normalizeOnboardingCompleted: normalizeOnboardingCompleted,
     shouldShowOnboarding: shouldShowOnboarding,

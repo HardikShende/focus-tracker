@@ -221,10 +221,11 @@ test.describe("v3-local stabilization smoke tests (desktop 1440x900 & mobile 390
     await page.locator('[data-mode="practice"]').click();
     await expect(page.locator('[data-mode="practice"]')).toHaveAttribute("aria-pressed", "true");
 
-    // Sequence mode: presets separated from + Study / + Break, disabled first ↑ and last ↓
+    // Sequence mode: presets separated from Auto-plan and + Study / + Break, disabled first ↑ and last ↓
     await page.locator('[data-timer-mode="sequence"]').click();
     await expect(page.locator("#sequence-builder")).toBeVisible();
-    await expect(page.locator(".sequence-presets-row button")).toHaveCount(3);
+    await expect(page.locator(".sequence-presets-row [data-seq-preset]")).toHaveCount(3);
+    await expect(page.locator("#sequence-auto-plan-btn")).toBeDisabled();
     await expect(page.locator(".sequence-add-row button")).toHaveCount(2);
     await expect(page.locator(".sequence-step-row").first().locator('button:has-text("↑")')).toBeDisabled();
     await expect(page.locator(".sequence-step-row").last().locator('button:has-text("↓")')).toBeDisabled();
@@ -367,6 +368,169 @@ test.describe("v3-local stabilization smoke tests (desktop 1440x900 & mobile 390
     await expect(page.locator(".shortcuts-row")).toBeHidden();
     const settingsOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
     expect(settingsOverflow).toBe(true);
+
+    expect(errors).toEqual([]);
+  });
+});
+
+test.describe("Pass 1: Exam-Aware Focus Loop (desktop 1440x900 & mobile 390x844)", () => {
+  function attachErrorListeners(page) {
+    const errors = [];
+    page.on("pageerror", (err) => errors.push("pageerror: " + err.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") {
+        errors.push("console.error: " + msg.text());
+      }
+    });
+    return errors;
+  }
+
+  test("desktop: Next Up cold-start gating, Mock -> Queue loop, Load hydration, running hide & Sequence Auto-plan", async ({ page }) => {
+    const errors = attachErrorListeners(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    await dismissOnboardingIfVisible(page);
+
+    // Cold start: Next Up is hidden
+    await expect(page.locator("#focus-next-up")).toBeHidden();
+
+    // Apply GATE CS preset so subjects and weekly targets exist
+    await page.locator('[data-nav="settings"]').first().click();
+    await page.locator("#open-presets-button-settings").click();
+    await page.locator(".preset-card", { hasText: "GATE CS" }).click();
+
+    // Back to Focus: Next Up appears with largest weekly target deficit
+    await page.locator('[data-nav="focus"]').first().click();
+    await expect(page.locator("#focus-next-up")).toBeVisible();
+    await expect(page.locator("#focus-next-up")).toContainText("Algorithms & DS");
+    await expect(page.locator("#focus-next-up")).toContainText("7h left");
+
+    // Log a Mock Test with collapsible "Queue weak topic (+1d)" filled
+    const tomorrowLocal = await page.evaluate(() => {
+      const today = window.DFTCore.getLocalDateString(new Date());
+      return window.DFTCore.addLocalDays(today, 1);
+    });
+    const todayLocal = await page.evaluate(() => window.DFTCore.getLocalDateString(new Date()));
+
+    await page.locator('[data-nav="insights"]').first().click();
+    await page.locator('[data-insights-tab="revisions"]').click();
+    await page.locator("#log-mock-button").click();
+    await page.locator("#mock-title-input").fill("GATE Mock 1");
+    await page.locator("#mock-score-input").fill("58");
+    await page.locator("#mock-max-input").fill("100");
+    await page.locator("#mock-note-input").fill("Deadlocks and Bankers algorithm");
+    await page.locator(".mock-queue-summary").click();
+    await page.locator("#mock-queue-topic-input").fill("Paging vs Segmentation");
+    await page.locator("#mock-queue-subject-select").selectOption("Operating Systems");
+    await page.locator("#mock-save-button").click();
+
+    await expect(page.locator("#toast-message")).toHaveText("Mock saved · Added topic to Revision Queue");
+    await expect(page.locator("#revision-queue-list")).toContainText("Paging vs Segmentation");
+    await expect(page.locator("#revision-queue-counts")).toContainText("0 due · 1 upcoming");
+
+    // Click "+ Queue" on the Mock Test row -> modal pre-fills mock note & +1d due date
+    await page.locator("#mock-tests-list .mock-queue-btn").first().click();
+    await expect(page.locator("#revision-dialog-backdrop")).toBeVisible();
+    await expect(page.locator("#revision-topic-input")).toHaveValue("Deadlocks and Bankers algorithm");
+    await expect(page.locator("#revision-due-input")).toHaveValue(tomorrowLocal);
+    // Change to today so it surfaces immediately in #focus-next-up
+    await page.locator("#revision-subject-select").selectOption("Operating Systems");
+    await page.locator("#revision-due-input").fill(todayLocal);
+    await page.locator("#revision-form button[type='submit']").click();
+    await expect(page.locator("#revision-queue-counts")).toContainText("1 due · 1 upcoming");
+
+    // Back to Focus: Next Up prioritizes the due-today revision
+    await page.locator('[data-nav="focus"]').first().click();
+    await expect(page.locator("#focus-next-up")).toBeVisible();
+    await expect(page.locator("#focus-next-up")).toContainText("Operating Systems");
+    await expect(page.locator("#focus-next-up")).toContainText("Deadlocks and Bankers algorithm");
+    await expect(page.locator("#focus-next-up")).toContainText("Due today");
+
+    // Clicking Load switches to Study Block, hydrates subject/mode/duration/note without auto-starting
+    await page.locator("#focus-next-up-load").click();
+    await expect(page.locator('[data-timer-mode="countdown"]')).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("#subject-selector-label")).toHaveText("Operating Systems");
+    await expect(page.locator('[data-mode="revise"]')).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("#timer-display")).toHaveText("25:00");
+    await expect(page.locator("#session-note-input")).toHaveValue("Deadlocks and Bankers algorithm");
+    await expect(page.locator("#primary-timer-button")).toHaveText("Start");
+
+    // Next Up hides when timer starts
+    await page.locator("#primary-timer-button").click();
+    await expect(page.locator("#focus-next-up")).toBeHidden();
+    await page.locator("#discard-timer-button").click();
+    await page.locator("#confirm-ok-button").click();
+    await expect(page.locator("#focus-next-up")).toBeVisible();
+
+    // Switch to Sequence: Next Up hides, Auto-plan builds backlog sequence with valid arrow states
+    await page.locator('[data-timer-mode="sequence"]').click();
+    await expect(page.locator("#focus-next-up")).toBeHidden();
+    await expect(page.locator("#sequence-auto-plan-btn")).toBeEnabled();
+    await page.locator("#sequence-auto-plan-btn").click();
+    await expect(page.locator(".sequence-step-row")).toHaveCount(5);
+    await expect(page.locator(".sequence-step-row").nth(0).locator("select")).toHaveValue("Operating Systems");
+    await expect(page.locator(".sequence-step-row").nth(0).locator(".sequence-step-mins")).toHaveValue("25");
+    await expect(page.locator(".sequence-step-row").nth(1)).toContainText("Break");
+    await expect(page.locator(".sequence-step-row").nth(1).locator(".sequence-step-mins")).toHaveValue("5");
+    await expect(page.locator(".sequence-step-row").nth(2).locator("select")).toHaveValue("Algorithms & DS");
+    await expect(page.locator(".sequence-step-row").nth(2).locator(".sequence-step-mins")).toHaveValue("50");
+    await expect(page.locator(".sequence-step-row").first().locator('button:has-text("↑")')).toBeDisabled();
+    await expect(page.locator(".sequence-step-row").last().locator('button:has-text("↓")')).toBeDisabled();
+    await expect(page.locator("#toast-message")).toContainText("Planned 3 blocks from due revision & weekly targets");
+
+    expect(errors).toEqual([]);
+  });
+
+  test("mobile (390x844): Next Up, Load, Auto-plan & Mock + Queue have zero horizontal overflow", async ({ page }) => {
+    const errors = attachErrorListeners(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    await dismissOnboardingIfVisible(page);
+
+    await expect(page.locator("#focus-next-up")).toBeHidden();
+
+    // Add a mock test & queue it for today
+    await page.locator('[data-nav="insights"]').last().click();
+    await page.locator('[data-insights-tab="revisions"]').click();
+    await page.locator("#log-mock-button").click();
+    await page.locator("#mock-title-input").fill("Sectional Mock");
+    await page.locator("#mock-score-input").fill("40");
+    await page.locator("#mock-max-input").fill("50");
+    await page.locator("#mock-save-button").click();
+
+    // Empty note falls back to mock title in "+ Queue"
+    await expect(page.locator("#mock-tests-list .mock-queue-btn").first()).toBeVisible();
+    const revisionsOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    expect(revisionsOverflow).toBe(true);
+
+    const todayLocal = await page.evaluate(() => window.DFTCore.getLocalDateString(new Date()));
+    await page.locator("#mock-tests-list .mock-queue-btn").first().click();
+    await expect(page.locator("#revision-topic-input")).toHaveValue("Sectional Mock");
+    await page.locator("#revision-due-input").fill(todayLocal);
+    await page.locator("#revision-form button[type='submit']").click();
+
+    // Focus: Next Up visible with zero horizontal overflow
+    await page.locator('[data-nav="focus"]').last().click();
+    await expect(page.locator("#focus-next-up")).toBeVisible();
+    await expect(page.locator("#focus-next-up")).toContainText("Sectional Mock");
+    const focusOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    expect(focusOverflow).toBe(true);
+
+    await page.locator("#focus-next-up-load").click();
+    await expect(page.locator("#timer-display")).toHaveText("25:00");
+    await expect(page.locator("#session-note-input")).toHaveValue("Sectional Mock");
+    await page.locator("#primary-timer-button").click();
+    await expect(page.locator("#focus-next-up")).toBeHidden();
+    await page.locator("#discard-timer-button").click();
+    await page.locator("#confirm-ok-button").click();
+
+    // Sequence Auto-plan with zero overflow and valid edge arrow disabled states
+    await page.locator('[data-timer-mode="sequence"]').click();
+    await page.locator("#sequence-auto-plan-btn").click();
+    await expect(page.locator(".sequence-step-row").first().locator('button:has-text("↑")')).toBeDisabled();
+    await expect(page.locator(".sequence-step-row").last().locator('button:has-text("↓")')).toBeDisabled();
+    const seqOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    expect(seqOverflow).toBe(true);
 
     expect(errors).toEqual([]);
   });

@@ -343,6 +343,8 @@
                   <button type="button" class="sequence-preset-btn tabular-nums" data-seq-preset="50-10-2">50/10 × 2</button>
                   <span class="inline-preset-sep" aria-hidden="true">·</span>
                   <button type="button" class="sequence-preset-btn tabular-nums" data-seq-preset="90-15-2">90/15 × 2</button>
+                  <span id="sequence-auto-plan-sep" class="sequence-preset-divider" aria-hidden="true"></span>
+                  <button type="button" id="sequence-auto-plan-btn" class="sequence-auto-plan-btn">Auto-plan</button>
                 </div>
                 <ul id="sequence-steps-list" class="sequence-steps-list" aria-label="Sequence steps">
                   <!-- Populated by app.js -->
@@ -367,6 +369,17 @@
                 <button type="button" id="discard-timer-button" class="btn btn-text-quiet btn-text-danger btn-timer-discard" hidden>
                   Discard
                 </button>
+              </div>
+
+              <!-- Quiet Exam-Aware Next Up strip (idle Stopwatch / Study Block only) -->
+              <div id="focus-next-up" class="focus-next-up" role="region" aria-label="Suggested next focus block" hidden>
+                <span class="focus-next-up-kicker">Next</span>
+                <span class="focus-next-up-body">
+                  <span id="focus-next-up-dot" class="subject-dot" aria-hidden="true"></span>
+                  <span id="focus-next-up-text" class="focus-next-up-text"></span>
+                </span>
+                <span id="focus-next-up-reason" class="focus-next-up-reason tabular-nums"></span>
+                <button type="button" id="focus-next-up-load" class="focus-next-up-load">Load</button>
               </div>
 
               <!-- Physical Study Stamp Completion Debrief (Study Block & Stopwatch finish) -->
@@ -1614,6 +1627,19 @@
           <span class="custom-field-label">Note (optional)</span>
           <input type="text" id="mock-note-input" class="text-input" placeholder="Weak areas or takeaways" maxlength="240" autocomplete="off">
         </label>
+        <details id="mock-queue-details" class="mock-queue-details">
+          <summary class="mock-queue-summary">Queue weak topic (+1d)</summary>
+          <div class="mock-queue-fields">
+            <label class="custom-field">
+              <span class="custom-field-label">Topic</span>
+              <input type="text" id="mock-queue-topic-input" class="text-input" placeholder="e.g. Scheduling algorithms" maxlength="140" autocomplete="off">
+            </label>
+            <label class="custom-field">
+              <span class="custom-field-label">Subject</span>
+              <select id="mock-queue-subject-select" class="text-input manual-session-select"></select>
+            </label>
+          </div>
+        </details>
         <p id="mock-form-feedback" class="feedback-line" aria-live="polite"></p>
         <div class="dialog-actions">
           <button type="button" id="mock-cancel-button" class="btn btn-quiet">Cancel</button>

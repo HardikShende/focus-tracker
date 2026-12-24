@@ -78,10 +78,17 @@ const elements = {
   sequenceStepIndicator: document.getElementById("sequence-step-indicator"),
   sequenceBuilder: document.getElementById("sequence-builder"),
   sequencePresetButtons: document.querySelectorAll("[data-seq-preset]"),
+  sequenceAutoPlanSep: document.getElementById("sequence-auto-plan-sep"),
+  sequenceAutoPlanBtn: document.getElementById("sequence-auto-plan-btn"),
   sequenceAddStudyBtn: document.getElementById("sequence-add-study-btn"),
   sequenceAddBreakBtn: document.getElementById("sequence-add-break-btn"),
   sequenceStepsList: document.getElementById("sequence-steps-list"),
   sequenceTotalSummary: document.getElementById("sequence-total-summary"),
+  focusNextUp: document.getElementById("focus-next-up"),
+  focusNextUpDot: document.getElementById("focus-next-up-dot"),
+  focusNextUpText: document.getElementById("focus-next-up-text"),
+  focusNextUpReason: document.getElementById("focus-next-up-reason"),
+  focusNextUpLoad: document.getElementById("focus-next-up-load"),
   focusIntentRow: document.getElementById("focus-intent-row"),
   focusIntentDivider: document.getElementById("focus-intent-divider"),
   modeButtons: document.querySelectorAll("[data-mode]"),
@@ -348,6 +355,9 @@ const elements = {
   mockCutoffInput: document.getElementById("mock-cutoff-input"),
   mockAccuracyInput: document.getElementById("mock-accuracy-input"),
   mockNoteInput: document.getElementById("mock-note-input"),
+  mockQueueDetails: document.getElementById("mock-queue-details"),
+  mockQueueTopicInput: document.getElementById("mock-queue-topic-input"),
+  mockQueueSubjectSelect: document.getElementById("mock-queue-subject-select"),
   mockFormFeedback: document.getElementById("mock-form-feedback"),
   mockCancelButton: document.getElementById("mock-cancel-button"),
   mockSaveButton: document.getElementById("mock-save-button"),
@@ -1417,11 +1427,12 @@ function startSequenceStepAt(sequenceRun) {
 
   const labelToUse = step.label || state.selectedLabel || state.labels[0];
   const modeToUse = Core.normalizeSessionMode(state.selectedMode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
+  const stepNote = Core.normalizeSessionNote(step.note);
   state.selectedLabel = labelToUse;
   state.selectedMode = modeToUse;
   state.lastStudyMode = modeToUse;
-  state.sessionNoteDraft = "";
-  elements.sessionNoteInput.value = "";
+  state.sessionNoteDraft = stepNote;
+  elements.sessionNoteInput.value = stepNote;
   state.activeSession = Core.createRunningSession(
     labelToUse,
     Date.now(),
@@ -1429,6 +1440,7 @@ function startSequenceStepAt(sequenceRun) {
     {
       timerMode: "countdown",
       targetDurationMs: step.minutes * 60 * 1000,
+      note: stepNote,
     }
   );
   state.isFinishingCountdown = false;
@@ -1513,6 +1525,14 @@ function renderSequenceBuilder() {
   if (elements.sequenceTotalSummary) {
     elements.sequenceTotalSummary.textContent = Core.getSequenceRunTotals(state.sequenceSteps).text;
   }
+  if (elements.sequenceAutoPlanBtn) {
+    const autoPlan = Core.buildAutoSequence(state, new Date());
+    elements.sequenceAutoPlanBtn.disabled = autoPlan === null;
+    elements.sequenceAutoPlanBtn.setAttribute(
+      "title",
+      autoPlan ? autoPlan.summary : "Add a due revision or weekly target to auto-plan"
+    );
+  }
 
   for (let i = 0; i < total; i += 1) {
     const step = state.sequenceSteps[i];
@@ -1528,6 +1548,9 @@ function renderSequenceBuilder() {
       const select = document.createElement("select");
       select.className = "sequence-step-select";
       select.setAttribute("aria-label", "Subject for step " + (i + 1));
+      if (step.note) {
+        select.setAttribute("title", step.note);
+      }
       for (let j = 0; j < state.labels.length; j += 1) {
         const opt = document.createElement("option");
         opt.value = state.labels[j];
@@ -2698,6 +2721,8 @@ function addCustomLabel(rawInput, feedbackElement) {
 
   renderLabels();
   renderTimerLive(Date.now());
+  renderSequenceBuilder();
+  renderNextUp();
   if (state.currentView === "insights") {
     renderStudyLog();
   }
@@ -2790,6 +2815,8 @@ function deleteLabel(labelToDelete) {
   setFeedback(elements.settingsLabelFeedback, "", "");
   renderLabels();
   renderTimerLive(Date.now());
+  renderSequenceBuilder();
+  renderNextUp();
   if (state.currentView === "insights") {
     renderSubjectBreakdown();
     renderStudyLog();
@@ -2817,6 +2844,8 @@ function updateLabelTarget(labelName, rawHours, inputElement) {
   state.labelTargets = nextTargets;
   saveLabelTargets(state.labelTargets);
   setFeedback(elements.settingsLabelFeedback, "", "");
+  renderSequenceBuilder();
+  renderNextUp();
   if (state.currentView === "insights") {
     renderSubjectBreakdown();
   }
@@ -5326,11 +5355,120 @@ function renderTimerLive(nowMs) {
   updateDocumentTitle(formattedClock.text);
 }
 
+function renderNextUp() {
+  if (!elements.focusNextUp) {
+    return;
+  }
+  const activeMode = getActiveTimerMode();
+  const isLocked =
+    state.activeSession !== null ||
+    state.breakSession !== null ||
+    state.blockComplete !== null;
+  if (activeMode === "sequence" || isLocked) {
+    elements.focusNextUp.hidden = true;
+    return;
+  }
+
+  const plan = Core.getRecommendedPlan(state, new Date());
+  if (!plan) {
+    elements.focusNextUp.hidden = true;
+    return;
+  }
+
+  const ink = Core.getSubjectInk(plan.label, state.labels);
+  elements.focusNextUpDot.setAttribute("data-ink", ink.id);
+  const displayText = plan.note && plan.note.trim().length > 0
+    ? plan.label + " · " + plan.note.trim()
+    : plan.label;
+  elements.focusNextUpText.textContent = displayText;
+  elements.focusNextUpReason.textContent = plan.reason;
+  elements.focusNextUp.hidden = false;
+}
+
+function loadRecommendedPlan() {
+  if (state.activeSession !== null || state.breakSession !== null) {
+    return;
+  }
+  const plan = Core.getRecommendedPlan(state, new Date());
+  if (!plan) {
+    renderNextUp();
+    return;
+  }
+
+  let matchedLabel = null;
+  for (let i = 0; i < state.labels.length; i += 1) {
+    if (state.labels[i].toLowerCase() === plan.label.toLowerCase()) {
+      matchedLabel = state.labels[i];
+      break;
+    }
+  }
+  if (!matchedLabel) {
+    state.labels.push(plan.label);
+    saveLabels(state.labels);
+    matchedLabel = plan.label;
+  }
+
+  const nextMode = Core.normalizeSessionMode(plan.mode) || Core.DEFAULT_STUDY_MODE;
+  const nextMinutes = Core.normalizeCountdownMinutes(plan.durationMinutes);
+  const nextNote = Core.normalizeSessionNote(plan.note);
+
+  state.blockComplete = null;
+  hideBreakCompleteCue();
+  state.timerMode = "countdown";
+  saveTimerModeSetting("countdown");
+  state.selectedLabel = matchedLabel;
+  state.countdownMinutes = nextMinutes;
+  saveCountdownMinutesSetting(nextMinutes);
+  state.selectedMode = nextMode;
+  state.lastStudyMode = nextMode;
+  saveLastStudyMode(nextMode);
+  state.sessionNoteDraft = nextNote;
+  elements.sessionNoteInput.value = nextNote;
+  state.pendingRevisionId = plan.revisionId || null;
+
+  renderLabels();
+  renderTimerModeControls();
+  renderModeSelector();
+  renderTimerControls();
+  renderTimerLive(Date.now());
+}
+
+function applyAutoSequence() {
+  if (state.activeSession !== null || state.breakSession !== null) {
+    return;
+  }
+  const plan = Core.buildAutoSequence(state, new Date());
+  if (!plan) {
+    renderSequenceBuilder();
+    return;
+  }
+
+  state.sequenceSteps = Core.normalizeSequenceSteps(
+    plan.steps,
+    state.labels,
+    state.selectedLabel || state.labels[0]
+  );
+  saveSequenceSteps(state.sequenceSteps);
+
+  const nextMode = Core.normalizeSessionMode(plan.mode) || Core.DEFAULT_STUDY_MODE;
+  state.selectedMode = nextMode;
+  state.lastStudyMode = nextMode;
+  saveLastStudyMode(nextMode);
+
+  renderModeSelector();
+  renderSequenceBuilder();
+  renderTimerLive(Date.now());
+  renderNextUp();
+  showToast(plan.summary, { durationMs: TOAST_INFO_DURATION_MS });
+}
+
 function renderTimerControls() {
   const session = state.activeSession;
   const isRunning = session !== null && session.status === "running";
   const isBreak = state.breakSession !== null;
   const isComplete = state.blockComplete !== null;
+
+  renderNextUp();
 
   // Collapse intent row while actively running, break, or stamp.
   // In Sequence idle mode, keep the shared Learn/Revise/Practice toggle visible above the step list.
@@ -5734,6 +5872,7 @@ function renderPanelDueRevisions(now) {
 function renderTodayAndStreak() {
   const now = new Date();
   renderPanelDueRevisions(now);
+  renderNextUp();
   const todayString = getLocalDateString(now);
   const todaySessions = getSessionsForDate(todayString);
   const loggedSeconds = Core.calculateTotalSeconds(todaySessions);
@@ -6548,6 +6687,21 @@ function renderMockTests() {
     scoreEl.className = "mock-test-score tabular-nums";
     scoreEl.textContent = mock.score + "/" + mock.maxScore + " (" + percent + "%)";
 
+    const queueBtn = document.createElement("button");
+    queueBtn.type = "button";
+    queueBtn.className = "mock-queue-btn";
+    queueBtn.textContent = "+ Queue";
+    queueBtn.setAttribute("aria-label", "Queue revision topic from " + mock.title);
+    queueBtn.setAttribute("title", "Add weak topic to Revision Queue");
+    queueBtn.addEventListener("click", function () {
+      const prefillTopic =
+        mock.note && mock.note.trim().length > 0 ? mock.note.trim() : mock.title;
+      openRevisionDialog({
+        topic: prefillTopic,
+        dueDate: Core.addLocalDays(getLocalDateString(new Date()), 1),
+      });
+    });
+
     const editBtn = document.createElement("button");
     editBtn.type = "button";
     editBtn.className = "icon-btn icon-btn-sm";
@@ -6569,6 +6723,7 @@ function renderMockTests() {
     });
 
     right.appendChild(scoreEl);
+    right.appendChild(queueBtn);
     right.appendChild(editBtn);
     right.appendChild(delBtn);
 
@@ -6796,6 +6951,24 @@ function openMockDialog(mockToEdit) {
     elements.mockAccuracyInput.value = "";
     elements.mockNoteInput.value = "";
   }
+  if (elements.mockQueueSubjectSelect) {
+    elements.mockQueueSubjectSelect.textContent = "";
+    for (let i = 0; i < state.labels.length; i += 1) {
+      const opt = document.createElement("option");
+      opt.value = state.labels[i];
+      opt.textContent = state.labels[i];
+      if (state.labels[i] === state.selectedLabel) {
+        opt.selected = true;
+      }
+      elements.mockQueueSubjectSelect.appendChild(opt);
+    }
+  }
+  if (elements.mockQueueTopicInput) {
+    elements.mockQueueTopicInput.value = "";
+  }
+  if (elements.mockQueueDetails) {
+    elements.mockQueueDetails.open = false;
+  }
   setFeedback(elements.mockFormFeedback, "", "");
   elements.mockDialogBackdrop.hidden = false;
   elements.mockTitleInput.focus();
@@ -6825,6 +6998,27 @@ function submitMockForm(event) {
     note: elements.mockNoteInput.value,
   };
 
+  const queueTopic = elements.mockQueueTopicInput
+    ? elements.mockQueueTopicInput.value.trim()
+    : "";
+  const buildQueuedTopic = function () {
+    if (queueTopic.length === 0) {
+      return { valid: true, item: null };
+    }
+    const queueSubject =
+      (elements.mockQueueSubjectSelect && elements.mockQueueSubjectSelect.value) ||
+      state.selectedLabel ||
+      state.labels[0];
+    return Core.createRevisionItem(
+      {
+        subject: queueSubject,
+        topic: queueTopic,
+        dueDate: Core.addLocalDays(getLocalDateString(new Date()), 1),
+      },
+      { crypto: window.crypto, nowMs: Date.now(), referenceDate: new Date() }
+    );
+  };
+
   if (state.editingMockId) {
     let idx = -1;
     for (let i = 0; i < state.mockTests.length; i += 1) {
@@ -6842,13 +7036,31 @@ function submitMockForm(event) {
       setFeedback(elements.mockFormFeedback, updated.error, "error");
       return;
     }
+    const queuedEdit = buildQueuedTopic();
+    if (!queuedEdit.valid) {
+      setFeedback(elements.mockFormFeedback, queuedEdit.error, "error");
+      return;
+    }
     state.mockTests[idx] = updated.mockTest;
     saveMockTests(state.mockTests);
+    if (queuedEdit.item) {
+      state.revisionQueue.push(queuedEdit.item);
+      saveRevisionQueue(state.revisionQueue);
+    }
     closeMockDialog();
+    renderTodayAndStreak();
     if (state.currentView === "insights") {
       renderMockTests();
+      if (queuedEdit.item) {
+        renderRevisionQueue();
+      }
     }
-    showToast("Updated " + updated.mockTest.title, { durationMs: TOAST_INFO_DURATION_MS });
+    showToast(
+      queuedEdit.item
+        ? "Mock updated · Added topic to Revision Queue"
+        : "Updated " + updated.mockTest.title,
+      { durationMs: TOAST_INFO_DURATION_MS }
+    );
     return;
   }
 
@@ -6857,14 +7069,32 @@ function submitMockForm(event) {
     setFeedback(elements.mockFormFeedback, created.error, "error");
     return;
   }
+  const queuedCreate = buildQueuedTopic();
+  if (!queuedCreate.valid) {
+    setFeedback(elements.mockFormFeedback, queuedCreate.error, "error");
+    return;
+  }
 
   state.mockTests.push(created.mockTest);
   saveMockTests(state.mockTests);
+  if (queuedCreate.item) {
+    state.revisionQueue.push(queuedCreate.item);
+    saveRevisionQueue(state.revisionQueue);
+  }
   closeMockDialog();
+  renderTodayAndStreak();
   if (state.currentView === "insights") {
     renderMockTests();
+    if (queuedCreate.item) {
+      renderRevisionQueue();
+    }
   }
-  showToast("Logged " + created.mockTest.title, { durationMs: TOAST_INFO_DURATION_MS });
+  showToast(
+    queuedCreate.item
+      ? "Mock saved · Added topic to Revision Queue"
+      : "Logged " + created.mockTest.title,
+    { durationMs: TOAST_INFO_DURATION_MS }
+  );
 }
 
 function deleteMockTest(mockId) {
@@ -7002,23 +7232,38 @@ function renderRevisionQueue() {
   }
 }
 
-function openRevisionDialog() {
+function openRevisionDialog(prefill) {
+  const opts = prefill && typeof prefill === "object" ? prefill : {};
   state.dialogLastFocus = document.activeElement;
+  const preferredSubject =
+    typeof opts.subject === "string" && opts.subject.trim().length > 0
+      ? opts.subject.trim()
+      : state.selectedLabel;
   elements.revisionSubjectSelect.textContent = "";
   for (let i = 0; i < state.labels.length; i += 1) {
     const opt = document.createElement("option");
     opt.value = state.labels[i];
     opt.textContent = state.labels[i];
-    if (state.labels[i] === state.selectedLabel) {
+    if (state.labels[i].toLowerCase() === preferredSubject.toLowerCase()) {
       opt.selected = true;
     }
     elements.revisionSubjectSelect.appendChild(opt);
   }
-  elements.revisionTopicInput.value = "";
-  elements.revisionDueInput.value = Core.addLocalDays(getLocalDateString(new Date()), 1);
+  const hasTopicPrefill = typeof opts.topic === "string" && opts.topic.trim().length > 0;
+  elements.revisionTopicInput.value = hasTopicPrefill
+    ? opts.topic.trim().slice(0, Core.LIMITS.MAX_REVISION_TOPIC_LENGTH)
+    : "";
+  elements.revisionDueInput.value =
+    typeof opts.dueDate === "string" && Core.isValidDateString(opts.dueDate)
+      ? opts.dueDate
+      : Core.addLocalDays(getLocalDateString(new Date()), 1);
   setFeedback(elements.revisionFormFeedback, "", "");
   elements.revisionDialogBackdrop.hidden = false;
-  elements.revisionTopicInput.focus();
+  if (hasTopicPrefill) {
+    elements.revisionSubjectSelect.focus();
+  } else {
+    elements.revisionTopicInput.focus();
+  }
 }
 
 function closeRevisionDialog() {
@@ -7530,6 +7775,12 @@ function setupEventListeners() {
       renderTimerLive(Date.now());
     });
   }
+  if (elements.sequenceAutoPlanBtn) {
+    elements.sequenceAutoPlanBtn.addEventListener("click", applyAutoSequence);
+  }
+  if (elements.focusNextUpLoad) {
+    elements.focusNextUpLoad.addEventListener("click", loadRecommendedPlan);
+  }
   if (elements.sequenceAddStudyBtn) {
     elements.sequenceAddStudyBtn.addEventListener("click", function () {
       if (state.sequenceSteps.length >= 24) {
@@ -7778,7 +8029,9 @@ function setupEventListeners() {
   elements.mockTestForm.addEventListener("submit", submitMockForm);
 
   // Revision Queue dialog & triggers
-  elements.addRevisionButton.addEventListener("click", openRevisionDialog);
+  elements.addRevisionButton.addEventListener("click", function () {
+    openRevisionDialog();
+  });
   elements.revisionDialogCloseButton.addEventListener("click", closeRevisionDialog);
   elements.revisionCancelButton.addEventListener("click", closeRevisionDialog);
   elements.revisionDialogBackdrop.addEventListener("click", function (event) {

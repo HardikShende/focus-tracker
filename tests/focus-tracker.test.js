@@ -3091,3 +3091,278 @@ describe("v3-local stabilization: streak >=15m rule, ticket scaling, rename casc
     expect(fbSettings.lastBackupAt).toBe("2026-12-24T15:30:00.000Z");
   });
 });
+
+describe("Pass 1: Exam-Aware Priority Engine (getRecommendedPlan & buildAutoSequence)", () => {
+  const fixedNow = new Date(2026, 11, 24, 14, 0, 0, 0); // 2026-12-24 local
+
+  it("returns null on cold start when there are 0 sessions, 0 due revisions, and 0 targets", () => {
+    const plan = core.getRecommendedPlan(
+      {
+        labels: ["General"],
+        sessions: [],
+        revisionQueue: [],
+        labelTargets: {},
+        goalMinutes: 60,
+        lastStudyMode: "learn",
+      },
+      fixedNow
+    );
+    expect(plan).toBeNull();
+    expect(
+      core.buildAutoSequence(
+        {
+          labels: ["General"],
+          sessions: [],
+          revisionQueue: [],
+          labelTargets: {},
+          goalMinutes: 60,
+        },
+        fixedNow
+      )
+    ).toBeNull();
+  });
+
+  it("prioritizes oldest overdue revision over due-today revision and weekly target deficits", () => {
+    const state = {
+      labels: ["Polity", "Economy", "History"],
+      labelTargets: { Polity: 600, Economy: 600 },
+      sessions: [],
+      revisionQueue: [
+        {
+          id: "rev-today",
+          subject: "Economy",
+          topic: "Monetary Policy",
+          dueDate: "2026-12-24",
+          intervalDays: 1,
+          completedAt: null,
+          createdAt: 200,
+        },
+        {
+          id: "rev-old",
+          subject: "Polity",
+          topic: "Fundamental Rights",
+          dueDate: "2026-12-21",
+          intervalDays: 3,
+          completedAt: null,
+          createdAt: 100,
+        },
+        {
+          id: "rev-done",
+          subject: "History",
+          topic: "Completed Topic",
+          dueDate: "2026-12-20",
+          intervalDays: 1,
+          completedAt: 123456,
+          createdAt: 50,
+        },
+      ],
+      goalMinutes: 120,
+    };
+
+    const overduePlan = core.getRecommendedPlan(state, fixedNow);
+    expect(overduePlan).toEqual({
+      kind: "revision",
+      label: "Polity",
+      mode: "revise",
+      durationMinutes: 25,
+      note: "Fundamental Rights",
+      reason: "3d overdue",
+      revisionId: "rev-old",
+    });
+
+    // Once overdue revision is completed, due-today revision still beats weekly deficit
+    state.revisionQueue[1].completedAt = fixedNow.getTime();
+    const dueTodayPlan = core.getRecommendedPlan(state, fixedNow);
+    expect(dueTodayPlan).toEqual({
+      kind: "revision",
+      label: "Economy",
+      mode: "revise",
+      durationMinutes: 25,
+      note: "Monetary Policy",
+      reason: "Due today",
+      revisionId: "rev-today",
+    });
+  });
+
+  it("picks largest weekly target deficit, formats remaining duration, and selects Study Balance gap mode", () => {
+    // 2h 18m left on DBMS (target 180m = 10800s, logged 42m = 2520s -> 138m left)
+    // 30m left on OS (target 60m = 3600s, logged 30m = 1800s -> 30m left)
+    const baseState = {
+      labels: ["DBMS", "OS"],
+      labelTargets: { DBMS: 180, OS: 60 },
+      revisionQueue: [],
+      goalMinutes: 120,
+      sessions: [
+        { id: "s1", date: "2026-12-23", label: "DBMS", durationSeconds: 42 * 60, mode: "learn", createdAt: 1 },
+        { id: "s2", date: "2026-12-23", label: "OS", durationSeconds: 30 * 60, mode: "learn", createdAt: 2 },
+      ],
+    };
+
+    // revise share = 0 < 0.20 -> "revise"
+    const reviseGap = core.getRecommendedPlan(baseState, fixedNow);
+    expect(reviseGap).toEqual({
+      kind: "target",
+      label: "DBMS",
+      mode: "revise",
+      durationMinutes: 50,
+      note: "",
+      reason: "2h 18m left",
+      revisionId: null,
+    });
+
+    // revise share = 0.25 >= 0.20, practice share = 0 < 0.30 -> "practice"
+    const practiceState = Object.assign({}, baseState, {
+      sessions: [
+        { id: "s1", date: "2026-12-23", label: "DBMS", durationSeconds: 42 * 60, mode: "learn", createdAt: 1 },
+        { id: "s2", date: "2026-12-23", label: "OS", durationSeconds: 30 * 60, mode: "revise", createdAt: 2 },
+      ],
+    });
+    const practiceGap = core.getRecommendedPlan(practiceState, fixedNow);
+    expect(practiceGap.mode).toBe("practice");
+    expect(practiceGap.durationMinutes).toBe(50);
+    expect(practiceGap.reason).toBe("2h 18m left");
+
+    // revise >= 0.20 and practice >= 0.30 -> "learn", and deficit < 45m -> 25m
+    const learnShortState = {
+      labels: ["OS"],
+      labelTargets: { OS: 100 },
+      revisionQueue: [],
+      goalMinutes: 120,
+      sessions: [
+        { id: "s1", date: "2026-12-23", label: "OS", durationSeconds: 20 * 60, mode: "revise", createdAt: 1 },
+        { id: "s2", date: "2026-12-23", label: "OS", durationSeconds: 30 * 60, mode: "practice", createdAt: 2 },
+        { id: "s3", date: "2026-12-23", label: "OS", durationSeconds: 20 * 60, mode: "learn", createdAt: 3 },
+      ],
+    };
+    const learnShort = core.getRecommendedPlan(learnShortState, fixedNow);
+    expect(learnShort).toEqual({
+      kind: "target",
+      label: "OS",
+      mode: "learn",
+      durationMinutes: 25,
+      note: "",
+      reason: "30m left",
+      revisionId: null,
+    });
+  });
+
+  it("falls back to least-recently studied subject when daily goal is unmet and targets are met or unset", () => {
+    const state = {
+      labels: ["Physics", "Chemistry", "Math"],
+      labelTargets: { Physics: 60 },
+      revisionQueue: [],
+      goalMinutes: 120,
+      lastStudyMode: "practice",
+      sessions: [
+        { id: "s1", date: "2026-12-24", label: "Physics", durationSeconds: 60 * 60, mode: "learn", createdAt: 300 },
+        { id: "s2", date: "2026-12-22", label: "Chemistry", durationSeconds: 30 * 60, mode: "learn", createdAt: 200 },
+        { id: "s3", date: "2026-12-20", label: "Math", durationSeconds: 30 * 60, mode: "learn", createdAt: 100 },
+      ],
+    };
+
+    const plan = core.getRecommendedPlan(state, fixedNow);
+    expect(plan).toEqual({
+      kind: "daily",
+      label: "Math",
+      mode: "practice",
+      durationMinutes: 50,
+      note: "",
+      reason: "Least studied recently",
+      revisionId: null,
+    });
+
+    // When daily goal is already met, returns null
+    const metState = Object.assign({}, state, {
+      goalMinutes: 60,
+    });
+    expect(core.getRecommendedPlan(metState, fixedNow)).toBeNull();
+
+    // Never-studied subject beats studied subjects
+    const withNever = Object.assign({}, state, {
+      labels: ["Physics", "Chemistry", "Math", "Biology"],
+    });
+    expect(core.getRecommendedPlan(withNever, fixedNow).label).toBe("Biology");
+  });
+
+  it("builds a 2-to-3 block auto-sequence with revision first, distinct target deficits, and no trailing break", () => {
+    const state = {
+      labels: ["Polity", "Economy", "History", "CSAT"],
+      labelTargets: { Polity: 300, Economy: 420, History: 360, CSAT: 120 },
+      sessions: [
+        { id: "s1", date: "2026-12-23", label: "Polity", durationSeconds: 60 * 60, mode: "learn", createdAt: 10 },
+      ],
+      revisionQueue: [
+        {
+          id: "rev-1",
+          subject: "Polity",
+          topic: "Writs",
+          dueDate: "2026-12-23",
+          intervalDays: 1,
+          completedAt: null,
+          createdAt: 1,
+        },
+      ],
+    };
+
+    const autoSeq = core.buildAutoSequence(state, fixedNow);
+    expect(autoSeq).not.toBeNull();
+    expect(autoSeq.mode).toBe("revise");
+    expect(autoSeq.summary).toBe("Planned 3 blocks from overdue revision & weekly targets");
+    expect(autoSeq.steps.length).toBe(5);
+    expect(autoSeq.steps[0]).toMatchObject({ type: "study", label: "Polity", minutes: 25, note: "Writs" });
+    expect(autoSeq.steps[1]).toMatchObject({ type: "break", minutes: 5 });
+    expect(autoSeq.steps[2]).toMatchObject({ type: "study", label: "Economy", minutes: 50 });
+    expect(autoSeq.steps[3]).toMatchObject({ type: "break", minutes: 10 });
+    expect(autoSeq.steps[4]).toMatchObject({ type: "study", label: "History", minutes: 50 });
+    expect(autoSeq.steps[autoSeq.steps.length - 1].type).toBe("study");
+
+    // normalizeSequenceSteps preserves optional note on study steps and omits empty notes
+    const normalized = core.normalizeSequenceSteps(autoSeq.steps, state.labels, "Polity");
+    expect(normalized[0].note).toBe("Writs");
+    expect(normalized[2].note).toBeUndefined();
+
+    // Revision only + multiple labels fills up to 2 blocks with least-recently studied subject
+    const revOnlySeq = core.buildAutoSequence(
+      {
+        labels: ["OS", "DBMS"],
+        labelTargets: {},
+        sessions: [
+          { id: "s1", date: "2026-12-23", label: "OS", durationSeconds: 1800, mode: "learn", createdAt: 10 },
+        ],
+        revisionQueue: [
+          {
+            id: "rev-2",
+            subject: "OS",
+            topic: "Deadlocks",
+            dueDate: "2026-12-24",
+            intervalDays: 1,
+            completedAt: null,
+            createdAt: 1,
+          },
+        ],
+      },
+      fixedNow
+    );
+    expect(revOnlySeq.steps.length).toBe(3);
+    expect(revOnlySeq.steps[0]).toMatchObject({ type: "study", label: "OS", minutes: 25, note: "Deadlocks" });
+    expect(revOnlySeq.steps[1]).toMatchObject({ type: "break", minutes: 5 });
+    expect(revOnlySeq.steps[2]).toMatchObject({ type: "study", label: "DBMS", minutes: 50 });
+    expect(revOnlySeq.summary).toBe("Planned 2 blocks from due revision & recent history");
+
+    // Single target deficit + extra label fills up to 2 blocks with 10m break
+    const singleTargetSeq = core.buildAutoSequence(
+      {
+        labels: ["DBMS", "CN"],
+        labelTargets: { DBMS: 120 },
+        sessions: [],
+        revisionQueue: [],
+      },
+      fixedNow
+    );
+    expect(singleTargetSeq.steps.length).toBe(3);
+    expect(singleTargetSeq.steps[0]).toMatchObject({ type: "study", label: "DBMS", minutes: 50 });
+    expect(singleTargetSeq.steps[1]).toMatchObject({ type: "break", minutes: 10 });
+    expect(singleTargetSeq.steps[2]).toMatchObject({ type: "study", label: "CN", minutes: 50 });
+    expect(singleTargetSeq.summary).toBe("Planned 2 blocks from weekly targets & recent history");
+  });
+});
