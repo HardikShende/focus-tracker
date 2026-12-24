@@ -1911,7 +1911,7 @@ describe("Stage 4B: distinct active inks, Day-1 behind suppression, Exam Pace, m
     expect(core.validateManualSessionInput({ label: "", date: "2026-12-23", durationMinutes: 45 }).valid).toBe(false);
     expect(core.validateManualSessionInput({ label: "Polity", date: "2026-02-30", durationMinutes: 45 }).valid).toBe(false);
     expect(core.validateManualSessionInput({ label: "Polity", date: "2026-12-23", durationMinutes: 0 }).valid).toBe(false);
-    expect(core.validateManualSessionInput({ label: "Polity", date: "2026-12-23", durationMinutes: 721 }).valid).toBe(false);
+    expect(core.validateManualSessionInput({ label: "Polity", date: "2026-12-23", durationMinutes: 961 }).valid).toBe(false);
     expect(core.validateManualSessionInput({ label: "Polity", date: "2026-12-23", durationMinutes: "45.5" }).valid).toBe(false);
 
     const created = core.createManualSessionRecord(
@@ -2591,5 +2591,259 @@ describe("Final polish: locked timed-session edits and Study Log date filter/pag
     expect(emptyDate.visibleCount).toBe(0);
     expect(emptyDate.remainingCount).toBe(0);
     expect(emptyDate.groups).toEqual([]);
+  });
+});
+
+describe("Sequence mode: presets, normalization, reordering & transitions", () => {
+  it("normalizes sequence timer mode and builds expected preset step patterns", () => {
+    expect(core.normalizeTimerMode("sequence")).toBe("sequence");
+
+    const p25 = core.buildSequencePreset("25-5-4", "DBMS");
+    expect(p25).toHaveLength(7);
+    expect(p25.filter((s) => s.type === "study")).toHaveLength(4);
+    expect(p25.filter((s) => s.type === "break")).toHaveLength(3);
+    expect(p25[0]).toMatchObject({ type: "study", minutes: 25, label: "DBMS" });
+    expect(p25[1]).toMatchObject({ type: "break", minutes: 5 });
+
+    const p50 = core.buildSequencePreset("50-10-2", "OS");
+    expect(p50).toHaveLength(3);
+    expect(p50.map((s) => [s.type, s.minutes])).toEqual([
+      ["study", 50],
+      ["break", 10],
+      ["study", 50],
+    ]);
+
+    const p90 = core.buildSequencePreset("90-15-2", "Math");
+    expect(p90).toHaveLength(3);
+    expect(p90.map((s) => [s.type, s.minutes])).toEqual([
+      ["study", 90],
+      ["break", 15],
+      ["study", 90],
+    ]);
+  });
+
+  it("normalizes invalid step durations and falls back deleted labels safely", () => {
+    const normalized = core.normalizeSequenceSteps(
+      [
+        { id: "a", type: "study", minutes: 0, label: "DeletedSubject" },
+        { id: "b", type: "break", minutes: 999 },
+        { id: "c", type: "study", minutes: 45, label: "math" },
+      ],
+      ["Math", "OS"],
+      "OS"
+    );
+    expect(normalized).toEqual([
+      { id: "a", type: "study", minutes: 1, label: "OS" },
+      { id: "b", type: "break", minutes: 240 },
+      { id: "c", type: "study", minutes: 45, label: "Math" },
+    ]);
+
+    // Empty or corrupt input falls back to default 50/10 x 2
+    const fallback = core.normalizeSequenceSteps([], ["General"], "General");
+    expect(fallback).toHaveLength(3);
+    expect(fallback[0]).toMatchObject({ type: "study", minutes: 50, label: "General" });
+  });
+
+  it("reorders steps immutably and generates clear step summary labels", () => {
+    const steps = core.buildSequencePreset("50-10-2", "Polity");
+    const moved = core.reorderSequenceSteps(steps, 2, 0);
+    expect(moved[0].id).toBe(steps[2].id);
+    expect(steps[0].type).toBe("study"); // original unchanged
+
+    const s1 = core.getSequenceStepSummary(steps, 0);
+    expect(s1.indicatorText).toBe("Step 1 of 3 · Next: 10m Break");
+    expect(s1.isLastStep).toBe(false);
+
+    const s2 = core.getSequenceStepSummary(steps, 1);
+    expect(s2.indicatorText).toBe("Step 2 of 3 · Next: 50m Polity");
+
+    const s3 = core.getSequenceStepSummary(steps, 2);
+    expect(s3.indicatorText).toBe("Step 3 of 3 · Final step");
+    expect(s3.isLastStep).toBe(true);
+  });
+
+  it("advances cleanly through study -> break -> study -> done", () => {
+    const steps = [
+      { id: "s1", type: "study", minutes: 25, label: "Math" },
+      { id: "b1", type: "break", minutes: 5 },
+      { id: "s2", type: "study", minutes: 50, label: "DBMS" },
+    ];
+    let run = { steps, currentIndex: 0 };
+
+    const t1 = core.advanceSequenceRun(run);
+    expect(t1.done).toBe(false);
+    expect(t1.nextStep).toEqual(steps[1]);
+    expect(t1.nextRun.currentIndex).toBe(1);
+
+    const t2 = core.advanceSequenceRun(t1.nextRun);
+    expect(t2.done).toBe(false);
+    expect(t2.nextStep).toEqual(steps[2]);
+    expect(t2.nextRun.currentIndex).toBe(2);
+
+    const t3 = core.advanceSequenceRun(t2.nextRun);
+    expect(t3.done).toBe(true);
+    expect(t3.nextRun).toBeNull();
+    expect(t3.nextStep).toBeNull();
+  });
+
+  it("persists sequenceSteps across storage reopen and localStorage fallback", async () => {
+    const steps = [
+      { id: "s1", type: "study", minutes: 30, label: "DBMS" },
+      { id: "b1", type: "break", minutes: 10 },
+      { id: "s2", type: "study", minutes: 45, label: "OS" },
+    ];
+    const fakeLocalStorage = createMemoryLocalStorage();
+
+    const idbFactory = new IDBFactory();
+    const client = storage.createStorageClient({
+      indexedDB: idbFactory,
+      localStorage: fakeLocalStorage,
+    });
+    await client.init();
+    await client.saveSetting("labels", ["DBMS", "OS"]);
+    await client.saveSetting("timerMode", "sequence");
+    await client.saveSetting("sequenceSteps", steps);
+    await client.saveLabels(["DBMS", "OS"]);
+    client.close();
+
+    const reopened = storage.createStorageClient({
+      indexedDB: idbFactory,
+      localStorage: fakeLocalStorage,
+    });
+    const hydrated = await reopened.init();
+    expect(hydrated.data.timerMode).toBe("sequence");
+    expect(hydrated.data.sequenceSteps).toEqual(steps);
+    reopened.close();
+
+    // localStorage fallback parity
+    const fallbackClient = storage.createStorageClient({
+      indexedDB: null,
+      localStorage: fakeLocalStorage,
+    });
+    await fallbackClient.init();
+    await fallbackClient.saveLabels(["DBMS", "OS"]);
+    await fallbackClient.saveSetting("timerMode", "sequence");
+    await fallbackClient.saveSetting("sequenceSteps", steps);
+    const fbSettings = await fallbackClient.getSettings();
+    expect(fbSettings.timerMode).toBe("sequence");
+    expect(fbSettings.sequenceSteps).toEqual(steps);
+    fallbackClient.close();
+  });
+});
+
+describe("3-tier storage fallback & hard max limits", () => {
+  it("falls back cleanly to in-memory mode when both IndexedDB and localStorage throw SecurityError", async () => {
+    const securityError = () => {
+      const err = new Error("The operation is insecure.");
+      err.name = "SecurityError";
+      throw err;
+    };
+    const blockedIdb = { open: securityError };
+    const blockedLs = {
+      getItem: securityError,
+      setItem: securityError,
+      removeItem: securityError,
+      key: securityError,
+      get length() {
+        securityError();
+      },
+    };
+
+    const client = storage.createStorageClient({
+      indexedDB: blockedIdb,
+      localStorage: blockedLs,
+    });
+    const res = await client.init();
+    expect(res.backend).toBe("memory");
+    expect(client.getMode()).toBe("memory");
+    expect(res.warnings[0]).toMatch(/storage is blocked/i);
+
+    await client.saveLabels(["Math", "OS"]);
+    await client.saveSetting("goalMinutes", 120);
+    await client.saveSetting("soundEnabled", false);
+    const session = {
+      id: "mem-s1",
+      date: "2026-12-24",
+      label: "Math",
+      durationSeconds: 1800,
+      createdAt: 1000,
+    };
+    await client.putSession(session);
+    const settings = await client.getSettings();
+    const sessions = await client.getSessions();
+    expect(settings.goalMinutes).toBe(120);
+    expect(settings.soundEnabled).toBe(false);
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0].id).toBe("mem-s1");
+    await client.deleteSession("mem-s1");
+    expect(await client.getSessions()).toHaveLength(0);
+    client.close();
+  });
+
+  it("enforces hard max limits across subjects, exam, notes, goals, targets, durations, mocks & revisions", () => {
+    // Subject limits: 1-40 chars, max 20 subjects
+    const manyLabels = Array.from({ length: 25 }, (_, i) => "Sub" + (i + 1));
+    manyLabels.push("X".repeat(41));
+    const normLabels = core.normalizeLabels(manyLabels);
+    expect(normLabels.labels).toHaveLength(20);
+    expect(normLabels.skippedInvalid).toBe(true);
+
+    // Exam limits: name <= 50 chars, date 2020-2040
+    const longExam = core.normalizeExam({ name: "E".repeat(65), date: "2027-05-01" });
+    expect(longExam.name).toHaveLength(50);
+    expect(core.normalizeExam({ name: "GATE", date: "2019-12-31" })).toBeNull();
+    expect(core.normalizeExam({ name: "GATE", date: "2041-01-01" })).toBeNull();
+    expect(core.isValidExamDate("2020-01-01")).toBe(true);
+    expect(core.isValidExamDate("2040-12-31")).toBe(true);
+
+    // Session note max 140 chars
+    expect(core.normalizeSessionNote("n".repeat(200))).toHaveLength(140);
+
+    // Revision topic max 140 chars
+    const rev = core.createRevisionItem({ subject: "Math", topic: "T".repeat(200) });
+    expect(rev.valid).toBe(true);
+    expect(rev.item.topic).toHaveLength(140);
+
+    // Daily goal: 15m to 16h (960m)
+    expect(core.hoursMinutesToMinutes(0, 14).valid).toBe(false);
+    expect(core.hoursMinutesToMinutes(0, 15)).toEqual({ valid: true, totalMinutes: 15 });
+    expect(core.hoursMinutesToMinutes(16, 0)).toEqual({ valid: true, totalMinutes: 960 });
+    expect(core.hoursMinutesToMinutes(16, 1).valid).toBe(false);
+    expect(core.normalizeGoalMinutes(10).resetToDefault).toBe(true);
+    expect(core.normalizeGoalMinutes(961).resetToDefault).toBe(true);
+    expect(core.normalizeGoalMinutes(15)).toEqual({ goalMinutes: 15, resetToDefault: false });
+    expect(core.normalizeGoalMinutes(960)).toEqual({ goalMinutes: 960, resetToDefault: false });
+
+    // Weekly subject target: 1-100h
+    expect(core.parseTargetHoursToMinutes("0.5").valid).toBe(false);
+    expect(core.parseTargetHoursToMinutes("1")).toEqual({ valid: true, minutes: 60 });
+    expect(core.parseTargetHoursToMinutes("100")).toEqual({ valid: true, minutes: 6000 });
+    expect(core.parseTargetHoursToMinutes("101").valid).toBe(false);
+
+    // Offline session duration: 1m to 16h (960m)
+    expect(core.validateManualSessionInput({ label: "Math", date: "2026-12-24", durationMinutes: 0 }).valid).toBe(false);
+    expect(core.validateManualSessionInput({ label: "Math", date: "2026-12-24", durationMinutes: 960 }).valid).toBe(true);
+    expect(core.validateManualSessionInput({ label: "Math", date: "2026-12-24", durationMinutes: 961 }).valid).toBe(false);
+
+    // Countdown & Sequence max 240m, max 24 steps
+    expect(core.normalizeCountdownMinutes(240)).toBe(240);
+    expect(core.normalizeCountdownMinutes(241)).toBe(50);
+    const tooManySteps = Array.from({ length: 30 }, (_, i) => ({ id: "s" + i, type: "study", minutes: 300, label: "Math" }));
+    const clampedSteps = core.normalizeSequenceSteps(tooManySteps, ["Math"], "Math");
+    expect(clampedSteps).toHaveLength(24);
+    expect(clampedSteps[0].minutes).toBe(240);
+
+    // Mock scores & notes (80 title, 240 note)
+    expect(core.validateMockTestInput({ title: "T".repeat(81), date: "2026-12-24", score: 10, maxScore: 100 }).valid).toBe(false);
+    expect(core.validateMockTestInput({ title: "Mock 1", date: "2026-12-24", score: 101, maxScore: 100 }).valid).toBe(false);
+    expect(core.validateMockTestInput({ title: "Mock 1", date: "2026-12-24", score: 50, maxScore: 100, accuracy: 101 }).valid).toBe(false);
+    expect(core.validateMockTestInput({ title: "Mock 1", date: "2026-12-24", score: 50, maxScore: 100, cutoff: 101 }).valid).toBe(false);
+    const okMock = core.validateMockTestInput({ title: "Mock 1", date: "2026-12-24", score: 80, maxScore: 100, note: "M".repeat(300) });
+    expect(okMock.valid).toBe(true);
+    expect(okMock.value.note).toHaveLength(240);
+
+    // Sequence totals summary
+    const totals = core.getSequenceRunTotals(core.buildSequencePreset("50-10-2", "Math"));
+    expect(totals.text).toBe("Total: 1h 40m study · 10m break");
   });
 });

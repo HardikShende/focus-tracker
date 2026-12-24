@@ -29,6 +29,7 @@
     MOCK_TESTS: "dft_mock_tests",
     REVISION_QUEUE: "dft_revision_queue",
     AUDIO_PREFS: "dft_audio_prefs",
+    SEQUENCE_STEPS: "dft_sequence_steps",
   };
 
   const DEFAULT_LABELS = ["General"];
@@ -52,9 +53,36 @@
     revise: "Revise",
     practice: "Practice",
   };
-  const VALID_TIMER_MODES = ["stopwatch", "countdown"];
+  const VALID_TIMER_MODES = ["stopwatch", "countdown", "sequence"];
   const COUNTDOWN_PRESETS_MINUTES = [25, 50, 90, 180];
   const DEFAULT_COUNTDOWN_MINUTES = 50;
+  const MAX_SEQUENCE_STEPS = 24;
+  const LIMITS = {
+    MAX_SUBJECT_LENGTH: 40,
+    MAX_SUBJECTS: 20,
+    MAX_EXAM_NAME_LENGTH: 50,
+    MIN_EXAM_YEAR: 2020,
+    MAX_EXAM_YEAR: 2040,
+    MAX_SESSION_NOTE_LENGTH: 140,
+    MAX_REVISION_TOPIC_LENGTH: 140,
+    MAX_MOCK_TITLE_LENGTH: 80,
+    MAX_MOCK_NOTE_LENGTH: 240,
+    MIN_GOAL_MINUTES: 15,
+    MAX_GOAL_MINUTES: 960,
+    MIN_TARGET_HOURS: 1,
+    MAX_TARGET_HOURS: 100,
+    MIN_OFFLINE_MINUTES: 1,
+    MAX_OFFLINE_MINUTES: 960,
+    MIN_BLOCK_MINUTES: 1,
+    MAX_BLOCK_MINUTES: 240,
+    MAX_SEQUENCE_STEPS: 24,
+    MAX_IMPORT_BYTES: 5 * 1024 * 1024,
+  };
+  const SEQUENCE_PRESETS = [
+    { id: "25-5-4", label: "25/5 × 4", studyMinutes: 25, breakMinutes: 5, rounds: 4 },
+    { id: "50-10-2", label: "50/10 × 2", studyMinutes: 50, breakMinutes: 10, rounds: 2 },
+    { id: "90-15-2", label: "90/15 × 2", studyMinutes: 90, breakMinutes: 15, rounds: 2 },
+  ];
   const HEATMAP_DEFAULT_WEEKS = 30;
   const HEATMAP_WEEKS = 38;
   const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -349,7 +377,7 @@
 
   function normalizeSessionNote(rawNote) {
     if (typeof rawNote === "string") {
-      return rawNote;
+      return rawNote.slice(0, LIMITS.MAX_SESSION_NOTE_LENGTH);
     }
     return "";
   }
@@ -518,8 +546,8 @@
     if (
       typeof rawMinutes === "number" &&
       Number.isInteger(rawMinutes) &&
-      rawMinutes >= 1 &&
-      rawMinutes <= 720
+      rawMinutes >= LIMITS.MIN_BLOCK_MINUTES &&
+      rawMinutes <= LIMITS.MAX_BLOCK_MINUTES
     ) {
       return rawMinutes;
     }
@@ -549,8 +577,11 @@
       return { valid: false, error: "Minutes must be between 0 and 59." };
     }
     const totalMinutes = hours * 60 + minutes;
-    if (totalMinutes < 1) {
-      return { valid: false, error: "Daily goal must be at least 1 minute." };
+    if (totalMinutes < LIMITS.MIN_GOAL_MINUTES) {
+      return { valid: false, error: "Daily goal must be at least " + LIMITS.MIN_GOAL_MINUTES + " minutes." };
+    }
+    if (totalMinutes > LIMITS.MAX_GOAL_MINUTES) {
+      return { valid: false, error: "Daily goal cannot exceed 16 hours." };
     }
     return { valid: true, totalMinutes: totalMinutes };
   }
@@ -700,19 +731,27 @@
     return countdown.name + " · Done";
   }
 
+  function isValidExamDate(dateStr) {
+    if (!isValidDateString(dateStr)) {
+      return false;
+    }
+    const year = Number(dateStr.slice(0, 4));
+    return year >= LIMITS.MIN_EXAM_YEAR && year <= LIMITS.MAX_EXAM_YEAR;
+  }
+
   // Optional exam countdown: { name, date } where date is optional local YYYY-MM-DD ("" when unset).
   function normalizeExam(rawExam) {
     if (rawExam === null || rawExam === undefined || typeof rawExam !== "object" || Array.isArray(rawExam)) {
       return null;
     }
 
-    const name = typeof rawExam.name === "string" ? rawExam.name.trim() : "";
+    const name = typeof rawExam.name === "string" ? rawExam.name.trim().slice(0, LIMITS.MAX_EXAM_NAME_LENGTH) : "";
     const date = typeof rawExam.date === "string" ? rawExam.date.trim() : "";
 
     if (name.length === 0) {
       return null;
     }
-    if (date.length > 0 && !isValidDateString(date)) {
+    if (date.length > 0 && !isValidExamDate(date)) {
       return null;
     }
 
@@ -911,13 +950,13 @@
       return { valid: true, minutes: null };
     }
     const parsed = Number(trimmed);
-    if (!Number.isFinite(parsed) || parsed <= 0) {
-      return { valid: false, error: "Enter hours greater than 0 or leave blank." };
+    if (!Number.isFinite(parsed) || parsed < LIMITS.MIN_TARGET_HOURS || parsed > LIMITS.MAX_TARGET_HOURS) {
+      return {
+        valid: false,
+        error: "Enter " + LIMITS.MIN_TARGET_HOURS + " to " + LIMITS.MAX_TARGET_HOURS + " hours or leave blank.",
+      };
     }
     const minutes = Math.round(parsed * 60);
-    if (minutes < 1) {
-      return { valid: false, error: "Enter at least 0.02 hours." };
-    }
     return { valid: true, minutes: minutes };
   }
 
@@ -1023,7 +1062,12 @@
       }
 
       const trimmed = item.trim();
-      if (trimmed.length === 0) {
+      if (trimmed.length === 0 || trimmed.length > LIMITS.MAX_SUBJECT_LENGTH) {
+        skippedInvalid = true;
+        continue;
+      }
+
+      if (cleanLabels.length >= LIMITS.MAX_SUBJECTS) {
         skippedInvalid = true;
         continue;
       }
@@ -1052,7 +1096,8 @@
     if (
       typeof rawGoal === "number" &&
       Number.isInteger(rawGoal) &&
-      rawGoal >= 1
+      rawGoal >= LIMITS.MIN_GOAL_MINUTES &&
+      rawGoal <= LIMITS.MAX_GOAL_MINUTES
     ) {
       return { goalMinutes: rawGoal, resetToDefault: false };
     }
@@ -2449,15 +2494,19 @@
         ? ""
         : String(input.durationMinutes).trim();
     if (!/^\d+$/.test(rawDuration)) {
-      return { valid: false, error: "Enter 1 to 720 minutes." };
+      return { valid: false, error: "Enter 1 to " + LIMITS.MAX_OFFLINE_MINUTES + " minutes (16h)." };
     }
     const durationMinutes = Number(rawDuration);
-    if (!Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 720) {
-      return { valid: false, error: "Enter 1 to 720 minutes." };
+    if (
+      !Number.isInteger(durationMinutes) ||
+      durationMinutes < LIMITS.MIN_OFFLINE_MINUTES ||
+      durationMinutes > LIMITS.MAX_OFFLINE_MINUTES
+    ) {
+      return { valid: false, error: "Enter 1 to " + LIMITS.MAX_OFFLINE_MINUTES + " minutes (16h)." };
     }
 
     const mode = normalizeSessionMode(input.mode);
-    const note = normalizeSessionNote(input.note).trim().slice(0, 240);
+    const note = normalizeSessionNote(input.note).trim().slice(0, LIMITS.MAX_SESSION_NOTE_LENGTH);
 
     return {
       valid: true,
@@ -2524,8 +2573,8 @@
           : normalizeSessionMode(existingSession.mode);
       const note =
         patch.note !== undefined
-          ? normalizeSessionNote(patch.note).trim().slice(0, 240)
-          : normalizeSessionNote(existingSession.note).trim().slice(0, 240);
+          ? normalizeSessionNote(patch.note).trim().slice(0, LIMITS.MAX_SESSION_NOTE_LENGTH)
+          : normalizeSessionNote(existingSession.note).trim().slice(0, LIMITS.MAX_SESSION_NOTE_LENGTH);
 
       const updated = {
         id: existingSession.id,
@@ -2754,7 +2803,7 @@
       cutoff = Math.round(parsedCut * 100) / 100;
     }
 
-    const note = normalizeSessionNote(input.note).trim().slice(0, 240);
+    const note = typeof input.note === "string" ? input.note.trim().slice(0, LIMITS.MAX_MOCK_NOTE_LENGTH) : "";
 
     return {
       valid: true,
@@ -2983,7 +3032,7 @@
     }
 
     const rawTopic = typeof input.topic === "string" ? input.topic.trim() : "";
-    const topic = rawTopic.length > 0 ? rawTopic.slice(0, 240) : subject;
+    const topic = rawTopic.length > 0 ? rawTopic.slice(0, LIMITS.MAX_REVISION_TOPIC_LENGTH) : subject;
 
     const rawInterval = Number(input.intervalDays);
     const intervalDays =
@@ -3572,8 +3621,210 @@
     };
   }
 
+  // ========================================================================
+  // Sequence Mode Helpers (Study / Break step builder & transition engine)
+  // ========================================================================
+  function createSequenceStepId(prefix, index) {
+    return (prefix || "step") + "-" + String(index) + "-" + Math.random().toString(36).slice(2, 7);
+  }
+
+  function buildSequencePreset(presetId, defaultLabel) {
+    const label = typeof defaultLabel === "string" && defaultLabel.trim() ? defaultLabel.trim() : DEFAULT_LABELS[0];
+    let preset = SEQUENCE_PRESETS[1]; // Default: 50/10 × 2
+    for (let i = 0; i < SEQUENCE_PRESETS.length; i += 1) {
+      if (SEQUENCE_PRESETS[i].id === presetId) {
+        preset = SEQUENCE_PRESETS[i];
+        break;
+      }
+    }
+    const steps = [];
+    for (let r = 0; r < preset.rounds; r += 1) {
+      steps.push({
+        id: "seq-s-" + preset.id + "-" + r,
+        type: "study",
+        minutes: preset.studyMinutes,
+        label: label,
+      });
+      if (r < preset.rounds - 1 && preset.breakMinutes > 0) {
+        steps.push({
+          id: "seq-b-" + preset.id + "-" + r,
+          type: "break",
+          minutes: preset.breakMinutes,
+        });
+      }
+    }
+    return steps;
+  }
+
+  function normalizeSequenceStep(rawStep, validLabels, fallbackLabel, index) {
+    if (!rawStep || typeof rawStep !== "object") {
+      return null;
+    }
+    const rawType = typeof rawStep.type === "string" ? rawStep.type.trim().toLowerCase() : "study";
+    const type = rawType === "break" ? "break" : "study";
+    const rawMins = Number(rawStep.minutes);
+    const defaultMins = type === "break" ? 5 : 25;
+    const minutes = Number.isFinite(rawMins)
+      ? Math.max(1, Math.min(240, Math.round(rawMins)))
+      : defaultMins;
+    const id =
+      typeof rawStep.id === "string" && rawStep.id.trim().length > 0
+        ? rawStep.id.trim().slice(0, 64)
+        : createSequenceStepId(type, index || 0);
+
+    if (type === "break") {
+      return { id: id, type: "break", minutes: minutes };
+    }
+
+    const hasValidLabels = Array.isArray(validLabels) && validLabels.length > 0;
+    const safeFallback =
+      typeof fallbackLabel === "string" && fallbackLabel.trim().length > 0
+        ? fallbackLabel.trim()
+        : hasValidLabels
+          ? validLabels[0]
+          : DEFAULT_LABELS[0];
+    let resolvedLabel = safeFallback;
+    if (typeof rawStep.label === "string" && rawStep.label.trim().length > 0) {
+      const candidate = rawStep.label.trim();
+      if (hasValidLabels) {
+        const found = validLabels.find(function (l) {
+          return l.toLowerCase() === candidate.toLowerCase();
+        });
+        resolvedLabel = found || safeFallback;
+      } else {
+        resolvedLabel = candidate.slice(0, 40);
+      }
+    }
+    return {
+      id: id,
+      type: "study",
+      minutes: minutes,
+      label: resolvedLabel,
+    };
+  }
+
+  function normalizeSequenceSteps(rawSteps, validLabels, fallbackLabel) {
+    const hasValidLabels = Array.isArray(validLabels) && validLabels.length > 0;
+    const safeFallback =
+      typeof fallbackLabel === "string" && fallbackLabel.trim().length > 0
+        ? fallbackLabel.trim()
+        : hasValidLabels
+          ? validLabels[0]
+          : DEFAULT_LABELS[0];
+
+    if (!Array.isArray(rawSteps) || rawSteps.length === 0) {
+      return buildSequencePreset("50-10-2", safeFallback);
+    }
+
+    const normalized = [];
+    for (let i = 0; i < rawSteps.length && normalized.length < MAX_SEQUENCE_STEPS; i += 1) {
+      const step = normalizeSequenceStep(rawSteps[i], validLabels, safeFallback, i);
+      if (step) {
+        normalized.push(step);
+      }
+    }
+    return normalized.length > 0 ? normalized : buildSequencePreset("50-10-2", safeFallback);
+  }
+
+  function reorderSequenceSteps(steps, fromIndex, toIndex) {
+    if (!Array.isArray(steps)) {
+      return [];
+    }
+    if (
+      fromIndex < 0 ||
+      fromIndex >= steps.length ||
+      toIndex < 0 ||
+      toIndex >= steps.length ||
+      fromIndex === toIndex
+    ) {
+      return steps.slice();
+    }
+    const copy = steps.slice();
+    const moved = copy.splice(fromIndex, 1)[0];
+    copy.splice(toIndex, 0, moved);
+    return copy;
+  }
+
+  function getSequenceStepSummary(steps, currentIndex) {
+    if (!Array.isArray(steps) || steps.length === 0) {
+      return null;
+    }
+    const idx = Math.max(0, Math.min(steps.length - 1, Math.floor(Number(currentIndex) || 0)));
+    const currentStep = steps[idx];
+    const nextStep = idx + 1 < steps.length ? steps[idx + 1] : null;
+    const stepNumber = idx + 1;
+    const totalSteps = steps.length;
+    const isLastStep = nextStep === null;
+
+    let nextText = "Final step";
+    if (nextStep) {
+      nextText = nextStep.type === "break"
+        ? "Next: " + nextStep.minutes + "m Break"
+        : "Next: " + nextStep.minutes + "m " + nextStep.label;
+    }
+
+    return {
+      currentStep: currentStep,
+      nextStep: nextStep,
+      currentIndex: idx,
+      stepNumber: stepNumber,
+      totalSteps: totalSteps,
+      isLastStep: isLastStep,
+      nextText: nextText,
+      indicatorText: "Step " + stepNumber + " of " + totalSteps + " · " + nextText,
+    };
+  }
+
+  function getSequenceRunTotals(steps) {
+    const list = Array.isArray(steps) ? steps : [];
+    let studyMinutes = 0;
+    let breakMinutes = 0;
+    for (let i = 0; i < list.length; i += 1) {
+      const s = list[i];
+      if (!s || typeof s.minutes !== "number" || !Number.isFinite(s.minutes)) {
+        continue;
+      }
+      if (s.type === "break") {
+        breakMinutes += Math.max(0, Math.round(s.minutes));
+      } else {
+        studyMinutes += Math.max(0, Math.round(s.minutes));
+      }
+    }
+    const studyPart = fmtSessionDur(studyMinutes * 60) + " study";
+    const text = breakMinutes > 0
+      ? "Total: " + studyPart + " · " + fmtSessionDur(breakMinutes * 60) + " break"
+      : "Total: " + studyPart;
+    return {
+      studyMinutes: studyMinutes,
+      breakMinutes: breakMinutes,
+      totalMinutes: studyMinutes + breakMinutes,
+      text: text,
+    };
+  }
+
+  function advanceSequenceRun(sequenceRun) {
+    if (!sequenceRun || !Array.isArray(sequenceRun.steps) || sequenceRun.steps.length === 0) {
+      return { done: true, nextRun: null, nextStep: null };
+    }
+    const nextIndex = (typeof sequenceRun.currentIndex === "number" ? sequenceRun.currentIndex : 0) + 1;
+    if (nextIndex >= sequenceRun.steps.length) {
+      return { done: true, nextRun: null, nextStep: null };
+    }
+    const nextStep = sequenceRun.steps[nextIndex];
+    return {
+      done: false,
+      nextStep: nextStep,
+      nextRun: {
+        steps: sequenceRun.steps,
+        currentIndex: nextIndex,
+      },
+    };
+  }
+
   return {
     STORAGE_KEYS: STORAGE_KEYS,
+    LIMITS: LIMITS,
+    isValidExamDate: isValidExamDate,
     DEFAULT_LABELS: DEFAULT_LABELS,
     DEFAULT_GOAL_MINUTES: DEFAULT_GOAL_MINUTES,
     MIN_SESSION_DURATION_SECONDS: MIN_SESSION_DURATION_SECONDS,
@@ -3607,6 +3858,14 @@
     normalizeTimerMode: normalizeTimerMode,
     normalizeCountdownMinutes: normalizeCountdownMinutes,
     normalizeStudyBlockMinutes: normalizeStudyBlockMinutes,
+    SEQUENCE_PRESETS: SEQUENCE_PRESETS,
+    buildSequencePreset: buildSequencePreset,
+    normalizeSequenceStep: normalizeSequenceStep,
+    normalizeSequenceSteps: normalizeSequenceSteps,
+    reorderSequenceSteps: reorderSequenceSteps,
+    getSequenceStepSummary: getSequenceStepSummary,
+    getSequenceRunTotals: getSequenceRunTotals,
+    advanceSequenceRun: advanceSequenceRun,
     hasLegacyUserData: hasLegacyUserData,
     normalizeOnboardingCompleted: normalizeOnboardingCompleted,
     shouldShowOnboarding: shouldShowOnboarding,

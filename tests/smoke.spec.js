@@ -31,7 +31,7 @@ test("first visit opens the Focus timer immediately in Dark mode", async ({ page
   await expect(page.locator("#onboarding-backdrop")).toHaveCount(0);
   await expect(page.locator("#focus-heading")).toBeVisible();
   await expect(page.locator("#primary-timer-button")).toBeEnabled();
-  await expect(page.locator("#label-chips")).toContainText("General");
+  await expect(page.locator("#subject-selector-label")).toHaveText("General");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 });
 
@@ -87,6 +87,7 @@ test("JSON backup restores a saved session into an empty browser context", async
   await cleanPage.locator("#confirm-ok-button").click();
   await expect(cleanPage.locator("#backup-feedback")).toContainText("Imported 1 session");
   await cleanPage.locator('[data-nav="insights"]').first().click();
+  await cleanPage.locator('[data-insights-tab="log"]').click();
   await expect(cleanPage.locator("#study-log-count")).toContainText("1 session");
   await expect(cleanPage.locator("#study-log-groups")).toContainText("General");
   await cleanContext.close();
@@ -116,9 +117,9 @@ test("GATE CS preset hydrates on reload, leaves date empty, wraps on desktop, sc
     await skipBtn.click();
   }
 
-  // Navigate to Settings, verify updated feedback CTA, and apply GATE CS preset
+  // Navigate to Settings, verify feedback link inside Data & Shortcuts, and apply GATE CS preset
   await page.locator('[data-nav="settings"]').first().click();
-  const ctaLink = page.locator("a.cloud-cta-btn");
+  const ctaLink = page.locator("a.setting-link-btn");
   await expect(ctaLink).toHaveText("Share Feedback & Early Access");
   await expect(ctaLink).toHaveAttribute("href", "https://tally.so/r/2jkqp9");
 
@@ -134,49 +135,16 @@ test("GATE CS preset hydrates on reload, leaves date empty, wraps on desktop, sc
   await page.reload();
   await expect(page.locator("body")).toHaveAttribute("data-hydrated", "ready");
   await expect(page.locator("#focus-exam-countdown")).toHaveText("GATE CS");
-  await expect(page.locator("#timer-ring-meta")).toHaveText("0 / 6h");
-  await expect(page.locator("#label-chips .chip")).toHaveCount(8);
+  await expect(page.locator("#panel-goal-ratio-button")).toHaveText("0 / 6h");
 
-  // Desktop (1440x900): every GATE CS chip is visible with zero horizontal clipping
-  const desktopBounds = await page.evaluate(() => {
-    const wrapper = document.getElementById("label-strip-wrapper").getBoundingClientRect();
-    const chips = Array.from(document.querySelectorAll("#label-chips .chip")).map((el) => {
-      const r = el.getBoundingClientRect();
-      return { text: el.textContent.trim(), left: r.left, right: r.right, top: r.top, bottom: r.bottom };
-    });
-    const addBtn = document.getElementById("open-add-label-button").getBoundingClientRect();
-    return { wrapperLeft: wrapper.left, wrapperRight: wrapper.right, chips, addRight: addBtn.right };
-  });
-  for (const chip of desktopBounds.chips) {
-    expect(chip.left).toBeGreaterThanOrEqual(desktopBounds.wrapperLeft - 2);
-    expect(chip.right).toBeLessThanOrEqual(desktopBounds.wrapperRight + 2);
-  }
-  expect(desktopBounds.addRight).toBeLessThanOrEqual(desktopBounds.wrapperRight + 2);
-  // Wraps cleanly into at most 2 rows
-  const rowTops = new Set(desktopBounds.chips.map((c) => Math.round(c.top / 8)));
-  expect(rowTops.size).toBeLessThanOrEqual(2);
+  // Single compact Subject Selector popover lists all 8 GATE CS subjects
+  await page.locator("#subject-selector-button").click();
+  await expect(page.locator("#subject-popover")).toBeVisible();
+  await expect(page.locator("#subject-popover-list .subject-option")).toHaveCount(8);
 
-  // Mobile (390x844): keeps horizontal scroll with right-edge fade cue and scrolls active chip into view
+  // Mobile (390x844): selector stays compact and switches subject cleanly
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.evaluate(() => {
-    const scroller = document.getElementById("label-chips-scroll");
-    scroller.scrollLeft = 0;
-    scroller.dispatchEvent(new Event("scroll"));
-  });
-  await expect
-    .poll(() => page.evaluate(() => {
-      const scroller = document.getElementById("label-chips-scroll");
-      return scroller.scrollWidth > scroller.clientWidth;
-    }))
-    .toBe(true);
-  await expect(page.locator("#label-strip-wrapper")).toHaveClass(/has-overflow-right/);
-
-  await page.locator("#label-chips .chip", { hasText: "Aptitude" }).click();
-  await expect
-    .poll(() => page.evaluate(() => {
-      const scroller = document.getElementById("label-chips-scroll").getBoundingClientRect();
-      const active = document.querySelector("#label-chips .chip.is-selected").getBoundingClientRect();
-      return active.left >= scroller.left - 2 && active.right <= scroller.right + 2;
-    }))
-    .toBe(true);
+  await page.locator("#subject-popover-list .subject-option", { hasText: "Aptitude" }).click();
+  await expect(page.locator("#subject-popover")).toBeHidden();
+  await expect(page.locator("#subject-selector-label")).toHaveText("Aptitude");
 });

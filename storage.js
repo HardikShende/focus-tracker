@@ -233,43 +233,68 @@
 
     let db = null;
     let backend = "localstorage";
+    const memoryStore = Object.create(null);
+
+    function canUseLocalStorage() {
+      if (!localStorageObj || typeof localStorageObj.getItem !== "function" || typeof localStorageObj.setItem !== "function") {
+        return false;
+      }
+      const probeKey = "__dft_probe__";
+      try {
+        localStorageObj.setItem(probeKey, "1");
+        if (typeof localStorageObj.removeItem === "function") {
+          localStorageObj.removeItem(probeKey);
+        }
+        return true;
+      } catch (error) {
+        return false;
+      }
+    }
 
     function safeWriteLocalJson(key, value) {
+      memoryStore[key] = value;
       if (!localStorageObj || typeof localStorageObj.setItem !== "function") {
-        return false;
+        return backend === "memory";
       }
       try {
         localStorageObj.setItem(key, JSON.stringify(value));
         return true;
       } catch (error) {
-        return false;
+        backend = "memory";
+        return true;
       }
     }
 
     function safeRemoveLocal(key) {
+      delete memoryStore[key];
       if (!localStorageObj || typeof localStorageObj.removeItem !== "function") {
-        return false;
+        return backend === "memory";
       }
       try {
         localStorageObj.removeItem(key);
         return true;
       } catch (error) {
-        return false;
+        backend = "memory";
+        return true;
       }
     }
 
     function safeReadLocalJson(key, options) {
+      if (backend === "memory" && Object.prototype.hasOwnProperty.call(memoryStore, key)) {
+        return memoryStore[key];
+      }
       if (!localStorageObj || typeof localStorageObj.getItem !== "function") {
-        return undefined;
+        return Object.prototype.hasOwnProperty.call(memoryStore, key) ? memoryStore[key] : undefined;
       }
       let raw = null;
       try {
         raw = localStorageObj.getItem(key);
       } catch (error) {
-        return undefined;
+        backend = "memory";
+        return Object.prototype.hasOwnProperty.call(memoryStore, key) ? memoryStore[key] : undefined;
       }
       if (raw === null || raw === undefined) {
-        return undefined;
+        return Object.prototype.hasOwnProperty.call(memoryStore, key) ? memoryStore[key] : undefined;
       }
       try {
         return JSON.parse(raw);
@@ -293,6 +318,7 @@
       const rawOnboardingCompleted = safeReadLocalJson("dft_onboarding_completed");
       const rawInstallBannerDismissed = safeReadLocalJson("dft_install_banner_dismissed");
       const rawBreakSession = safeReadLocalJson("dft_break_session");
+      const rawSequenceSteps = safeReadLocalJson(DFTCore.STORAGE_KEYS.SEQUENCE_STEPS);
 
       return {
         soundEnabled: DFTCore.normalizeSoundEnabled(rawSoundEnabled),
@@ -303,6 +329,13 @@
         labelTargets: DFTCore.normalizeLabelTargets(rawLabelTargets, validLabels),
         timerMode: DFTCore.normalizeTimerMode(rawTimerMode),
         countdownMinutes: DFTCore.normalizeCountdownMinutes(rawCountdownMinutes),
+        sequenceSteps: DFTCore.normalizeSequenceSteps(
+          rawSequenceSteps,
+          validLabels,
+          Array.isArray(validLabels) && validLabels.length > 0
+            ? validLabels[0]
+            : DFTCore.DEFAULT_LABELS[0]
+        ),
         onboardingCompleted: DFTCore.normalizeOnboardingCompleted(rawOnboardingCompleted),
         installBannerDismissed: DFTCore.normalizeInstallBannerDismissed(rawInstallBannerDismissed),
         breakSession: DFTCore.normalizeBreakSession(rawBreakSession),
@@ -414,6 +447,11 @@
       const labelTargets = DFTCore.normalizeLabelTargets(settingsMap.labelTargets, labels);
       const timerMode = DFTCore.normalizeTimerMode(settingsMap.timerMode);
       const countdownMinutes = DFTCore.normalizeCountdownMinutes(settingsMap.countdownMinutes);
+      const sequenceSteps = DFTCore.normalizeSequenceSteps(
+        settingsMap.sequenceSteps,
+        labels,
+        labels[0]
+      );
       const breakSession = DFTCore.normalizeBreakSession(settingsMap.breakSession);
       const installBannerDismissed = DFTCore.normalizeInstallBannerDismissed(
         settingsMap.installBannerDismissed
@@ -450,6 +488,7 @@
         labelTargets: labelTargets,
         timerMode: timerMode,
         countdownMinutes: countdownMinutes,
+        sequenceSteps: sequenceSteps,
         breakSession: breakSession,
         onboardingCompleted: onboardingCompleted,
         installBannerDismissed: installBannerDismissed,
@@ -512,9 +551,16 @@
         backend = "indexeddb";
       } catch (error) {
         db = null;
-        backend = "localstorage";
-        warnings.push("Using fallback browser storage for this session.");
-        const legacyRead = readLegacyLocalStorageSnapshot(localStorageObj);
+        const lsWritable = canUseLocalStorage();
+        backend = lsWritable ? "localstorage" : "memory";
+        if (backend === "memory") {
+          warnings.push("Browser storage is blocked. Sessions won't persist after closing this tab.");
+        } else {
+          warnings.push("Using fallback browser storage for this session.");
+        }
+        const legacyRead = lsWritable
+          ? readLegacyLocalStorageSnapshot(localStorageObj)
+          : { snapshot: {}, warnings: [] };
         const fallbackData = DFTCore.migrateLegacyLocalStorageSnapshot(legacyRead.snapshot, {
           crypto: cryptoObj,
         });
@@ -548,6 +594,7 @@
             labelTargets: fallbackSettings.labelTargets,
             timerMode: fallbackSettings.timerMode,
             countdownMinutes: fallbackSettings.countdownMinutes,
+            sequenceSteps: fallbackSettings.sequenceSteps,
             breakSession: fallbackSettings.breakSession,
             onboardingCompleted: fallbackOnboarding,
             installBannerDismissed: fallbackSettings.installBannerDismissed,
@@ -631,6 +678,10 @@
         const raw = await requestToPromise(tx.objectStore(STORES.SESSIONS).getAll());
         return raw || [];
       }
+      if (backend === "memory") {
+        const memSessions = memoryStore[DFTCore.STORAGE_KEYS.SESSIONS];
+        return Array.isArray(memSessions) ? memSessions.slice() : [];
+      }
       const legacyRead = readLegacyLocalStorageSnapshot(localStorageObj);
       return DFTCore.migrateLegacyLocalStorageSnapshot(legacyRead.snapshot, {
         crypto: cryptoObj,
@@ -691,6 +742,9 @@
           ? DFTCore.normalizeLabels(record.items).labels
           : DFTCore.DEFAULT_LABELS.slice();
       }
+      if (backend === "memory") {
+        return DFTCore.normalizeLabels(memoryStore[DFTCore.STORAGE_KEYS.LABELS]).labels;
+      }
       const legacyRead = readLegacyLocalStorageSnapshot(localStorageObj);
       return DFTCore.migrateLegacyLocalStorageSnapshot(legacyRead.snapshot, {
         crypto: cryptoObj,
@@ -731,11 +785,32 @@
           labelTargets: DFTCore.normalizeLabelTargets(map.labelTargets),
           timerMode: DFTCore.normalizeTimerMode(map.timerMode),
           countdownMinutes: DFTCore.normalizeCountdownMinutes(map.countdownMinutes),
+          sequenceSteps: DFTCore.normalizeSequenceSteps(map.sequenceSteps),
           breakSession: DFTCore.normalizeBreakSession(map.breakSession),
           onboardingCompleted: DFTCore.normalizeOnboardingCompleted(map.onboardingCompleted),
           installBannerDismissed: DFTCore.normalizeInstallBannerDismissed(
             map.installBannerDismissed
           ),
+        };
+      }
+      if (backend === "memory") {
+        const fallbackSettings = readFallbackSettings();
+        return {
+          goalMinutes: DFTCore.normalizeGoalMinutes(memoryStore[DFTCore.STORAGE_KEYS.GOAL_MINUTES]).goalMinutes,
+          theme: DFTCore.normalizeThemePreference(memoryStore[DFTCore.STORAGE_KEYS.THEME]),
+          keepAwake: DFTCore.normalizeKeepAwake(memoryStore[DFTCore.STORAGE_KEYS.KEEP_AWAKE]),
+          soundEnabled: fallbackSettings.soundEnabled,
+          audioPrefs: fallbackSettings.audioPrefs,
+          mockTests: fallbackSettings.mockTests,
+          revisionQueue: fallbackSettings.revisionQueue,
+          exam: fallbackSettings.exam,
+          labelTargets: fallbackSettings.labelTargets,
+          timerMode: fallbackSettings.timerMode,
+          countdownMinutes: fallbackSettings.countdownMinutes,
+          sequenceSteps: fallbackSettings.sequenceSteps,
+          breakSession: fallbackSettings.breakSession,
+          onboardingCompleted: fallbackSettings.onboardingCompleted,
+          installBannerDismissed: fallbackSettings.installBannerDismissed,
         };
       }
       const legacyRead = readLegacyLocalStorageSnapshot(localStorageObj);
@@ -755,6 +830,7 @@
         labelTargets: fallbackSettings.labelTargets,
         timerMode: fallbackSettings.timerMode,
         countdownMinutes: fallbackSettings.countdownMinutes,
+        sequenceSteps: fallbackSettings.sequenceSteps,
         breakSession: fallbackSettings.breakSession,
         onboardingCompleted:
           fallbackSettings.onboardingCompleted ||
@@ -812,6 +888,12 @@
       }
       if (key === "countdownMinutes") {
         return safeWriteLocalJson("dft_countdown_minutes", DFTCore.normalizeCountdownMinutes(value));
+      }
+      if (key === "sequenceSteps") {
+        return safeWriteLocalJson(
+          DFTCore.STORAGE_KEYS.SEQUENCE_STEPS,
+          DFTCore.normalizeSequenceSteps(value)
+        );
       }
       if (key === "breakSession") {
         const normalizedBreak = DFTCore.normalizeBreakSession(value);
@@ -994,6 +1076,16 @@
       return backend;
     }
 
+    function getMode() {
+      if (backend === "indexeddb") {
+        return "idb";
+      }
+      if (backend === "localstorage") {
+        return "localStorage";
+      }
+      return "memory";
+    }
+
     function close() {
       if (db) {
         db.close();
@@ -1004,6 +1096,7 @@
     return {
       init: init,
       getBackend: getBackend,
+      getMode: getMode,
       getSavedTheme: getSavedTheme,
       getAppInstalled: getAppInstalled,
       setAppInstalled: setAppInstalled,
