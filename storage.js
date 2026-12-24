@@ -319,6 +319,8 @@
       const rawInstallBannerDismissed = safeReadLocalJson("dft_install_banner_dismissed");
       const rawBreakSession = safeReadLocalJson("dft_break_session");
       const rawSequenceSteps = safeReadLocalJson(DFTCore.STORAGE_KEYS.SEQUENCE_STEPS);
+      const rawLastStudyMode = safeReadLocalJson(DFTCore.STORAGE_KEYS.LAST_STUDY_MODE, { allowRawString: true });
+      const rawLastBackupAt = safeReadLocalJson(DFTCore.STORAGE_KEYS.LAST_BACKUP_AT, { allowRawString: true });
 
       return {
         soundEnabled: DFTCore.normalizeSoundEnabled(rawSoundEnabled),
@@ -336,6 +338,8 @@
             ? validLabels[0]
             : DFTCore.DEFAULT_LABELS[0]
         ),
+        lastStudyMode: DFTCore.normalizeSessionMode(rawLastStudyMode) || DFTCore.DEFAULT_STUDY_MODE,
+        lastBackupAt: typeof rawLastBackupAt === "string" && rawLastBackupAt.trim().length > 0 ? rawLastBackupAt.trim() : null,
         onboardingCompleted: DFTCore.normalizeOnboardingCompleted(rawOnboardingCompleted),
         installBannerDismissed: DFTCore.normalizeInstallBannerDismissed(rawInstallBannerDismissed),
         breakSession: DFTCore.normalizeBreakSession(rawBreakSession),
@@ -452,6 +456,12 @@
         labels,
         labels[0]
       );
+      const lastStudyMode =
+        DFTCore.normalizeSessionMode(settingsMap.lastStudyMode) || DFTCore.DEFAULT_STUDY_MODE;
+      const lastBackupAt =
+        typeof settingsMap.lastBackupAt === "string" && settingsMap.lastBackupAt.trim().length > 0
+          ? settingsMap.lastBackupAt.trim()
+          : null;
       const breakSession = DFTCore.normalizeBreakSession(settingsMap.breakSession);
       const installBannerDismissed = DFTCore.normalizeInstallBannerDismissed(
         settingsMap.installBannerDismissed
@@ -489,6 +499,8 @@
         timerMode: timerMode,
         countdownMinutes: countdownMinutes,
         sequenceSteps: sequenceSteps,
+        lastStudyMode: lastStudyMode,
+        lastBackupAt: lastBackupAt,
         breakSession: breakSession,
         onboardingCompleted: onboardingCompleted,
         installBannerDismissed: installBannerDismissed,
@@ -595,6 +607,8 @@
             timerMode: fallbackSettings.timerMode,
             countdownMinutes: fallbackSettings.countdownMinutes,
             sequenceSteps: fallbackSettings.sequenceSteps,
+            lastStudyMode: fallbackSettings.lastStudyMode,
+            lastBackupAt: fallbackSettings.lastBackupAt,
             breakSession: fallbackSettings.breakSession,
             onboardingCompleted: fallbackOnboarding,
             installBannerDismissed: fallbackSettings.installBannerDismissed,
@@ -648,6 +662,8 @@
             labelTargets: {},
             timerMode: "stopwatch",
             countdownMinutes: DFTCore.DEFAULT_COUNTDOWN_MINUTES,
+            lastStudyMode: DFTCore.DEFAULT_STUDY_MODE,
+            lastBackupAt: null,
             breakSession: null,
             onboardingCompleted: hasLegacyData,
             installBannerDismissed: false,
@@ -786,6 +802,8 @@
           timerMode: DFTCore.normalizeTimerMode(map.timerMode),
           countdownMinutes: DFTCore.normalizeCountdownMinutes(map.countdownMinutes),
           sequenceSteps: DFTCore.normalizeSequenceSteps(map.sequenceSteps),
+          lastStudyMode: DFTCore.normalizeSessionMode(map.lastStudyMode) || DFTCore.DEFAULT_STUDY_MODE,
+          lastBackupAt: typeof map.lastBackupAt === "string" && map.lastBackupAt.trim().length > 0 ? map.lastBackupAt.trim() : null,
           breakSession: DFTCore.normalizeBreakSession(map.breakSession),
           onboardingCompleted: DFTCore.normalizeOnboardingCompleted(map.onboardingCompleted),
           installBannerDismissed: DFTCore.normalizeInstallBannerDismissed(
@@ -808,6 +826,8 @@
           timerMode: fallbackSettings.timerMode,
           countdownMinutes: fallbackSettings.countdownMinutes,
           sequenceSteps: fallbackSettings.sequenceSteps,
+          lastStudyMode: fallbackSettings.lastStudyMode,
+          lastBackupAt: fallbackSettings.lastBackupAt,
           breakSession: fallbackSettings.breakSession,
           onboardingCompleted: fallbackSettings.onboardingCompleted,
           installBannerDismissed: fallbackSettings.installBannerDismissed,
@@ -831,6 +851,8 @@
         timerMode: fallbackSettings.timerMode,
         countdownMinutes: fallbackSettings.countdownMinutes,
         sequenceSteps: fallbackSettings.sequenceSteps,
+        lastStudyMode: fallbackSettings.lastStudyMode,
+        lastBackupAt: fallbackSettings.lastBackupAt,
         breakSession: fallbackSettings.breakSession,
         onboardingCompleted:
           fallbackSettings.onboardingCompleted ||
@@ -894,6 +916,18 @@
           DFTCore.STORAGE_KEYS.SEQUENCE_STEPS,
           DFTCore.normalizeSequenceSteps(value)
         );
+      }
+      if (key === "lastStudyMode") {
+        return safeWriteLocalJson(
+          DFTCore.STORAGE_KEYS.LAST_STUDY_MODE,
+          DFTCore.normalizeSessionMode(value) || DFTCore.DEFAULT_STUDY_MODE
+        );
+      }
+      if (key === "lastBackupAt") {
+        if (typeof value !== "string" || value.trim().length === 0) {
+          return safeRemoveLocal(DFTCore.STORAGE_KEYS.LAST_BACKUP_AT);
+        }
+        return safeWriteLocalJson(DFTCore.STORAGE_KEYS.LAST_BACKUP_AT, value.trim());
       }
       if (key === "breakSession") {
         const normalizedBreak = DFTCore.normalizeBreakSession(value);

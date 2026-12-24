@@ -65,8 +65,11 @@ const elements = {
   timerProgressFill: document.getElementById("timer-progress-fill"),
   timerProgressOvertimeFill: document.getElementById("timer-progress-overtime-fill"),
   timerStatus: document.getElementById("timer-status"),
+  timerStatusGroup: document.getElementById("timer-status-group"),
   timerStatusDot: document.getElementById("timer-status-dot"),
   timerStatusText: document.getElementById("timer-status-text"),
+  timerContextSub: document.getElementById("timer-context-sub"),
+  timerContextMode: document.getElementById("timer-context-mode"),
   timerDisplay: document.getElementById("timer-display"),
   inlineBlockPresets: document.getElementById("inline-block-presets"),
   inlinePresetButtons: document.querySelectorAll("[data-inline-preset]"),
@@ -80,6 +83,7 @@ const elements = {
   sequenceStepsList: document.getElementById("sequence-steps-list"),
   sequenceTotalSummary: document.getElementById("sequence-total-summary"),
   focusIntentRow: document.getElementById("focus-intent-row"),
+  focusIntentDivider: document.getElementById("focus-intent-divider"),
   modeButtons: document.querySelectorAll("[data-mode]"),
   sessionNoteInput: document.getElementById("session-note-input"),
   modeSelector: document.getElementById("mode-selector"),
@@ -95,6 +99,8 @@ const elements = {
   stampSubjectDot: document.getElementById("stamp-subject-dot"),
   stampSubjectName: document.getElementById("stamp-subject-name"),
   stampModeBadge: document.getElementById("stamp-mode-badge"),
+  stampModeButtons: document.querySelectorAll("[data-stamp-mode]"),
+  stampNoteInput: document.getElementById("stamp-note-input"),
   stampDuration: document.getElementById("stamp-duration"),
   stampGoalRatio: document.getElementById("stamp-goal-ratio"),
   stampGoalFill: document.getElementById("stamp-goal-fill"),
@@ -185,6 +191,8 @@ const elements = {
   studyLogPanel: document.getElementById("study-log-panel"),
   studyLogCount: document.getElementById("study-log-count"),
   logSubjectFilter: document.getElementById("log-subject-filter"),
+  logDateTrigger: document.getElementById("log-date-trigger"),
+  logDateDisplay: document.getElementById("log-date-display"),
   logDateFilter: document.getElementById("log-date-filter"),
   logDateClear: document.getElementById("log-date-clear"),
   studyLogEmptyWrap: document.getElementById("study-log-empty-wrap"),
@@ -202,6 +210,8 @@ const elements = {
   keepAwakeToggle: document.getElementById("keep-awake-toggle"),
   soundEnabledToggle: document.getElementById("sound-enabled-toggle"),
   examNameInput: document.getElementById("exam-name-input"),
+  examDateTrigger: document.getElementById("exam-date-trigger"),
+  examDateDisplay: document.getElementById("exam-date-display"),
   examDateInput: document.getElementById("exam-date-input"),
   examDateReadable: document.getElementById("exam-date-readable"),
   examClearButton: document.getElementById("exam-clear-button"),
@@ -233,6 +243,7 @@ const elements = {
   importButton: document.getElementById("import-button"),
   importFileInput: document.getElementById("import-file-input"),
   backupFeedback: document.getElementById("backup-feedback"),
+  storageBackupStatus: document.getElementById("storage-backup-status"),
 
   // Toast
   toast: document.getElementById("toast"),
@@ -296,7 +307,10 @@ const elements = {
   manualSessionForm: document.getElementById("manual-session-form"),
   manualSessionSubject: document.getElementById("manual-session-subject"),
   manualSessionDate: document.getElementById("manual-session-date"),
+  manualSessionTime: document.getElementById("manual-session-time"),
   manualSessionMinutes: document.getElementById("manual-session-minutes"),
+  manualSourceField: document.getElementById("manual-source-field"),
+  manualSourceButtons: document.querySelectorAll("[data-manual-source]"),
   manualDurationChipsWrap: document.getElementById("manual-duration-chips"),
   manualDurationChips: document.querySelectorAll("[data-manual-duration]"),
   manualSessionLockNote: document.getElementById("manual-session-lock-note"),
@@ -324,6 +338,7 @@ const elements = {
 
   // Mock Test dialog
   mockDialogBackdrop: document.getElementById("mock-dialog-backdrop"),
+  mockDialogTitle: document.getElementById("mock-dialog-title"),
   mockDialogCloseButton: document.getElementById("mock-dialog-close-button"),
   mockTestForm: document.getElementById("mock-test-form"),
   mockTitleInput: document.getElementById("mock-title-input"),
@@ -335,6 +350,7 @@ const elements = {
   mockNoteInput: document.getElementById("mock-note-input"),
   mockFormFeedback: document.getElementById("mock-form-feedback"),
   mockCancelButton: document.getElementById("mock-cancel-button"),
+  mockSaveButton: document.getElementById("mock-save-button"),
 
   // Revision dialog
   revisionDialogBackdrop: document.getElementById("revision-dialog-backdrop"),
@@ -362,7 +378,9 @@ const state = {
   sequenceRun: null, // { steps: [...], currentIndex: 0 } while actively running a sequence
   activeSession: null,
   selectedLabel: "",
-  selectedMode: null,
+  selectedMode: Core.DEFAULT_STUDY_MODE,
+  lastStudyMode: Core.DEFAULT_STUDY_MODE,
+  lastBackupAt: null,
   sessionNoteDraft: "",
   exam: null,
   labelTargets: {},
@@ -404,8 +422,12 @@ const state = {
   logVisibleLimit: LOG_INITIAL_LIMIT,
   selectedChartDate: "",
   editingSessionId: null,
+  editingMockId: null,
   editingLabelName: null,
-  manualSessionMode: null,
+  manualSessionMode: Core.DEFAULT_STUDY_MODE,
+  manualSessionSource: "offline",
+  stampNoteSaveTimeoutId: null,
+  lastHeatmapBucket: "",
   ticketTheme: "dark",
   ticketData: null,
   ticketBlob: null,
@@ -515,6 +537,12 @@ async function reloadStateFromStorage() {
     if (Array.isArray(remoteSettings.revisionQueue)) {
       state.revisionQueue = remoteSettings.revisionQueue;
     }
+    if (remoteSettings.lastStudyMode) {
+      state.lastStudyMode = Core.normalizeSessionMode(remoteSettings.lastStudyMode) || Core.DEFAULT_STUDY_MODE;
+    }
+    if (Object.prototype.hasOwnProperty.call(remoteSettings, "lastBackupAt")) {
+      state.lastBackupAt = remoteSettings.lastBackupAt || null;
+    }
     state.installBannerDismissed = Core.normalizeInstallBannerDismissed(
       remoteSettings.installBannerDismissed
     );
@@ -537,7 +565,8 @@ async function reloadStateFromStorage() {
       ensureValidSelectedLabel();
     } else if (previousActive === null && state.activeSession !== null) {
       state.selectedLabel = state.activeSession.label;
-      state.selectedMode = state.activeSession.mode || null;
+      state.selectedMode =
+        Core.normalizeSessionMode(state.activeSession.mode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
       state.sessionNoteDraft = state.activeSession.note || "";
       elements.sessionNoteInput.value = state.sessionNoteDraft;
       if (state.activeSession.timerMode === "countdown") {
@@ -1141,6 +1170,28 @@ function saveBreakSession(breakSession) {
   return persistPromise(storageClient.saveSetting("breakSession", breakSession));
 }
 
+function saveLastStudyMode(mode) {
+  const normalized = Core.normalizeSessionMode(mode) || Core.DEFAULT_STUDY_MODE;
+  return persistPromise(storageClient.saveSetting("lastStudyMode", normalized).then(function (ok) {
+    if (ok) broadcastSync("settings");
+    return ok;
+  }));
+}
+
+function saveLastBackupAt(isoString) {
+  return persistPromise(storageClient.saveSetting("lastBackupAt", isoString).then(function (ok) {
+    if (ok) broadcastSync("settings");
+    return ok;
+  }));
+}
+
+function saveAllSessionsAtomic(sessions) {
+  return persistPromise(storageClient.replaceAllSessions(sessions).then(function (ok) {
+    if (ok) broadcastSync("sessions");
+    return ok;
+  }));
+}
+
 function maybeRequestPersistentStorage() {
   if (state.hasRequestedPersistentStorage) {
     return;
@@ -1365,13 +1416,16 @@ function startSequenceStepAt(sequenceRun) {
   }
 
   const labelToUse = step.label || state.selectedLabel || state.labels[0];
+  const modeToUse = Core.normalizeSessionMode(state.selectedMode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
   state.selectedLabel = labelToUse;
+  state.selectedMode = modeToUse;
+  state.lastStudyMode = modeToUse;
   state.sessionNoteDraft = "";
   elements.sessionNoteInput.value = "";
   state.activeSession = Core.createRunningSession(
     labelToUse,
     Date.now(),
-    state.selectedMode,
+    modeToUse,
     {
       timerMode: "countdown",
       targetDurationMs: step.minutes * 60 * 1000,
@@ -1913,8 +1967,11 @@ function startSession() {
     opts.targetDurationMs = state.countdownMinutes * 60 * 1000;
   }
 
+  const modeToUse = Core.normalizeSessionMode(state.selectedMode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
+  state.selectedMode = modeToUse;
+  state.lastStudyMode = modeToUse;
   state.sessionNoteDraft = opts.note;
-  state.activeSession = Core.createRunningSession(labelToUse, Date.now(), state.selectedMode, opts);
+  state.activeSession = Core.createRunningSession(labelToUse, Date.now(), modeToUse, opts);
   state.isFinishingCountdown = false;
 
   saveActiveSession(state.activeSession);
@@ -2015,16 +2072,19 @@ function keepGoingFromBlockComplete() {
   hideBreakCompleteCue();
   unlockAudioContext();
 
+  const modeToUse =
+    Core.normalizeSessionMode(previous.mode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
   state.timerMode = "countdown";
   state.selectedLabel = previous.label || state.labels[0];
-  state.selectedMode = previous.mode || null;
+  state.selectedMode = modeToUse;
+  state.lastStudyMode = modeToUse;
   state.sessionNoteDraft = previous.note || "";
   elements.sessionNoteInput.value = state.sessionNoteDraft;
 
   state.activeSession = Core.createRunningSession(
     state.selectedLabel,
     Date.now(),
-    state.selectedMode,
+    modeToUse,
     {
       timerMode: "countdown",
       targetDurationMs: 15 * 60 * 1000,
@@ -2046,24 +2106,98 @@ function keepGoingFromBlockComplete() {
 }
 
 function dismissBlockComplete() {
+  flushStampNoteSave();
   state.blockComplete = null;
   hideBreakCompleteCue();
   renderAll();
 }
 
 function toggleSessionMode(modeChoice) {
-  const normalized = Core.normalizeSessionMode(modeChoice);
-  const currentMode = state.activeSession !== null ? state.activeSession.mode : state.selectedMode;
-  const nextMode = currentMode === normalized ? null : normalized;
-
-  state.selectedMode = nextMode;
+  const normalized = Core.normalizeSessionMode(modeChoice) || Core.DEFAULT_STUDY_MODE;
+  state.selectedMode = normalized;
+  state.lastStudyMode = normalized;
+  saveLastStudyMode(normalized);
   if (state.activeSession !== null) {
-    state.activeSession = Object.assign({}, state.activeSession, { mode: nextMode });
+    state.activeSession = Object.assign({}, state.activeSession, { mode: normalized });
     saveActiveSession(state.activeSession);
   }
 
   renderModeSelector();
   renderTimerLive(Date.now());
+}
+
+function flushStampNoteSave() {
+  if (state.stampNoteSaveTimeoutId !== null) {
+    window.clearTimeout(state.stampNoteSaveTimeoutId);
+    state.stampNoteSaveTimeoutId = null;
+  }
+  if (!state.blockComplete || !elements.stampNoteInput) {
+    return;
+  }
+  const nextNote = Core.normalizeSessionNote(elements.stampNoteInput.value).trim();
+  if (state.blockComplete.note === nextNote) {
+    return;
+  }
+  applyBlockCompleteSessionPatch({ note: nextNote });
+}
+
+function applyBlockCompleteSessionPatch(patch) {
+  if (!state.blockComplete) {
+    return;
+  }
+  const stamp = state.blockComplete;
+  let sessionIndex = -1;
+  for (let i = 0; i < state.sessions.length; i += 1) {
+    if (state.sessions[i].id === stamp.sessionId) {
+      sessionIndex = i;
+      break;
+    }
+  }
+  if (sessionIndex === -1) {
+    return;
+  }
+
+  const existing = state.sessions[sessionIndex];
+  const updated = Object.assign({}, existing);
+  if (patch.mode !== undefined) {
+    const cleanMode = Core.normalizeSessionMode(patch.mode) || Core.DEFAULT_STUDY_MODE;
+    updated.mode = cleanMode;
+    stamp.mode = cleanMode;
+    state.selectedMode = cleanMode;
+    state.lastStudyMode = cleanMode;
+    saveLastStudyMode(cleanMode);
+  }
+  if (patch.note !== undefined) {
+    const cleanNote = Core.normalizeSessionNote(patch.note).trim();
+    updated.note = cleanNote;
+    stamp.note = cleanNote;
+  }
+
+  state.sessions[sessionIndex] = updated;
+  persistSessionPut(updated);
+  renderModeSelector();
+  renderStampEditControls();
+  renderTodayAndStreak();
+  renderTimerLive(Date.now());
+  if (state.currentView === "insights") {
+    renderSessionModes();
+    renderStudyLog();
+  }
+}
+
+function renderStampEditControls() {
+  if (!state.blockComplete) {
+    return;
+  }
+  const currentMode = Core.normalizeSessionMode(state.blockComplete.mode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
+  for (let i = 0; i < elements.stampModeButtons.length; i += 1) {
+    const btn = elements.stampModeButtons[i];
+    const mode = btn.getAttribute("data-stamp-mode");
+    btn.setAttribute("aria-pressed", mode === currentMode ? "true" : "false");
+  }
+  if (elements.stampNoteInput && document.activeElement !== elements.stampNoteInput) {
+    elements.stampNoteInput.value = state.blockComplete.note || "";
+  }
 }
 
 function pauseSession() {
@@ -2200,13 +2334,15 @@ function finishSession(options) {
       }
       state.sequenceRun = null;
       state.timerMode = "sequence";
+      const resolvedMode =
+        Core.normalizeSessionMode(previousActiveSession.mode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
       state.selectedLabel = sessionLabel;
-      state.selectedMode = previousActiveSession.mode || null;
+      state.selectedMode = resolvedMode;
       state.blockComplete = {
         kind: "block",
         sessionId: savedSession.id,
         label: sessionLabel,
-        mode: previousActiveSession.mode || null,
+        mode: resolvedMode,
         note: savedSession.note || "",
         durationSeconds: durationSeconds,
         blockMinutes: blockMinutes,
@@ -2222,13 +2358,15 @@ function finishSession(options) {
       return;
     }
 
+    const resolvedBlockMode =
+      Core.normalizeSessionMode(previousActiveSession.mode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
     state.selectedLabel = sessionLabel;
-    state.selectedMode = previousActiveSession.mode || null;
+    state.selectedMode = resolvedBlockMode;
     state.blockComplete = {
       kind: "block",
       sessionId: savedSession.id,
       label: sessionLabel,
-      mode: previousActiveSession.mode || null,
+      mode: resolvedBlockMode,
       note: savedSession.note || "",
       durationSeconds: durationSeconds,
       blockMinutes: blockMinutes,
@@ -2258,13 +2396,15 @@ function finishSession(options) {
   persistSessionPut(savedSession);
 
   const elapsedMinutes = Math.max(1, Math.round(durationSeconds / 60));
+  const resolvedSwMode =
+    Core.normalizeSessionMode(previousActiveSession.mode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
   state.selectedLabel = sessionLabel;
-  state.selectedMode = previousActiveSession.mode || null;
+  state.selectedMode = resolvedSwMode;
   state.blockComplete = {
     kind: "stopwatch",
     sessionId: savedSession.id,
     label: sessionLabel,
-    mode: previousActiveSession.mode || null,
+    mode: resolvedSwMode,
     note: savedSession.note || "",
     durationSeconds: durationSeconds,
     blockMinutes: elapsedMinutes,
@@ -2330,6 +2470,10 @@ function undoBlockComplete() {
   if (!state.blockComplete) {
     return;
   }
+  if (state.stampNoteSaveTimeoutId !== null) {
+    window.clearTimeout(state.stampNoteSaveTimeoutId);
+    state.stampNoteSaveTimeoutId = null;
+  }
   const stamp = state.blockComplete;
   state.blockComplete = null;
   if (state.lastCompletedBlockSessionId === stamp.sessionId) {
@@ -2361,7 +2505,8 @@ function undoBlockComplete() {
   if (stamp.kind === "stopwatch" && stamp.previousActiveSession) {
     state.activeSession = stamp.previousActiveSession;
     state.selectedLabel = stamp.previousActiveSession.label;
-    state.selectedMode = stamp.previousActiveSession.mode || null;
+    state.selectedMode =
+      Core.normalizeSessionMode(stamp.previousActiveSession.mode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
     state.sessionNoteDraft = stamp.previousActiveSession.note || "";
     elements.sessionNoteInput.value = state.sessionNoteDraft;
     if (stamp.previousActiveSession.timerMode === "countdown") {
@@ -2387,7 +2532,7 @@ function undoBlockComplete() {
     // Naturally completed Study Block: restore idle with subject, mode, and note ready
     // rather than restoring an expired running countdown that would immediately re-complete.
     state.selectedLabel = stamp.label || state.labels[0];
-    state.selectedMode = stamp.mode || null;
+    state.selectedMode = Core.normalizeSessionMode(stamp.mode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
     state.sessionNoteDraft = stamp.note || "";
     elements.sessionNoteInput.value = state.sessionNoteDraft;
   }
@@ -2560,42 +2705,65 @@ function addCustomLabel(rawInput, feedbackElement) {
 }
 
 function renameLabel(oldLabel, rawNewName) {
-  const validation = Core.validateLabelRename(state.labels, oldLabel, rawNewName);
-  if (!validation.valid) {
-    setFeedback(elements.settingsLabelFeedback, validation.error, "error");
+  const result = Core.renameSubjectAcrossState(
+    {
+      labels: state.labels,
+      labelTargets: state.labelTargets,
+      sessions: state.sessions,
+      revisionQueue: state.revisionQueue,
+      sequenceSteps: state.sequenceSteps,
+      activeSession: state.activeSession,
+      blockComplete: state.blockComplete,
+    },
+    oldLabel,
+    rawNewName
+  );
+  if (!result.valid) {
+    setFeedback(elements.settingsLabelFeedback, result.error, "error");
     return false;
   }
 
   state.editingLabelName = null;
   setFeedback(elements.settingsLabelFeedback, "", "");
 
-  if (validation.unchanged) {
+  if (result.unchanged) {
     renderLabels();
     return true;
   }
 
-  const nextName = validation.name;
-  const idx = state.labels.indexOf(oldLabel);
-  if (idx === -1) {
-    renderLabels();
-    return false;
-  }
+  const nextName = result.name;
+  state.labels = result.labels;
+  state.labelTargets = result.labelTargets;
+  state.sessions = result.sessions;
+  state.revisionQueue = result.revisionQueue;
+  state.sequenceSteps = result.sequenceSteps;
+  state.activeSession = result.activeSession;
+  state.blockComplete = result.blockComplete;
+  invalidateTodayLoggedCache();
 
-  state.labels[idx] = nextName;
-  state.labelTargets = Core.syncLabelTargetsOnRename(state.labelTargets, oldLabel, nextName);
   saveLabels(state.labels);
   saveLabelTargets(state.labelTargets);
+  if (result.changedSessions > 0) {
+    saveAllSessionsAtomic(state.sessions);
+  }
+  if (result.changedRevisions > 0) {
+    saveRevisionQueue(state.revisionQueue);
+  }
+  if (result.changedSequenceSteps > 0) {
+    saveSequenceSteps(state.sequenceSteps);
+  }
+  if (result.activeSessionChanged) {
+    saveActiveSession(state.activeSession);
+  }
 
   if (state.selectedLabel === oldLabel) {
     state.selectedLabel = nextName;
   }
-
-  renderLabels();
-  renderTimerLive(Date.now());
-  if (state.currentView === "insights") {
-    renderSubjectBreakdown();
-    renderStudyLog();
+  if (state.logFilterSubject === oldLabel) {
+    state.logFilterSubject = nextName;
   }
+
+  renderAll();
   return true;
 }
 
@@ -2777,6 +2945,7 @@ function applyExamPreset(presetConfig) {
 // ==========================================================================
 function exportBackupJson() {
   try {
+    const exportedAtIso = new Date().toISOString();
     const backupData = Core.buildBackupPayload({
       goalMinutes: state.goalMinutes,
       labels: state.labels,
@@ -2785,7 +2954,7 @@ function exportBackupJson() {
       labelTargets: state.labelTargets,
       mockTests: state.mockTests,
       revisionQueue: state.revisionQueue,
-      exportedAt: new Date().toISOString(),
+      exportedAt: exportedAtIso,
       crypto: window.crypto,
     });
 
@@ -2805,6 +2974,9 @@ function exportBackupJson() {
       URL.revokeObjectURL(objectUrl);
     }, 1000);
 
+    state.lastBackupAt = exportedAtIso;
+    saveLastBackupAt(exportedAtIso);
+    renderStorageBackupStatus();
     setFeedback(elements.backupFeedback, "Exported " + fileName, "success");
   } catch (error) {
     console.warn("Could not export backup JSON:", error);
@@ -3646,6 +3818,26 @@ function populateManualSubjectOptions(selectedSubject) {
   }
 }
 
+function renderManualSessionSource() {
+  for (let i = 0; i < elements.manualSourceButtons.length; i += 1) {
+    const btn = elements.manualSourceButtons[i];
+    const src = btn.getAttribute("data-manual-source");
+    btn.setAttribute("aria-pressed", src === state.manualSessionSource ? "true" : "false");
+    btn.disabled = true;
+  }
+}
+
+function formatSessionTimeInputValue(session) {
+  const startMs =
+    typeof session.startedAtOriginal === "number" &&
+    Number.isFinite(session.startedAtOriginal) &&
+    session.startedAtOriginal >= 0
+      ? session.startedAtOriginal
+      : Math.max(0, session.createdAt - session.durationSeconds * 1000);
+  const d = new Date(startMs);
+  return Core.padTwoDigits(d.getHours()) + ":" + Core.padTwoDigits(d.getMinutes());
+}
+
 function openSessionDialog(sessionToEdit) {
   state.dialogLastFocus = document.activeElement;
   setFeedback(elements.manualSessionFeedback, "", "");
@@ -3659,10 +3851,15 @@ function openSessionDialog(sessionToEdit) {
     elements.manualSessionSaveButton.textContent = "Save changes";
     populateManualSubjectOptions(sessionToEdit.label);
     elements.manualSessionDate.value = sessionToEdit.date;
+    if (elements.manualSessionTime) {
+      elements.manualSessionTime.value = formatSessionTimeInputValue(sessionToEdit);
+    }
     elements.manualSessionMinutes.value = String(
       Math.max(1, Math.round(sessionToEdit.durationSeconds / 60))
     );
-    state.manualSessionMode = Core.normalizeSessionMode(sessionToEdit.mode);
+    state.manualSessionMode =
+      Core.normalizeSessionMode(sessionToEdit.mode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
+    state.manualSessionSource = isEditingTimed ? "timed" : "offline";
     elements.manualSessionNote.value = Core.normalizeSessionNote(sessionToEdit.note);
   } else {
     state.editingSessionId = null;
@@ -3670,18 +3867,32 @@ function openSessionDialog(sessionToEdit) {
     elements.manualSessionSaveButton.textContent = "Save offline session";
     const defaultLabel = state.selectedLabel || state.labels[0] || "General";
     populateManualSubjectOptions(defaultLabel);
-    elements.manualSessionDate.value = getLocalDateString(new Date());
+    const now = new Date();
+    elements.manualSessionDate.value = getLocalDateString(now);
+    if (elements.manualSessionTime) {
+      elements.manualSessionTime.value =
+        Core.padTwoDigits(now.getHours()) + ":" + Core.padTwoDigits(now.getMinutes());
+    }
     elements.manualSessionMinutes.value = "45";
-    state.manualSessionMode = state.selectedMode || null;
+    state.manualSessionMode =
+      Core.normalizeSessionMode(state.selectedMode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
+    state.manualSessionSource = "offline";
     elements.manualSessionNote.value = "";
   }
 
   elements.manualSessionDate.disabled = isEditingTimed;
   elements.manualSessionMinutes.disabled = isEditingTimed;
+  if (elements.manualSessionTime) {
+    elements.manualSessionTime.disabled = isEditingTimed;
+  }
   elements.manualDurationChipsWrap.hidden = isEditingTimed;
   elements.manualSessionLockNote.hidden = !isEditingTimed;
+  if (elements.manualSourceField) {
+    elements.manualSourceField.hidden = !isEditing;
+  }
 
   renderManualSessionMode();
+  renderManualSessionSource();
   renderManualDurationChips();
   elements.sessionDialogBackdrop.hidden = false;
   if (isEditingTimed) {
@@ -3729,7 +3940,14 @@ function submitManualSessionForm(event) {
 
     const existing = state.sessions[existingIndex];
     const patch = Core.isOfflineSession(existing)
-      ? payload
+      ? {
+          label: payload.label,
+          date: payload.date,
+          startTime: elements.manualSessionTime ? elements.manualSessionTime.value : "",
+          durationMinutes: payload.durationMinutes,
+          mode: payload.mode,
+          note: payload.note,
+        }
       : {
           label: payload.label,
           mode: payload.mode,
@@ -4216,7 +4434,36 @@ function setFeedback(element, message, type) {
   }
 }
 
+function renderStorageBackupStatus() {
+  if (!elements.storageBackupStatus) {
+    return;
+  }
+  const backend =
+    storageClient && typeof storageClient.getBackend === "function"
+      ? storageClient.getBackend()
+      : "localstorage";
+  const storageLabel =
+    backend === "indexeddb"
+      ? "IndexedDB"
+      : backend === "memory"
+        ? "In-memory (temporary)"
+        : "localStorage fallback";
+
+  let backupLabel = "Never";
+  if (state.lastBackupAt) {
+    const parsedDate = new Date(state.lastBackupAt);
+    if (!Number.isNaN(parsedDate.getTime())) {
+      backupLabel = Core.formatReadableDate(getLocalDateString(parsedDate));
+    } else if (Core.isValidDateString(state.lastBackupAt)) {
+      backupLabel = Core.formatReadableDate(state.lastBackupAt);
+    }
+  }
+  elements.storageBackupStatus.textContent =
+    "Storage: " + storageLabel + " · Last JSON backup: " + backupLabel;
+}
+
 function renderStorageWarning() {
+  renderStorageBackupStatus();
   const isMemoryMode = storageClient && typeof storageClient.getMode === "function" && storageClient.getMode() === "memory";
   if (elements.memoryStorageBanner) {
     elements.memoryStorageBanner.hidden = !isMemoryMode || state.memoryBannerDismissed;
@@ -4390,16 +4637,19 @@ function renderExamCountdown() {
 }
 
 function renderExamReadableDate() {
-  if (!elements.examDateReadable) {
-    return;
-  }
   const candidate =
     elements.examDateInput.value.trim() || (state.exam ? state.exam.date : "");
   const readable = Core.formatReadableDate(candidate);
-  if (readable) {
-    elements.examDateReadable.textContent = "Target: " + readable;
-    elements.examDateReadable.hidden = false;
-  } else {
+  if (elements.examDateDisplay) {
+    if (readable) {
+      elements.examDateDisplay.textContent = readable;
+      elements.examDateDisplay.classList.remove("is-placeholder");
+    } else {
+      elements.examDateDisplay.textContent = "Set date";
+      elements.examDateDisplay.classList.add("is-placeholder");
+    }
+  }
+  if (elements.examDateReadable) {
     elements.examDateReadable.textContent = "";
     elements.examDateReadable.hidden = true;
   }
@@ -4476,7 +4726,11 @@ function renderTimerModeControls() {
 
 function renderModeSelector() {
   const activeMode =
-    state.activeSession !== null ? state.activeSession.mode : state.selectedMode;
+    Core.normalizeSessionMode(
+      state.activeSession !== null ? state.activeSession.mode : state.selectedMode
+    ) ||
+    state.lastStudyMode ||
+    Core.DEFAULT_STUDY_MODE;
   for (let i = 0; i < elements.modeButtons.length; i += 1) {
     const btn = elements.modeButtons[i];
     const mode = btn.getAttribute("data-mode");
@@ -4833,10 +5087,10 @@ function setGoalBar(baseFraction, isOvertime, overtimeFraction) {
   }
 }
 
-function setTimerStatusDisplay(text, subjectNameForInk) {
-  if (state.lastRenderedStatusText !== text) {
-    elements.timerStatusText.textContent = text;
-    state.lastRenderedStatusText = text;
+function setTimerStatusDisplay(subjectText, subjectNameForInk, modeLabel, noteText) {
+  if (state.lastRenderedStatusText !== subjectText) {
+    elements.timerStatusText.textContent = subjectText;
+    state.lastRenderedStatusText = subjectText;
   }
   const inkId = subjectNameForInk ? Core.getSubjectInk(subjectNameForInk, state.labels).id : "";
   if (state.lastRenderedStatusInk !== inkId) {
@@ -4848,6 +5102,16 @@ function setTimerStatusDisplay(text, subjectNameForInk) {
       elements.timerStatusDot.removeAttribute("data-ink");
     }
     state.lastRenderedStatusInk = inkId;
+  }
+  if (elements.timerContextSub && elements.timerContextMode && elements.activeSessionNote) {
+    const safeMode = modeLabel ? String(modeLabel).trim() : "";
+    const safeNote = noteText ? String(noteText).trim() : "";
+    const hasSub = safeMode.length > 0 || safeNote.length > 0;
+    elements.timerContextMode.textContent = safeMode;
+    elements.timerContextMode.hidden = safeMode.length === 0;
+    elements.activeSessionNote.textContent = safeNote;
+    elements.activeSessionNote.hidden = safeNote.length === 0;
+    elements.timerContextSub.hidden = !hasSub;
   }
 }
 
@@ -4866,13 +5130,16 @@ function renderTimerLive(nowMs) {
     }
 
     setRingState("running");
+    if (elements.timerStatusGroup) {
+      elements.timerStatusGroup.hidden = false;
+    }
     elements.timerStatus.hidden = false;
     setRingClassFlag("break", "is-break", "lastRenderedIsBreak", true);
     setRingClassFlag("overtime", "is-overtime", "lastRenderedIsOvertime", false);
     setTimerProgressBar(br.progressFraction, false, 0);
 
     const breakClock = Core.formatClockDisplay(br.remainingMs);
-    setTimerStatusDisplay("Break", "");
+    setTimerStatusDisplay("Break", "", "", "");
     if (elements.sequenceStepIndicator) {
       const seqBreakSummary = state.sequenceRun
         ? Core.getSequenceStepSummary(state.sequenceRun.steps, state.sequenceRun.currentIndex)
@@ -4893,7 +5160,7 @@ function renderTimerLive(nowMs) {
     const todayStatsBreak = getTodaySecondsWithLive(referenceNow);
     const ratioBreak = Core.fmtRatio(todayStatsBreak.totalSeconds, state.goalMinutes * 60);
     if (state.lastRenderedMetaText !== ratioBreak) {
-      elements.timerRingMeta.textContent = ratioBreak;
+      elements.timerRingMeta.textContent = "Today · " + ratioBreak;
       elements.panelGoalRatioButton.textContent = ratioBreak;
       state.lastRenderedMetaText = ratioBreak;
     }
@@ -4906,6 +5173,9 @@ function renderTimerLive(nowMs) {
   // Study Stamp debrief state (ring stays filled for block, shows logged time for stopwatch).
   if (state.blockComplete !== null) {
     setRingState("idle");
+    if (elements.timerStatusGroup) {
+      elements.timerStatusGroup.hidden = false;
+    }
     elements.timerStatus.hidden = false;
     const todayStatsDone = getTodaySecondsWithLive(referenceNow);
     const dailyGoalSecondsDone = state.goalMinutes * 60;
@@ -4918,10 +5188,7 @@ function renderTimerLive(nowMs) {
     setTimerProgressBar(1, false, 0);
 
     const doneModeLabel = Core.formatSessionModeLabel(state.blockComplete.mode);
-    const doneContext = doneModeLabel
-      ? state.blockComplete.label + " · " + doneModeLabel
-      : state.blockComplete.label;
-    setTimerStatusDisplay(doneContext, state.blockComplete.label);
+    setTimerStatusDisplay(state.blockComplete.label, state.blockComplete.label, doneModeLabel, "");
     if (elements.sequenceStepIndicator) {
       elements.sequenceStepIndicator.textContent = "";
       elements.sequenceStepIndicator.hidden = true;
@@ -4938,7 +5205,7 @@ function renderTimerLive(nowMs) {
     }
     const ratioDone = Core.fmtRatio(todayStatsDone.totalSeconds, dailyGoalSecondsDone);
     if (state.lastRenderedMetaText !== ratioDone) {
-      elements.timerRingMeta.textContent = ratioDone;
+      elements.timerRingMeta.textContent = "Today · " + ratioDone;
       elements.panelGoalRatioButton.textContent = ratioDone;
       state.lastRenderedMetaText = ratioDone;
     }
@@ -5008,18 +5275,22 @@ function renderTimerLive(nowMs) {
 
   // Show context label above clock only while a session/break is active (selector is hidden).
   const isIdleSession = session === null;
+  if (elements.timerStatusGroup) {
+    elements.timerStatusGroup.hidden = isIdleSession;
+  }
   elements.timerStatus.hidden = isIdleSession;
   if (!isIdleSession) {
     const activeSubject = session.label;
-    const activeMode = session.mode;
+    const activeMode = Core.normalizeSessionMode(session.mode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
     const modeLabel = Core.formatSessionModeLabel(activeMode);
-    let contextText = modeLabel ? activeSubject + " · " + modeLabel : activeSubject;
-    if (timerState === "paused") {
-      contextText = contextText ? contextText + " · Paused" : "Paused";
-    }
-    setTimerStatusDisplay(contextText, activeSubject);
+    const statusSubject = timerState === "paused" ? activeSubject + " · Paused" : activeSubject;
+    const liveNote =
+      timerState === "running"
+        ? String(elements.sessionNoteInput.value || session.note || "").trim()
+        : "";
+    setTimerStatusDisplay(statusSubject, activeSubject, modeLabel, liveNote);
   } else {
-    setTimerStatusDisplay("", "");
+    setTimerStatusDisplay("", "", "", "");
   }
 
   if (state.lastRenderedClockText !== formattedClock.text) {
@@ -5030,7 +5301,7 @@ function renderTimerLive(nowMs) {
 
   const ratioText = Core.fmtRatio(todayStats.totalSeconds, dailyGoalSeconds);
   if (state.lastRenderedMetaText !== ratioText) {
-    elements.timerRingMeta.textContent = ratioText;
+    elements.timerRingMeta.textContent = "Today · " + ratioText;
     elements.panelGoalRatioButton.textContent = ratioText;
     state.lastRenderedMetaText = ratioText;
   }
@@ -5061,24 +5332,23 @@ function renderTimerControls() {
   const isBreak = state.breakSession !== null;
   const isComplete = state.blockComplete !== null;
 
-  // Collapse intent row (mode buttons + note input) while actively running or in Sequence idle builder.
-  // Reappears when paused so the user can still edit the mode or note.
+  // Collapse intent row while actively running, break, or stamp.
+  // In Sequence idle mode, keep the shared Learn/Revise/Practice toggle visible above the step list.
   const isSequenceIdle = getActiveTimerMode() === "sequence" && session === null && !isBreak && !isComplete;
-  const hideIntentRow = isBreak || isComplete || isRunning || isSequenceIdle;
+  const hideIntentRow = isBreak || isComplete || isRunning;
   elements.focusIntentRow.hidden = hideIntentRow;
+  elements.focusIntentRow.classList.toggle("is-mode-only", isSequenceIdle);
   elements.modeSelector.hidden = hideIntentRow;
-  elements.sessionNoteWrap.hidden = hideIntentRow;
+  if (elements.focusIntentDivider) {
+    elements.focusIntentDivider.hidden = hideIntentRow || isSequenceIdle;
+  }
+  elements.sessionNoteWrap.hidden = hideIntentRow || isSequenceIdle;
 
   if (elements.endSequenceButton) {
     elements.endSequenceButton.hidden = !(isBreak && state.sequenceRun !== null);
   }
 
-  const trimmedNote =
-    isRunning && session !== null
-      ? String(elements.sessionNoteInput.value || session.note || "").trim()
-      : "";
-  elements.activeSessionNote.textContent = trimmedNote;
-  elements.activeSessionNote.hidden = !isRunning || trimmedNote.length === 0;
+  document.body.classList.toggle("is-timer-running", isRunning || isBreak);
 
   elements.timerActions.hidden = isBreak || isComplete;
   elements.breakActions.hidden = !isBreak;
@@ -5093,14 +5363,11 @@ function renderTimerControls() {
     elements.stampSubjectDot.setAttribute("data-ink", ink.id);
     elements.stampSubjectName.textContent = stamp.label;
 
-    const modeLabel = Core.formatSessionModeLabel(stamp.mode);
-    if (modeLabel) {
-      elements.stampModeBadge.textContent = modeLabel;
-      elements.stampModeBadge.hidden = false;
-    } else {
+    if (elements.stampModeBadge) {
       elements.stampModeBadge.textContent = "";
       elements.stampModeBadge.hidden = true;
     }
+    renderStampEditControls();
 
     elements.stampDuration.textContent = Core.fmtSessionDur(stamp.durationSeconds);
 
@@ -5116,9 +5383,12 @@ function renderTimerControls() {
     elements.stampGoalOvertimeFill.style.width =
       (goalProgress.isOvertime ? goalProgress.overtimeFraction * 100 : 0).toFixed(1) + "%";
 
-    const streakDays = Core.calculateStreak(state.sessions, state.goalMinutes);
-    if (streakDays >= 1) {
-      elements.stampStreak.textContent = streakDays + "d streak";
+    const streakInfo = Core.getStreakInfo(state.sessions, {
+      minMinutes: Core.STREAK_MIN_MINUTES,
+      referenceDate: new Date(),
+    });
+    if (streakInfo.streak >= 1) {
+      elements.stampStreak.textContent = streakInfo.streak + "d streak";
       elements.stampStreak.hidden = false;
     } else {
       elements.stampStreak.textContent = "";
@@ -5126,9 +5396,7 @@ function renderTimerControls() {
     }
 
     for (let i = 0; i < elements.stampBreakButtons.length; i += 1) {
-      const btn = elements.stampBreakButtons[i];
-      const mins = Number(btn.getAttribute("data-break-minutes"));
-      btn.classList.toggle("is-recommended", mins === stamp.breakMinutes);
+      elements.stampBreakButtons[i].classList.remove("is-recommended");
     }
 
     const scheduledDays = stamp.scheduledRevisionDays || null;
@@ -5307,9 +5575,14 @@ function startRevisionSession(item) {
   }
 
   state.selectedMode = "revise";
+  state.lastStudyMode = "revise";
+  saveLastStudyMode("revise");
   state.sessionNoteDraft = item.topic || "";
   elements.sessionNoteInput.value = state.sessionNoteDraft;
   state.pendingRevisionId = item.id;
+  if (state.currentView !== "focus") {
+    switchView("focus");
+  }
   startSession();
 }
 
@@ -5334,7 +5607,7 @@ function markRevisionDone(itemId) {
     renderRevisionQueue();
   }
 
-  showToast("Reviewed " + previous.topic, {
+  showToast("Revision completed · " + previous.topic, {
     durationMs: TOAST_UNDO_DURATION_MS,
     onUndo: function () {
       for (let j = 0; j < state.revisionQueue.length; j += 1) {
@@ -5417,7 +5690,9 @@ function renderPanelDueRevisions(now) {
     topicRow.appendChild(topicEl);
 
     const tag = document.createElement("span");
-    tag.className = item.isOverdue ? "revision-due-tag is-overdue" : "revision-due-tag";
+    tag.className = item.isOverdue
+      ? "revision-due-tag is-overdue"
+      : "revision-due-tag is-due-today";
     tag.textContent = item.isOverdue
       ? item.daysOverdue + "d overdue"
       : "Due today";
@@ -5441,6 +5716,7 @@ function renderPanelDueRevisions(now) {
     doneBtn.type = "button";
     doneBtn.className = "icon-btn icon-btn-sm revision-done-btn";
     doneBtn.setAttribute("aria-label", "Mark " + item.topic + " as revised");
+    doneBtn.setAttribute("title", "Mark as revised");
     doneBtn.appendChild(createCheckIcon());
     doneBtn.addEventListener("click", function () {
       markRevisionDone(item.id);
@@ -5463,7 +5739,11 @@ function renderTodayAndStreak() {
   const loggedSeconds = Core.calculateTotalSeconds(todaySessions);
   const totalFormatted = Core.fmtHours(loggedSeconds);
 
-  const streakDays = Core.calculateStreak(state.sessions, state.goalMinutes);
+  const streakInfo = Core.getStreakInfo(state.sessions, {
+    minMinutes: Core.STREAK_MIN_MINUTES,
+    referenceDate: now,
+  });
+  const streakDays = streakInfo.streak;
   const hasStreak = streakDays >= 1;
   const streakLabel = streakDays + "d streak";
 
@@ -5525,27 +5805,72 @@ function renderKpiCards() {
   }
   const weekSessionCount = Core.countSessionsInDates(state.sessions, dateStrings);
   const dailyAverage = Core.calculateDailyAverage(state.sessions, new Date(), 7);
-  const streakDays = Core.calculateStreak(state.sessions, state.goalMinutes);
-  const bestStreak = Core.calculateBestStreak(state.sessions, state.goalMinutes);
+  const streakInfo = Core.getStreakInfo(state.sessions, {
+    minMinutes: Core.STREAK_MIN_MINUTES,
+    referenceDate: new Date(),
+  });
 
   const weekSplit = Core.calculateTimedOfflineSplit(state.sessions, dateStrings);
-  const weekSplitText = Core.formatTimedOfflineSplit(
-    weekSplit.timedSeconds,
-    weekSplit.offlineSeconds
-  );
 
   elements.statWeekTotal.textContent = Core.fmtHours(weekTotalSeconds);
-  elements.statWeekSessions.textContent = weekSplit.hasOffline
-    ? weekSplitText
-    : formatSessionCount(weekSessionCount);
+  elements.statWeekSessions.textContent = "";
+  if (weekSplit.hasOffline) {
+    const timedSpan = document.createElement("span");
+    timedSpan.className = "split-segment";
+    timedSpan.textContent = Core.fmtHours(weekSplit.timedSeconds) + " timed";
+    const sep = document.createTextNode(" · ");
+    const offlineSpan = document.createElement("span");
+    offlineSpan.className = "split-segment";
+    offlineSpan.textContent = Core.fmtHours(weekSplit.offlineSeconds) + " offline";
+    elements.statWeekSessions.appendChild(timedSpan);
+    elements.statWeekSessions.appendChild(sep);
+    elements.statWeekSessions.appendChild(offlineSpan);
+  } else {
+    elements.statWeekSessions.textContent = formatSessionCount(weekSessionCount);
+  }
   elements.statWeekAverage.textContent = dailyAverage.label;
   elements.statWeekGoal.textContent = "Goal " + Core.fmtHours(state.goalMinutes * 60);
-  elements.statStreak.textContent = streakDays + "d";
-  elements.statBestStreak.textContent = "Best " + bestStreak + "d";
+  elements.statStreak.textContent = streakInfo.streak + "d";
+  elements.statBestStreak.classList.toggle("is-at-risk", streakInfo.atRiskToday);
+  elements.statBestStreak.textContent = streakInfo.atRiskToday
+    ? "Log ≥" + streakInfo.minMinutes + "m today · Best " + streakInfo.bestStreak + "d"
+    : "Best " + streakInfo.bestStreak + "d · ≥" + streakInfo.minMinutes + "m/day";
+}
+
+function getTrailingHeatmapWeeksCount() {
+  const isMobile = window.innerWidth <= 640;
+  state.lastHeatmapBucket = isMobile ? "mobile" : "desktop";
+  const baseWeeks = isMobile ? 13 : 18;
+  const fullNeeded = Core.getHeatmapWeeksCount(state.sessions, new Date());
+  if (fullNeeded <= Core.HEATMAP_DEFAULT_WEEKS) {
+    // Check if any session actually falls older than baseWeeks so empty months aren't shown.
+    const today = new Date();
+    today.setHours(12, 0, 0, 0);
+    const cutoff = new Date(today.getTime());
+    cutoff.setDate(today.getDate() - baseWeeks * 7);
+    const cutoffKey = Core.getLocalDateString(cutoff);
+    let earliest = "";
+    for (let i = 0; i < state.sessions.length; i += 1) {
+      const s = state.sessions[i];
+      if (s && s.durationSeconds > 0 && Core.isValidDateString(s.date)) {
+        if (earliest === "" || s.date < earliest) {
+          earliest = s.date;
+        }
+      }
+    }
+    if (earliest === "" || earliest >= cutoffKey) {
+      return baseWeeks;
+    }
+    const diffDays = Math.ceil((cutoff.getTime() - new Date(earliest + "T12:00:00").getTime()) / (24 * 60 * 60 * 1000));
+    const extraWeeks = Math.ceil(Math.max(0, diffDays) / 7);
+    return Math.min(Core.HEATMAP_WEEKS, baseWeeks + extraWeeks);
+  }
+  return fullNeeded;
 }
 
 function renderHeatmap() {
-  const gridData = Core.buildHeatmapGrid(state.sessions, new Date(), undefined, state.goalMinutes);
+  const weeksToShow = getTrailingHeatmapWeeksCount();
+  const gridData = Core.buildHeatmapGrid(state.sessions, new Date(), weeksToShow, state.goalMinutes);
   elements.heatmapContainer.textContent = "";
 
   // Find today's readout as quiet default.
@@ -5738,6 +6063,8 @@ function renderSubjectBreakdown() {
     const widthPercent = entry.hasTarget
       ? entry.progressPercent
       : Math.max(2, Math.round((entry.loggedSeconds / maxUntargetedSeconds) * 100));
+    const ink = Core.getSubjectInk(entry.label, state.labels);
+    fill.setAttribute("data-ink", ink.id);
     fill.className = entry.hasTarget
       ? entry.isBehind
         ? "subject-fill is-targeted is-behind"
@@ -5922,15 +6249,22 @@ function renderWeeklyChart() {
     group.appendChild(rect);
 
     if (entry.seconds > 0) {
+      const isCompactChart = containerWidth <= 420;
       const valueText = document.createElementNS(SVG_NS, "text");
-      valueText.setAttribute(
-        "class",
-        entry.isToday ? "chart-value-label is-today" : "chart-value-label"
-      );
+      let valueClasses = "chart-value-label";
+      if (entry.isToday) {
+        valueClasses += " is-today";
+      }
+      if (isCompactChart) {
+        valueClasses += " is-compact";
+      }
+      valueText.setAttribute("class", valueClasses);
       valueText.setAttribute("x", String(centerX.toFixed(1)));
       valueText.setAttribute("y", String(Math.max(12, barY - 8).toFixed(1)));
       valueText.setAttribute("text-anchor", "middle");
-      valueText.textContent = Core.fmtHours(entry.seconds);
+      valueText.textContent = isCompactChart
+        ? Core.fmtCompactHours(entry.seconds)
+        : Core.fmtHours(entry.seconds);
       group.appendChild(valueText);
     }
 
@@ -6035,6 +6369,15 @@ function renderStudyLog() {
   const hasDateFilter = Core.isValidDateString(state.logFilterDate);
   if (elements.logDateFilter.value !== (hasDateFilter ? state.logFilterDate : "")) {
     elements.logDateFilter.value = hasDateFilter ? state.logFilterDate : "";
+  }
+  if (elements.logDateDisplay) {
+    if (hasDateFilter) {
+      elements.logDateDisplay.textContent = Core.formatReadableDate(state.logFilterDate);
+      elements.logDateDisplay.classList.remove("is-placeholder");
+    } else {
+      elements.logDateDisplay.textContent = "Filter by date";
+      elements.logDateDisplay.classList.add("is-placeholder");
+    }
   }
   elements.logDateClear.hidden = !hasDateFilter;
 
@@ -6205,16 +6548,28 @@ function renderMockTests() {
     scoreEl.className = "mock-test-score tabular-nums";
     scoreEl.textContent = mock.score + "/" + mock.maxScore + " (" + percent + "%)";
 
+    const editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.className = "icon-btn icon-btn-sm";
+    editBtn.setAttribute("aria-label", "Edit mock test " + mock.title);
+    editBtn.setAttribute("title", "Edit mock test");
+    editBtn.appendChild(createPencilIcon());
+    editBtn.addEventListener("click", function () {
+      openMockDialog(mock);
+    });
+
     const delBtn = document.createElement("button");
     delBtn.type = "button";
     delBtn.className = "icon-btn icon-btn-sm icon-btn-delete";
     delBtn.setAttribute("aria-label", "Delete mock test " + mock.title);
+    delBtn.setAttribute("title", "Delete mock test");
     delBtn.appendChild(createTrashIcon());
     delBtn.addEventListener("click", function () {
       deleteMockTest(mock.id);
     });
 
     right.appendChild(scoreEl);
+    right.appendChild(editBtn);
     right.appendChild(delBtn);
 
     li.appendChild(main);
@@ -6285,7 +6640,7 @@ function renderMockTrendChart(stats) {
     svg.appendChild(lbl);
   }
 
-  // Cutoff horizontal dashed line
+  // Cutoff horizontal dashed line with label anchored directly beside it inside the SVG
   if (stats.latestCutoffPercent !== null) {
     const cy = toY(stats.latestCutoffPercent);
     const cutLine = document.createElementNS(SVG_NS, "line");
@@ -6295,8 +6650,18 @@ function renderMockTrendChart(stats) {
     cutLine.setAttribute("x2", String(width - padRight));
     cutLine.setAttribute("y2", cy.toFixed(1));
     svg.appendChild(cutLine);
-    elements.mockChartCutoffNote.textContent = "Cutoff " + stats.latestCutoffPercent + "%";
-    elements.mockChartCutoffNote.hidden = false;
+
+    const cutLabelY = cy - padTop < 14 ? cy + 13 : cy - 5;
+    const cutLabel = document.createElementNS(SVG_NS, "text");
+    cutLabel.setAttribute("class", "mock-cutoff-label tabular-nums");
+    cutLabel.setAttribute("x", String(width - padRight));
+    cutLabel.setAttribute("y", cutLabelY.toFixed(1));
+    cutLabel.setAttribute("text-anchor", "end");
+    cutLabel.textContent = "Cutoff " + stats.latestCutoffPercent + "%";
+    svg.appendChild(cutLabel);
+
+    elements.mockChartCutoffNote.textContent = "";
+    elements.mockChartCutoffNote.hidden = true;
   } else {
     elements.mockChartCutoffNote.textContent = "";
     elements.mockChartCutoffNote.hidden = true;
@@ -6403,15 +6768,34 @@ function renderMockTrendChart(stats) {
   elements.mockChartContainer.appendChild(svg);
 }
 
-function openMockDialog() {
+function openMockDialog(mockToEdit) {
   state.dialogLastFocus = document.activeElement;
-  elements.mockTitleInput.value = "";
-  elements.mockDateInput.value = getLocalDateString(new Date());
-  elements.mockScoreInput.value = "";
-  elements.mockMaxInput.value = "200";
-  elements.mockCutoffInput.value = "";
-  elements.mockAccuracyInput.value = "";
-  elements.mockNoteInput.value = "";
+  const isEditing = Boolean(mockToEdit && mockToEdit.id);
+  if (isEditing) {
+    state.editingMockId = mockToEdit.id;
+    if (elements.mockDialogTitle) elements.mockDialogTitle.textContent = "Edit mock test";
+    if (elements.mockSaveButton) elements.mockSaveButton.textContent = "Save changes";
+    elements.mockTitleInput.value = mockToEdit.title || "";
+    elements.mockDateInput.value = mockToEdit.date || getLocalDateString(new Date());
+    elements.mockScoreInput.value = String(mockToEdit.score);
+    elements.mockMaxInput.value = String(mockToEdit.maxScore);
+    elements.mockCutoffInput.value =
+      mockToEdit.cutoff !== null && mockToEdit.cutoff !== undefined ? String(mockToEdit.cutoff) : "";
+    elements.mockAccuracyInput.value =
+      mockToEdit.accuracy !== null && mockToEdit.accuracy !== undefined ? String(mockToEdit.accuracy) : "";
+    elements.mockNoteInput.value = mockToEdit.note || "";
+  } else {
+    state.editingMockId = null;
+    if (elements.mockDialogTitle) elements.mockDialogTitle.textContent = "Log mock test";
+    if (elements.mockSaveButton) elements.mockSaveButton.textContent = "Save mock";
+    elements.mockTitleInput.value = "";
+    elements.mockDateInput.value = getLocalDateString(new Date());
+    elements.mockScoreInput.value = "";
+    elements.mockMaxInput.value = "200";
+    elements.mockCutoffInput.value = "";
+    elements.mockAccuracyInput.value = "";
+    elements.mockNoteInput.value = "";
+  }
   setFeedback(elements.mockFormFeedback, "", "");
   elements.mockDialogBackdrop.hidden = false;
   elements.mockTitleInput.focus();
@@ -6422,6 +6806,7 @@ function closeMockDialog() {
     return;
   }
   elements.mockDialogBackdrop.hidden = true;
+  state.editingMockId = null;
   if (state.dialogLastFocus && typeof state.dialogLastFocus.focus === "function") {
     state.dialogLastFocus.focus();
   }
@@ -6430,18 +6815,44 @@ function closeMockDialog() {
 
 function submitMockForm(event) {
   event.preventDefault();
-  const created = Core.createMockTestRecord(
-    {
-      title: elements.mockTitleInput.value,
-      date: elements.mockDateInput.value,
-      score: elements.mockScoreInput.value,
-      maxScore: elements.mockMaxInput.value,
-      cutoff: elements.mockCutoffInput.value,
-      accuracy: elements.mockAccuracyInput.value,
-      note: elements.mockNoteInput.value,
-    },
-    { crypto: window.crypto, nowMs: Date.now() }
-  );
+  const payload = {
+    title: elements.mockTitleInput.value,
+    date: elements.mockDateInput.value,
+    score: elements.mockScoreInput.value,
+    maxScore: elements.mockMaxInput.value,
+    cutoff: elements.mockCutoffInput.value,
+    accuracy: elements.mockAccuracyInput.value,
+    note: elements.mockNoteInput.value,
+  };
+
+  if (state.editingMockId) {
+    let idx = -1;
+    for (let i = 0; i < state.mockTests.length; i += 1) {
+      if (state.mockTests[i].id === state.editingMockId) {
+        idx = i;
+        break;
+      }
+    }
+    if (idx === -1) {
+      setFeedback(elements.mockFormFeedback, "That mock test no longer exists.", "error");
+      return;
+    }
+    const updated = Core.updateMockTestRecord(state.mockTests[idx], payload);
+    if (!updated.valid) {
+      setFeedback(elements.mockFormFeedback, updated.error, "error");
+      return;
+    }
+    state.mockTests[idx] = updated.mockTest;
+    saveMockTests(state.mockTests);
+    closeMockDialog();
+    if (state.currentView === "insights") {
+      renderMockTests();
+    }
+    showToast("Updated " + updated.mockTest.title, { durationMs: TOAST_INFO_DURATION_MS });
+    return;
+  }
+
+  const created = Core.createMockTestRecord(payload, { crypto: window.crypto, nowMs: Date.now() });
   if (!created.valid) {
     setFeedback(elements.mockFormFeedback, created.error, "error");
     return;
@@ -6528,7 +6939,11 @@ function renderRevisionQueue() {
     topicLine.appendChild(topicEl);
 
     const statusTag = document.createElement("span");
-    statusTag.className = item.isOverdue ? "revision-due-tag is-overdue" : "revision-due-tag";
+    statusTag.className = item.isOverdue
+      ? "revision-due-tag is-overdue"
+      : isDue
+        ? "revision-due-tag is-due-today"
+        : "revision-due-tag";
     if (item.isOverdue) {
       statusTag.textContent = item.daysOverdue + "d overdue";
     } else if (isDue) {
@@ -6548,10 +6963,20 @@ function renderRevisionQueue() {
     const actions = document.createElement("div");
     actions.className = "revision-queue-actions";
 
+    const startBtn = document.createElement("button");
+    startBtn.type = "button";
+    startBtn.className = "revision-start-btn";
+    startBtn.textContent = "Start";
+    startBtn.setAttribute("aria-label", "Start revising " + item.topic);
+    startBtn.addEventListener("click", function () {
+      startRevisionSession(item);
+    });
+
     const doneBtn = document.createElement("button");
     doneBtn.type = "button";
-    doneBtn.className = "icon-btn icon-btn-sm";
+    doneBtn.className = "icon-btn icon-btn-sm revision-done-btn";
     doneBtn.setAttribute("aria-label", "Mark " + item.topic + " as revised");
+    doneBtn.setAttribute("title", "Mark as revised");
     doneBtn.appendChild(createCheckIcon());
     doneBtn.addEventListener("click", function () {
       markRevisionDone(item.id);
@@ -6561,11 +6986,13 @@ function renderRevisionQueue() {
     delBtn.type = "button";
     delBtn.className = "icon-btn icon-btn-sm icon-btn-delete";
     delBtn.setAttribute("aria-label", "Delete revision " + item.topic);
+    delBtn.setAttribute("title", "Delete revision");
     delBtn.appendChild(createTrashIcon());
     delBtn.addEventListener("click", function () {
       deleteRevisionItem(item.id);
     });
 
+    actions.appendChild(startBtn);
     actions.appendChild(doneBtn);
     actions.appendChild(delBtn);
 
@@ -7050,15 +7477,39 @@ function setupEventListeners() {
   });
   for (let i = 0; i < elements.stampBreakButtons.length; i += 1) {
     elements.stampBreakButtons[i].addEventListener("click", function () {
+      flushStampNoteSave();
       startBreak(this.getAttribute("data-break-minutes"));
     });
   }
+  for (let i = 0; i < elements.stampModeButtons.length; i += 1) {
+    elements.stampModeButtons[i].addEventListener("click", function () {
+      applyBlockCompleteSessionPatch({
+        mode: this.getAttribute("data-stamp-mode"),
+      });
+    });
+  }
+  if (elements.stampNoteInput) {
+    elements.stampNoteInput.addEventListener("input", function () {
+      if (!state.blockComplete) {
+        return;
+      }
+      if (state.stampNoteSaveTimeoutId !== null) {
+        window.clearTimeout(state.stampNoteSaveTimeoutId);
+      }
+      state.stampNoteSaveTimeoutId = window.setTimeout(flushStampNoteSave, NOTE_SAVE_DEBOUNCE_MS);
+    });
+    elements.stampNoteInput.addEventListener("blur", flushStampNoteSave);
+  }
   for (let i = 0; i < elements.stampReviseChips.length; i += 1) {
     elements.stampReviseChips[i].addEventListener("click", function () {
+      flushStampNoteSave();
       toggleStampRevision(this.getAttribute("data-revise-days"));
     });
   }
-  elements.keepGoingButton.addEventListener("click", keepGoingFromBlockComplete);
+  elements.keepGoingButton.addEventListener("click", function () {
+    flushStampNoteSave();
+    keepGoingFromBlockComplete();
+  });
   elements.blockCompleteUndoButton.addEventListener("click", undoBlockComplete);
   elements.blockCompleteDoneButton.addEventListener("click", dismissBlockComplete);
   elements.skipBreakButton.addEventListener("click", function () {
@@ -7314,7 +7765,9 @@ function setupEventListeners() {
   elements.importFileInput.addEventListener("change", handleImportFileChange);
 
   // Mock Tests dialog & triggers
-  elements.logMockButton.addEventListener("click", openMockDialog);
+  elements.logMockButton.addEventListener("click", function () {
+    openMockDialog(null);
+  });
   elements.mockDialogCloseButton.addEventListener("click", closeMockDialog);
   elements.mockCancelButton.addEventListener("click", closeMockDialog);
   elements.mockDialogBackdrop.addEventListener("click", function (event) {
@@ -7407,9 +7860,34 @@ function setupEventListeners() {
   }
   for (let i = 0; i < elements.manualModeButtons.length; i += 1) {
     elements.manualModeButtons[i].addEventListener("click", function () {
-      const choice = Core.normalizeSessionMode(this.getAttribute("data-manual-mode"));
-      state.manualSessionMode = state.manualSessionMode === choice ? null : choice;
+      const choice = Core.normalizeSessionMode(this.getAttribute("data-manual-mode")) || Core.DEFAULT_STUDY_MODE;
+      state.manualSessionMode = choice;
       renderManualSessionMode();
+    });
+  }
+
+  // Unambiguous date trigger buttons fallback for keyboard activation
+  const openNativePicker = function (inputEl) {
+    if (!inputEl) return;
+    if (typeof inputEl.showPicker === "function") {
+      try {
+        inputEl.showPicker();
+        return;
+      } catch (err) {
+        // Fallback to focus
+      }
+    }
+    inputEl.focus();
+    inputEl.click();
+  };
+  if (elements.examDateTrigger) {
+    elements.examDateTrigger.addEventListener("click", function () {
+      openNativePicker(elements.examDateInput);
+    });
+  }
+  if (elements.logDateTrigger) {
+    elements.logDateTrigger.addEventListener("click", function () {
+      openNativePicker(elements.logDateFilter);
     });
   }
 
@@ -7596,6 +8074,10 @@ function setupEventListeners() {
     }
     state.resizeTimerId = window.setTimeout(function () {
       if (state.insightsTab === "overview" && state.sessions.length > 0) {
+        const nextBucket = window.innerWidth <= 640 ? "mobile" : "desktop";
+        if (nextBucket !== state.lastHeatmapBucket) {
+          renderHeatmap();
+        }
         renderWeeklyChart();
       } else if (state.insightsTab === "revisions" && state.mockTests.length >= 2) {
         renderMockTrendChart(Core.getMockTestStats(state.mockTests));
@@ -7681,6 +8163,9 @@ async function init() {
     state.labels,
     state.labels[0]
   );
+  state.lastStudyMode =
+    Core.normalizeSessionMode(hydrated.data.lastStudyMode) || Core.DEFAULT_STUDY_MODE;
+  state.lastBackupAt = hydrated.data.lastBackupAt || null;
   state.exam = Core.normalizeExam(hydrated.data.exam);
   state.labelTargets = Core.normalizeLabelTargets(hydrated.data.labelTargets, state.labels);
   state.sessions = hydrated.data.sessions;
@@ -7717,7 +8202,8 @@ async function init() {
 
   if (state.activeSession !== null) {
     state.selectedLabel = state.activeSession.label;
-    state.selectedMode = state.activeSession.mode || null;
+    state.selectedMode =
+      Core.normalizeSessionMode(state.activeSession.mode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
     state.sessionNoteDraft = state.activeSession.note || "";
     elements.sessionNoteInput.value = state.sessionNoteDraft;
     if (state.activeSession.timerMode === "countdown") {
@@ -7725,7 +8211,7 @@ async function init() {
     }
   } else {
     state.selectedLabel = state.labels[0];
-    state.selectedMode = null;
+    state.selectedMode = state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
     state.sessionNoteDraft = "";
     elements.sessionNoteInput.value = "";
   }

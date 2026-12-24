@@ -610,31 +610,55 @@ describe("Phase 2: Exam countdown, weekly subject targets, and session modes", (
     client2.close();
   });
 
-  it("computes 7-day mode split percentages summing to 100 and returns null when empty", () => {
+  it("computes 7-day mode split percentages summing to 100, includes untagged sessions, and returns null when empty", () => {
     const windowDates = ["2026-12-19", "2026-12-20"];
     expect(core.calculateModeSplit([], windowDates)).toBeNull();
-    expect(
-      core.calculateModeSplit(
-        [{ id: "1", date: "2026-12-20", label: "A", durationSeconds: 600, createdAt: 1, mode: null }],
-        windowDates
-      )
-    ).toBeNull();
 
-    const sessions = [
-      { id: "1", date: "2026-12-20", label: "A", durationSeconds: 100, createdAt: 1, mode: "learn" },
-      { id: "2", date: "2026-12-20", label: "A", durationSeconds: 100, createdAt: 2, mode: "revise" },
-      { id: "3", date: "2026-12-19", label: "A", durationSeconds: 100, createdAt: 3, mode: "practice" },
-      // Ignored: outside window
-      { id: "4", date: "2026-12-01", label: "A", durationSeconds: 9999, createdAt: 4, mode: "learn" },
-      // Ignored: mode is null
-      { id: "5", date: "2026-12-20", label: "A", durationSeconds: 500, createdAt: 5, mode: null },
-    ];
-    const split = core.calculateModeSplit(sessions, windowDates);
-    expect(split).not.toBeNull();
-    expect(split.totalSeconds).toBe(300);
-    const totalPct = split.entries.reduce((sum, e) => sum + e.percent, 0);
-    expect(totalPct).toBe(100);
-    expect(split.entries.map((e) => e.mode)).toEqual(["learn", "revise", "practice"]);
+    // Only untagged sessions -> included cleanly so Study Balance equals Last 7 Days total
+    const untaggedOnly = core.calculateModeSplit(
+      [{ id: "1", date: "2026-12-20", label: "A", durationSeconds: 600, createdAt: 1, mode: null }],
+      windowDates
+    );
+    expect(untaggedOnly).not.toBeNull();
+    expect(untaggedOnly.totalSeconds).toBe(600);
+    expect(untaggedOnly.entries.find((e) => e.mode === "untagged")).toEqual({
+      mode: "untagged",
+      label: "Untagged",
+      seconds: 600,
+      percent: 100,
+    });
+
+    // Tagged-only sessions do NOT surface an Untagged entry
+    const taggedOnly = core.calculateModeSplit(
+      [
+        { id: "1", date: "2026-12-20", label: "A", durationSeconds: 100, createdAt: 1, mode: "learn" },
+        { id: "2", date: "2026-12-20", label: "A", durationSeconds: 100, createdAt: 2, mode: "revise" },
+        { id: "3", date: "2026-12-19", label: "A", durationSeconds: 100, createdAt: 3, mode: "practice" },
+        // Ignored: outside window
+        { id: "4", date: "2026-12-01", label: "A", durationSeconds: 9999, createdAt: 4, mode: "learn" },
+      ],
+      windowDates
+    );
+    expect(taggedOnly.totalSeconds).toBe(300);
+    expect(taggedOnly.entries.map((e) => e.mode)).toEqual(["learn", "revise", "practice"]);
+    expect(taggedOnly.entries.reduce((sum, e) => sum + e.percent, 0)).toBe(100);
+
+    // Mixed tagged + legacy null/empty/undefined sessions sum exactly to Last 7 Days total
+    const mixed = core.calculateModeSplit(
+      [
+        { id: "1", date: "2026-12-20", label: "A", durationSeconds: 100, createdAt: 1, mode: "learn" },
+        { id: "2", date: "2026-12-20", label: "A", durationSeconds: 100, createdAt: 2, mode: "revise" },
+        { id: "3", date: "2026-12-19", label: "A", durationSeconds: 100, createdAt: 3, mode: "practice" },
+        { id: "5", date: "2026-12-20", label: "A", durationSeconds: 500, createdAt: 5, mode: null },
+        { id: "6", date: "2026-12-20", label: "A", durationSeconds: 200, createdAt: 6, mode: "" },
+      ],
+      windowDates
+    );
+    expect(mixed.totalSeconds).toBe(1000);
+    expect(mixed.entries.reduce((sum, e) => sum + e.seconds, 0)).toBe(1000);
+    expect(mixed.entries.reduce((sum, e) => sum + e.percent, 0)).toBe(100);
+    expect(mixed.entries.map((e) => e.mode)).toEqual(["learn", "revise", "practice", "untagged"]);
+    expect(mixed.entries.find((e) => e.mode === "untagged").seconds).toBe(700);
   });
 
   it("round-trips exam, labelTargets, and mode in backups and preserves them when importing legacy backups", () => {
@@ -2845,5 +2869,225 @@ describe("3-tier storage fallback & hard max limits", () => {
     // Sequence totals summary
     const totals = core.getSequenceRunTotals(core.buildSequencePreset("50-10-2", "Math"));
     expect(totals.text).toBe("Total: 1h 40m study · 10m break");
+  });
+});
+
+describe("v3-local stabilization: streak >=15m rule, ticket scaling, rename cascade, full CRUD & prefs", () => {
+  it("qualifies streak days at >=15m and keeps yesterday's streak live with atRiskToday until midnight", () => {
+    expect(core.STREAK_MIN_MINUTES).toBe(15);
+    const today = new Date(2026, 11, 24, 15, 0, 0, 0);
+
+    // 3h 50m today (less than a 6h daily goal) still qualifies as day 1 of a streak
+    const onlyToday = [
+      { id: "t1", date: "2026-12-24", label: "DBMS", durationSeconds: 230 * 60, createdAt: 1 },
+    ];
+    const infoToday = core.getStreakInfo(onlyToday, { referenceDate: today });
+    expect(infoToday.streak).toBe(1);
+    expect(infoToday.bestStreak).toBe(1);
+    expect(infoToday.qualifiedToday).toBe(true);
+    expect(infoToday.atRiskToday).toBe(false);
+
+    // Yesterday + day before qualified, today empty -> streak stays 2 with atRiskToday: true
+    const yesterdayQualified = [
+      { id: "y1", date: "2026-12-22", label: "DBMS", durationSeconds: 15 * 60, createdAt: 1 },
+      { id: "y2", date: "2026-12-23", label: "OS", durationSeconds: 20 * 60, createdAt: 2 },
+    ];
+    const infoAtRisk = core.getStreakInfo(yesterdayQualified, { referenceDate: today });
+    expect(infoAtRisk.streak).toBe(2);
+    expect(infoAtRisk.bestStreak).toBe(2);
+    expect(infoAtRisk.qualifiedToday).toBe(false);
+    expect(infoAtRisk.atRiskToday).toBe(true);
+
+    // Today has 14m59s -> still atRiskToday until reaching 15m
+    const almostToday = yesterdayQualified.concat([
+      { id: "t0", date: "2026-12-24", label: "Math", durationSeconds: 15 * 60 - 1, createdAt: 3 },
+    ]);
+    expect(core.getStreakInfo(almostToday, { referenceDate: today }).atRiskToday).toBe(true);
+
+    // Today reaches 15m -> streak advances to 3 and atRiskToday clears
+    const qualifiedToday = yesterdayQualified.concat([
+      { id: "t1", date: "2026-12-24", label: "Math", durationSeconds: 15 * 60, createdAt: 4 },
+    ]);
+    const infoSafe = core.getStreakInfo(qualifiedToday, { referenceDate: today });
+    expect(infoSafe.streak).toBe(3);
+    expect(infoSafe.atRiskToday).toBe(false);
+
+    // Neither yesterday nor today qualified -> 0d and atRiskToday: false
+    const stale = [
+      { id: "old", date: "2026-12-21", label: "Math", durationSeconds: 3600, createdAt: 1 },
+    ];
+    const infoStale = core.getStreakInfo(stale, { referenceDate: today });
+    expect(infoStale.streak).toBe(0);
+    expect(infoStale.bestStreak).toBe(1);
+    expect(infoStale.atRiskToday).toBe(false);
+  });
+
+  it("scales Study Ticket subject bars relative to the top subject duration, not total duration", () => {
+    const refDate = new Date(2026, 11, 24, 12, 0, 0, 0);
+    const ticket = core.buildStudyTicketData({
+      sessions: [
+        { id: "s1", date: "2026-12-24", label: "Algorithms & DS", durationSeconds: 7200, createdAt: 1 }, // 2h (top)
+        { id: "s2", date: "2026-12-24", label: "DBMS", durationSeconds: 3600, createdAt: 2 }, // 1h (50% of top)
+        { id: "s3", date: "2026-12-24", label: "Math", durationSeconds: 1800, createdAt: 3 }, // 30m (25% of top)
+      ],
+      labels: ["Algorithms & DS", "DBMS", "Math"],
+      goalMinutes: 360,
+      referenceDate: refDate,
+    });
+    expect(ticket.totalSeconds).toBe(12600);
+    expect(ticket.topSubjects[0].fraction).toBeCloseTo(1, 6);
+    expect(ticket.topSubjects[1].fraction).toBeCloseTo(0.5, 6);
+    expect(ticket.topSubjects[2].fraction).toBeCloseTo(0.25, 6);
+    // shareFraction retains proportion of overall total
+    expect(ticket.topSubjects[0].shareFraction).toBeCloseTo(7200 / 12600, 6);
+  });
+
+  it("cascades subject renames across sessions, targets, revisions, sequence steps, and active session", () => {
+    const state = {
+      labels: ["Polity", "Economy"],
+      labelTargets: { Polity: 600, Economy: 300 },
+      sessions: [
+        { id: "s1", date: "2026-12-20", label: "Polity", durationSeconds: 3600, createdAt: 1, mode: "learn", note: "Rights" },
+        { id: "s2", date: "2026-12-21", label: "Economy", durationSeconds: 1800, createdAt: 2, mode: "revise", note: "RBI" },
+      ],
+      revisionQueue: [
+        { id: "r1", subject: "Polity", topic: "Writs", dueDate: "2026-12-25", intervalDays: 3, createdFromSessionId: "s1", completedAt: null, createdAt: 1 },
+        { id: "r2", subject: "Economy", topic: "GDP", dueDate: "2026-12-25", intervalDays: 3, createdFromSessionId: null, completedAt: null, createdAt: 2 },
+      ],
+      sequenceSteps: [
+        { id: "q1", type: "study", minutes: 50, label: "Polity" },
+        { id: "q2", type: "break", minutes: 10 },
+        { id: "q3", type: "study", minutes: 50, label: "Economy" },
+      ],
+      activeSession: { label: "Polity", status: "paused", startedAt: null, elapsedBeforePauseMs: 5000, mode: "learn" },
+      blockComplete: { label: "Polity", sessionId: "s1" },
+    };
+
+    const res = core.renameSubjectAcrossState(state, "Polity", "Indian Polity");
+    expect(res.valid).toBe(true);
+    expect(res.unchanged).toBe(false);
+    expect(res.labels).toEqual(["Indian Polity", "Economy"]);
+    expect(res.labelTargets).toEqual({ "Indian Polity": 600, Economy: 300 });
+    expect(res.sessions.map((s) => s.label)).toEqual(["Indian Polity", "Economy"]);
+    expect(res.sessions[0].id).toBe("s1");
+    expect(res.revisionQueue.map((r) => r.subject)).toEqual(["Indian Polity", "Economy"]);
+    expect(res.sequenceSteps[0].label).toBe("Indian Polity");
+    expect(res.sequenceSteps[2].label).toBe("Economy");
+    expect(res.activeSession.label).toBe("Indian Polity");
+    expect(res.blockComplete.label).toBe("Indian Polity");
+    expect(res.changedSessions).toBe(1);
+    expect(res.changedRevisions).toBe(1);
+    expect(res.changedSequenceSteps).toBe(1);
+    expect(res.activeSessionChanged).toBe(true);
+  });
+
+  it("formats compact mobile chart hours, enforces timed/offline edit immutability, supports mock updates, and persists lastStudyMode/lastBackupAt", async () => {
+    expect(core.fmtCompactHours(0)).toBe("0h");
+    expect(core.fmtCompactHours(45 * 60)).toBe("45m");
+    expect(core.fmtCompactHours(6 * 3600)).toBe("6h");
+    expect(core.fmtCompactHours(6 * 3600 + 45 * 60)).toBe("6h45");
+    expect(core.fmtCompactHours(10 * 3600 + 30 * 60)).toBe("10h30");
+
+    // Timed sessions lock duration, date, startTime, and source even if caller attempts to override them
+    const timedStart = new Date(2026, 11, 20, 9, 0, 0, 0).getTime();
+    const timed = {
+      id: "timed-lock-2",
+      date: "2026-12-20",
+      label: "DBMS",
+      durationSeconds: 3600,
+      createdAt: 1_700_000_000_000,
+      startedAtOriginal: timedStart,
+      mode: "learn",
+      note: "SQL",
+    };
+    const timedEdited = core.updateSessionRecord(timed, {
+      label: "OS",
+      date: "2026-12-21",
+      startTime: "14:30",
+      durationMinutes: 90,
+      source: "offline",
+      mode: "practice",
+      note: "Scheduling",
+    });
+    expect(timedEdited.valid).toBe(true);
+    expect(timedEdited.session.label).toBe("OS");
+    expect(timedEdited.session.mode).toBe("practice");
+    expect(timedEdited.session.note).toBe("Scheduling");
+    expect(timedEdited.session.date).toBe("2026-12-20");
+    expect(timedEdited.session.durationSeconds).toBe(3600);
+    expect(timedEdited.session.startedAtOriginal).toBe(timedStart);
+    expect(core.isOfflineSession(timedEdited.session)).toBe(false);
+
+    // Offline sessions allow full edit (subject, date, startTime, duration, mode, note)
+    // and can never be converted to a timed session
+    const offline = core.createManualSessionRecord(
+      { label: "DBMS", date: "2026-12-20", durationMinutes: 45, mode: "learn", note: "ER" },
+      { nowMs: 1_700_000_100_000 }
+    ).session;
+    const offlineEdited = core.updateSessionRecord(offline, {
+      label: "OS",
+      date: "2026-12-21",
+      startTime: "14:30",
+      durationMinutes: 90,
+      source: "timed",
+      mode: "practice",
+      note: "Scheduling",
+    });
+    expect(offlineEdited.valid).toBe(true);
+    expect(offlineEdited.session.label).toBe("OS");
+    expect(offlineEdited.session.date).toBe("2026-12-21");
+    expect(offlineEdited.session.durationSeconds).toBe(5400);
+    expect(offlineEdited.session.source).toBe("offline");
+    expect(core.isOfflineSession(offlineEdited.session)).toBe(true);
+    expect(offlineEdited.session.mode).toBe("practice");
+    expect(offlineEdited.session.note).toBe("Scheduling");
+    expect(new Date(offlineEdited.session.startedAtOriginal).getHours()).toBe(14);
+    expect(new Date(offlineEdited.session.startedAtOriginal).getMinutes()).toBe(30);
+
+    // Mock test update preserves id and createdAt
+    const mock = core.createMockTestRecord(
+      { title: "Mock 1", date: "2026-12-20", score: 100, maxScore: 200 },
+      { nowMs: 12345 }
+    ).mockTest;
+    const updatedMock = core.updateMockTestRecord(mock, {
+      title: "Mock 1 (Revised)",
+      date: "2026-12-21",
+      score: 120,
+      maxScore: 200,
+      cutoff: 95,
+      accuracy: 80,
+      note: "Better pacing",
+    });
+    expect(updatedMock.valid).toBe(true);
+    expect(updatedMock.mockTest.id).toBe(mock.id);
+    expect(updatedMock.mockTest.createdAt).toBe(12345);
+    expect(updatedMock.mockTest.score).toBe(120);
+    expect(updatedMock.mockTest.cutoff).toBe(95);
+
+    // Persist lastStudyMode and lastBackupAt in both IndexedDB and localStorage fallback
+    const idb = new IDBFactory();
+    const ls = createMemoryLocalStorage();
+    const c1 = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    const init1 = await c1.init();
+    expect(init1.data.lastStudyMode).toBe("learn");
+    expect(init1.data.lastBackupAt).toBeNull();
+    await c1.saveSetting("lastStudyMode", "practice");
+    await c1.saveSetting("lastBackupAt", "2026-12-24T12:00:00.000Z");
+    c1.close();
+
+    const c2 = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    const init2 = await c2.init();
+    expect(init2.data.lastStudyMode).toBe("practice");
+    expect(init2.data.lastBackupAt).toBe("2026-12-24T12:00:00.000Z");
+    c2.close();
+
+    const fbLs = createMemoryLocalStorage();
+    const fb1 = storage.createStorageClient({ indexedDB: null, localStorage: fbLs });
+    await fb1.init();
+    await fb1.saveSetting("lastStudyMode", "revise");
+    await fb1.saveSetting("lastBackupAt", "2026-12-24T15:30:00.000Z");
+    const fbSettings = await fb1.getSettings();
+    expect(fbSettings.lastStudyMode).toBe("revise");
+    expect(fbSettings.lastBackupAt).toBe("2026-12-24T15:30:00.000Z");
   });
 });

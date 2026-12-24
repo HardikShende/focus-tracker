@@ -30,11 +30,14 @@
     REVISION_QUEUE: "dft_revision_queue",
     AUDIO_PREFS: "dft_audio_prefs",
     SEQUENCE_STEPS: "dft_sequence_steps",
+    LAST_STUDY_MODE: "dft_last_study_mode",
+    LAST_BACKUP_AT: "dft_last_backup_at",
   };
 
   const DEFAULT_LABELS = ["General"];
   const DEFAULT_GOAL_MINUTES = 60;
   const MIN_SESSION_DURATION_SECONDS = 10;
+  const STREAK_MIN_MINUTES = 15;
 
   // Schema & backup versions
   const SCHEMA_VERSION = 1;
@@ -48,10 +51,12 @@
   };
 
   const VALID_SESSION_MODES = ["learn", "revise", "practice"];
+  const DEFAULT_STUDY_MODE = "learn";
   const SESSION_MODE_LABELS = {
     learn: "Learn",
     revise: "Revise",
     practice: "Practice",
+    untagged: "Untagged",
   };
   const VALID_TIMER_MODES = ["stopwatch", "countdown", "sequence"];
   const COUNTDOWN_PRESETS_MINUTES = [25, 50, 90, 180];
@@ -611,6 +616,24 @@
     return hours + "h " + padTwoDigits(minutes) + "m";
   }
 
+  // Compact duration for narrow mobile bar labels (e.g. "6h45", "10h30", "45m").
+  function fmtCompactHours(totalSeconds) {
+    const safe = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+    const totalMinutes = Math.floor(safe / 60);
+    if (totalMinutes <= 0) {
+      return "0h";
+    }
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    if (hours === 0) {
+      return minutes + "m";
+    }
+    if (minutes === 0) {
+      return hours + "h";
+    }
+    return hours + "h" + padTwoDigits(minutes);
+  }
+
   function fmtRatio(loggedSeconds, targetSeconds) {
     const safeLogged = Math.max(0, Math.floor(Number(loggedSeconds) || 0));
     const loggedStr = Math.floor(safeLogged / 60) <= 0 ? "0" : fmtHours(safeLogged);
@@ -942,6 +965,88 @@
       delete next[oldLabel];
     }
     return next;
+  }
+
+  // Rename a subject safely across labels, targets, sessions, revisions, sequence steps,
+  // and any active/completed-stamp reference without orphaning history or resetting targets.
+  function renameSubjectAcrossState(currentState, oldLabel, rawNewName) {
+    const current = currentState || {};
+    const labels = Array.isArray(current.labels) ? current.labels.slice() : [];
+    const validation = validateLabelRename(labels, oldLabel, rawNewName);
+    if (!validation.valid) {
+      return { valid: false, unchanged: false, error: validation.error };
+    }
+    if (validation.unchanged) {
+      return { valid: true, unchanged: true, name: validation.name };
+    }
+
+    const nextName = validation.name;
+    const idx = labels.indexOf(oldLabel);
+    if (idx === -1) {
+      return { valid: false, unchanged: false, error: "Subject not found." };
+    }
+
+    labels[idx] = nextName;
+    const nextTargets = syncLabelTargetsOnRename(current.labelTargets, oldLabel, nextName);
+
+    const sessions = Array.isArray(current.sessions) ? current.sessions : [];
+    let changedSessions = 0;
+    const nextSessions = sessions.map(function (session) {
+      if (session && session.label === oldLabel) {
+        changedSessions += 1;
+        return Object.assign({}, session, { label: nextName });
+      }
+      return session;
+    });
+
+    const revisionQueue = Array.isArray(current.revisionQueue) ? current.revisionQueue : [];
+    let changedRevisions = 0;
+    const nextRevisions = revisionQueue.map(function (item) {
+      if (item && item.subject === oldLabel) {
+        changedRevisions += 1;
+        return Object.assign({}, item, { subject: nextName });
+      }
+      return item;
+    });
+
+    const sequenceSteps = Array.isArray(current.sequenceSteps) ? current.sequenceSteps : [];
+    let changedSequenceSteps = 0;
+    const nextSequenceSteps = sequenceSteps.map(function (step) {
+      if (step && step.type === "study" && step.label === oldLabel) {
+        changedSequenceSteps += 1;
+        return Object.assign({}, step, { label: nextName });
+      }
+      return step;
+    });
+
+    let nextActiveSession = current.activeSession || null;
+    let activeSessionChanged = false;
+    if (nextActiveSession && nextActiveSession.label === oldLabel) {
+      nextActiveSession = Object.assign({}, nextActiveSession, { label: nextName });
+      activeSessionChanged = true;
+    }
+
+    let nextBlockComplete = current.blockComplete || null;
+    if (nextBlockComplete && nextBlockComplete.label === oldLabel) {
+      nextBlockComplete = Object.assign({}, nextBlockComplete, { label: nextName });
+    }
+
+    return {
+      valid: true,
+      unchanged: false,
+      name: nextName,
+      labels: labels,
+      labelTargets: nextTargets,
+      sessions: nextSessions,
+      revisionQueue: nextRevisions,
+      sequenceSteps: nextSequenceSteps,
+      activeSession: nextActiveSession,
+      blockComplete: nextBlockComplete,
+      changedSessions: changedSessions,
+      changedRevisions: changedRevisions,
+      changedSequenceSteps: changedSequenceSteps,
+      activeSessionChanged: activeSessionChanged,
+    };
   }
 
   function parseTargetHoursToMinutes(rawValue) {
@@ -1798,23 +1903,31 @@
     return totalsByDate;
   }
 
-  function calculateStreak(sessions, goalMinutes, referenceDate) {
-    const goalSeconds = goalMinutes * 60;
-    const totalsByDate = groupSecondsByDate(sessions);
+  function resolveStreakThresholdMinutes(minMinutes) {
+    if (typeof minMinutes === "number" && Number.isFinite(minMinutes) && minMinutes > 0) {
+      return minMinutes;
+    }
+    return STREAK_MIN_MINUTES;
+  }
+
+  function calculateStreak(sessions, minMinutes, referenceDate) {
+    const thresholdMinutes = resolveStreakThresholdMinutes(minMinutes);
+    const thresholdSeconds = thresholdMinutes * 60;
+    const totalsByDate = groupSecondsByDate(Array.isArray(sessions) ? sessions : []);
 
     // Anchor at local noon so subtracting days is DST-safe.
     const cursorDate = referenceDate ? new Date(referenceDate.getTime()) : new Date();
     cursorDate.setHours(12, 0, 0, 0);
 
     const todayKey = getLocalDateString(cursorDate);
-    if ((totalsByDate[todayKey] || 0) < goalSeconds) {
+    if ((totalsByDate[todayKey] || 0) < thresholdSeconds) {
       cursorDate.setDate(cursorDate.getDate() - 1);
     }
 
     let streak = 0;
     while (true) {
       const key = getLocalDateString(cursorDate);
-      if ((totalsByDate[key] || 0) < goalSeconds) {
+      if ((totalsByDate[key] || 0) < thresholdSeconds) {
         break;
       }
       streak += 1;
@@ -1824,12 +1937,13 @@
     return streak;
   }
 
-  function calculateBestStreak(sessions, goalMinutes) {
-    const goalSeconds = goalMinutes * 60;
+  function calculateBestStreak(sessions, minMinutes) {
+    const thresholdMinutes = resolveStreakThresholdMinutes(minMinutes);
+    const thresholdSeconds = thresholdMinutes * 60;
     const totalsByDate = groupSecondsByDate(Array.isArray(sessions) ? sessions : []);
     const metDates = Object.keys(totalsByDate)
       .filter(function (dateString) {
-        return isValidDateString(dateString) && totalsByDate[dateString] >= goalSeconds;
+        return isValidDateString(dateString) && totalsByDate[dateString] >= thresholdSeconds;
       })
       .sort();
 
@@ -1854,6 +1968,33 @@
     }
 
     return best;
+  }
+
+  // Full streak summary using the explicit >= 15m/day rule by default.
+  // Keeps yesterday's streak live until midnight with atRiskToday: true when today < threshold.
+  function getStreakInfo(sessions, options) {
+    const opts = options || {};
+    const thresholdMinutes = resolveStreakThresholdMinutes(opts.minMinutes);
+    const thresholdSeconds = thresholdMinutes * 60;
+    const refDate = opts.referenceDate ? new Date(opts.referenceDate.getTime()) : new Date();
+    refDate.setHours(12, 0, 0, 0);
+
+    const list = Array.isArray(sessions) ? sessions : [];
+    const totalsByDate = groupSecondsByDate(list);
+    const todayKey = getLocalDateString(refDate);
+    const todaySeconds = totalsByDate[todayKey] || 0;
+    const qualifiedToday = todaySeconds >= thresholdSeconds;
+    const streak = calculateStreak(list, thresholdMinutes, refDate);
+    const bestStreak = calculateBestStreak(list, thresholdMinutes);
+
+    return {
+      streak: streak,
+      bestStreak: bestStreak,
+      atRiskToday: streak > 0 && !qualifiedToday,
+      qualifiedToday: qualifiedToday,
+      todaySeconds: todaySeconds,
+      minMinutes: thresholdMinutes,
+    };
   }
 
   function countSessionsInDates(sessions, dateStrings) {
@@ -2256,8 +2397,9 @@
     return rows;
   }
 
-  // 7-day session mode split (learn / revise / practice) using largest-remainder
-  // rounding so non-zero percentages sum to 100%. Returns null if no mode sessions exist.
+  // 7-day session mode split (learn / revise / practice, plus untagged only when > 0)
+  // using largest-remainder rounding so percentages sum to 100% and totalSeconds matches
+  // the exact Last 7 Days total duration. Returns null only when no positive duration exists.
   function calculateModeSplit(sessions, dateStrings) {
     const allowedDates = Object.create(null);
     if (Array.isArray(dateStrings)) {
@@ -2270,6 +2412,7 @@
       learn: 0,
       revise: 0,
       practice: 0,
+      untagged: 0,
     };
     let totalSeconds = 0;
 
@@ -2282,10 +2425,7 @@
       if (Array.isArray(dateStrings) && !allowedDates[session.date]) {
         continue;
       }
-      const mode = normalizeSessionMode(session.mode);
-      if (!mode) {
-        continue;
-      }
+      const mode = normalizeSessionMode(session.mode) || "untagged";
       secondsByMode[mode] += session.durationSeconds;
       totalSeconds += session.durationSeconds;
     }
@@ -2294,11 +2434,16 @@
       return null;
     }
 
+    const activeModes = VALID_SESSION_MODES.slice();
+    if (secondsByMode.untagged > 0) {
+      activeModes.push("untagged");
+    }
+
     const rawEntries = [];
     let flooredSum = 0;
 
-    for (let i = 0; i < VALID_SESSION_MODES.length; i += 1) {
-      const mode = VALID_SESSION_MODES[i];
+    for (let i = 0; i < activeModes.length; i += 1) {
+      const mode = activeModes[i];
       const seconds = secondsByMode[mode];
       const exactPercent = (seconds / totalSeconds) * 100;
       const floored = Math.floor(exactPercent);
@@ -2546,6 +2691,23 @@
     };
   }
 
+  function parseLocalDateTimeMs(dateString, timeString) {
+    if (!isValidDateString(dateString) || typeof timeString !== "string") {
+      return null;
+    }
+    const match = /^(\d{2}):(\d{2})$/.exec(timeString.trim());
+    if (!match) {
+      return null;
+    }
+    const hour = Number(match[1]);
+    const minute = Number(match[2]);
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+      return null;
+    }
+    const parts = dateString.split("-");
+    return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), hour, minute, 0, 0).getTime();
+  }
+
   function updateSessionRecord(existingSession, rawPatch) {
     if (!isValidSession(existingSession)) {
       return { valid: false, error: "Session record is invalid." };
@@ -2555,7 +2717,8 @@
     const offline = isOfflineSession(existingSession);
 
     if (!offline) {
-      // Timed sessions strictly lock duration, date, createdAt, and startedAtOriginal.
+      // Timed sessions strictly lock duration, date, startTime, createdAt,
+      // startedAtOriginal, and source. Only subject, mode, and note are editable.
       const label =
         patch.label !== undefined && typeof patch.label === "string"
           ? patch.label.trim()
@@ -2600,13 +2763,16 @@
       };
     }
 
+    // Offline sessions allow editing subject, date, startTime, duration, mode, and note,
+    // and can never be converted into a timed session (source stays "offline").
+    const existingRoundedMinutes = Math.max(1, Math.round(existingSession.durationSeconds / 60));
     const mergedInput = {
       label: patch.label !== undefined ? patch.label : existingSession.label,
       date: patch.date !== undefined ? patch.date : existingSession.date,
       durationMinutes:
         patch.durationMinutes !== undefined
           ? patch.durationMinutes
-          : Math.max(1, Math.round(existingSession.durationSeconds / 60)),
+          : existingRoundedMinutes,
       mode: patch.mode !== undefined ? patch.mode : existingSession.mode,
       note: patch.note !== undefined ? patch.note : existingSession.note,
     };
@@ -2628,12 +2794,32 @@
       source: "offline",
     };
 
-    if (
+    if (typeof patch.startTime === "string" && patch.startTime.trim().length > 0) {
+      const parsedStartMs = parseLocalDateTimeMs(val.date, patch.startTime);
+      if (parsedStartMs === null) {
+        return { valid: false, error: "Choose a valid start time." };
+      }
+      updated.startedAtOriginal = parsedStartMs;
+    } else if (
       typeof existingSession.startedAtOriginal === "number" &&
       Number.isFinite(existingSession.startedAtOriginal) &&
       existingSession.startedAtOriginal >= 0
     ) {
-      updated.startedAtOriginal = existingSession.startedAtOriginal;
+      if (val.date !== existingSession.date) {
+        const prevDate = new Date(existingSession.startedAtOriginal);
+        const parts = val.date.split("-");
+        updated.startedAtOriginal = new Date(
+          Number(parts[0]),
+          Number(parts[1]) - 1,
+          Number(parts[2]),
+          prevDate.getHours(),
+          prevDate.getMinutes(),
+          prevDate.getSeconds(),
+          0
+        ).getTime();
+      } else {
+        updated.startedAtOriginal = existingSession.startedAtOriginal;
+      }
     }
 
     return {
@@ -2678,7 +2864,7 @@
     const totalSeconds = calculateTotalSeconds(scopeSessions);
     const split = calculateTimedOfflineSplit(scopeSessions);
     const goalPercent = goalSeconds > 0 ? Math.min(999, Math.round((totalSeconds / goalSeconds) * 100)) : 0;
-    const streakDays = calculateStreak(sessionList, goalMinutes, refDate);
+    const streakDays = calculateStreak(sessionList, STREAK_MIN_MINUTES, refDate);
     const examCountdown = getExamCountdown(opts.exam, refDate);
 
     const bySubject = Object.create(null);
@@ -2691,7 +2877,7 @@
       bySubject[key] = (bySubject[key] || 0) + s.durationSeconds;
     }
 
-    const subjectRows = Object.keys(bySubject)
+    const sortedSubjects = Object.keys(bySubject)
       .map(function (label) {
         const seconds = bySubject[label];
         const ink = getSubjectInk(label, activeLabels);
@@ -2702,7 +2888,6 @@
           inkId: ink.id,
           darkHex: ink.dark,
           lightHex: ink.light,
-          fraction: totalSeconds > 0 ? seconds / totalSeconds : 0,
         };
       })
       .sort(function (a, b) {
@@ -2712,6 +2897,15 @@
         return a.label.localeCompare(b.label);
       })
       .slice(0, 5);
+
+    const maxSubjectSeconds = sortedSubjects.length > 0 ? sortedSubjects[0].seconds : 0;
+    const subjectRows = sortedSubjects.map(function (row) {
+      return Object.assign({}, row, {
+        // Scale bars relative to the top subject (top subject = 1.0 / 100%).
+        fraction: maxSubjectSeconds > 0 ? row.seconds / maxSubjectSeconds : 0,
+        shareFraction: totalSeconds > 0 ? row.seconds / totalSeconds : 0,
+      });
+    });
 
     const dateLabel = useToday
       ? formatReadableDate(todayStr)
@@ -2874,6 +3068,31 @@
         cutoff: v.cutoff,
         note: v.note,
         createdAt: nowMs,
+      },
+    };
+  }
+
+  function updateMockTestRecord(existingMock, rawInput) {
+    if (!existingMock || typeof existingMock !== "object" || !existingMock.id) {
+      return { valid: false, error: "Mock test record is invalid." };
+    }
+    const validation = validateMockTestInput(rawInput);
+    if (!validation.valid) {
+      return validation;
+    }
+    const v = validation.value;
+    return {
+      valid: true,
+      mockTest: {
+        id: existingMock.id,
+        date: v.date,
+        title: v.title,
+        score: v.score,
+        maxScore: v.maxScore,
+        accuracy: v.accuracy,
+        cutoff: v.cutoff,
+        note: v.note,
+        createdAt: existingMock.createdAt,
       },
     };
   }
@@ -3828,9 +4047,11 @@
     DEFAULT_LABELS: DEFAULT_LABELS,
     DEFAULT_GOAL_MINUTES: DEFAULT_GOAL_MINUTES,
     MIN_SESSION_DURATION_SECONDS: MIN_SESSION_DURATION_SECONDS,
+    STREAK_MIN_MINUTES: STREAK_MIN_MINUTES,
     SCHEMA_VERSION: SCHEMA_VERSION,
     BACKUP_VERSION: BACKUP_VERSION,
     VALID_SESSION_MODES: VALID_SESSION_MODES,
+    DEFAULT_STUDY_MODE: DEFAULT_STUDY_MODE,
     VALID_AMBIENT_MODES: VALID_AMBIENT_MODES,
     DEFAULT_AUDIO_PREFS: DEFAULT_AUDIO_PREFS,
     SESSION_MODE_LABELS: SESSION_MODE_LABELS,
@@ -3878,6 +4099,7 @@
     hoursMinutesToMinutes: hoursMinutesToMinutes,
     fmtHourValue: fmtHourValue,
     fmtHours: fmtHours,
+    fmtCompactHours: fmtCompactHours,
     fmtRatio: fmtRatio,
     fmtSessionDur: fmtSessionDur,
     formatClockDisplay: formatClockDisplay,
@@ -3890,6 +4112,7 @@
     normalizeLabelTargets: normalizeLabelTargets,
     syncLabelTargetsOnDelete: syncLabelTargetsOnDelete,
     syncLabelTargetsOnRename: syncLabelTargetsOnRename,
+    renameSubjectAcrossState: renameSubjectAcrossState,
     parseTargetHoursToMinutes: parseTargetHoursToMinutes,
     formatTargetHours: formatTargetHours,
     isValidActiveSession: isValidActiveSession,
@@ -3921,6 +4144,7 @@
     groupSecondsByDate: groupSecondsByDate,
     calculateStreak: calculateStreak,
     calculateBestStreak: calculateBestStreak,
+    getStreakInfo: getStreakInfo,
     countSessionsInDates: countSessionsInDates,
     getHeatmapLevel: getHeatmapLevel,
     getHeatmapWeeksCount: getHeatmapWeeksCount,
@@ -3940,6 +4164,7 @@
     validateMockTestInput: validateMockTestInput,
     normalizeMockTestRecord: normalizeMockTestRecord,
     createMockTestRecord: createMockTestRecord,
+    updateMockTestRecord: updateMockTestRecord,
     sortMockTests: sortMockTests,
     getMockTestStats: getMockTestStats,
     normalizeRevisionItem: normalizeRevisionItem,

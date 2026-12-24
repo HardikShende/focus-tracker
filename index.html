@@ -281,7 +281,10 @@
 
             <!-- Stark typographic timer readout + 2px horizontal progress bar -->
             <div id="timer-ring-shell" class="timer-display-shell" data-state="idle">
-              <span id="timer-status" class="timer-state-label" aria-live="polite"><span id="timer-status-dot" class="subject-dot" aria-hidden="true" hidden></span><span id="timer-status-text"></span></span>
+              <div id="timer-status-group" class="timer-status-group" hidden>
+                <span id="timer-status" class="timer-state-label" aria-live="polite"><span id="timer-status-dot" class="subject-dot" aria-hidden="true" hidden></span><span id="timer-status-text"></span></span>
+                <p id="timer-context-sub" class="timer-context-sub" hidden><span id="timer-context-mode" class="timer-context-mode"></span><span id="active-session-note" class="active-session-note" hidden></span></p>
+              </div>
               <button
                 type="button"
                 id="timer-display"
@@ -305,26 +308,8 @@
                 <span class="inline-preset-sep" aria-hidden="true">·</span>
                 <button type="button" id="inline-preset-custom" class="inline-preset-btn" aria-pressed="false">Custom</button>
               </div>
-              <span id="timer-ring-meta" class="timer-ring-meta tabular-nums">0 / 1h</span>
+              <span id="timer-ring-meta" class="timer-ring-meta tabular-nums">Today · 0 / 1h</span>
               <p id="sequence-step-indicator" class="sequence-step-indicator tabular-nums" aria-live="polite" hidden></p>
-            </div>
-
-            <!-- Minimal Sequence Builder (shown only when Sequence tab is active and idle) -->
-            <div id="sequence-builder" class="sequence-builder" role="region" aria-label="Sequence builder" hidden>
-              <div class="sequence-presets-row" role="group" aria-label="Sequence presets">
-                <button type="button" class="sequence-preset-btn tabular-nums" data-seq-preset="25-5-4">25/5 × 4</button>
-                <span class="inline-preset-sep" aria-hidden="true">·</span>
-                <button type="button" class="sequence-preset-btn tabular-nums" data-seq-preset="50-10-2">50/10 × 2</button>
-                <span class="inline-preset-sep" aria-hidden="true">·</span>
-                <button type="button" class="sequence-preset-btn tabular-nums" data-seq-preset="90-15-2">90/15 × 2</button>
-                <span class="inline-preset-sep" aria-hidden="true">·</span>
-                <button type="button" id="sequence-add-study-btn" class="sequence-preset-btn">+ Study</button>
-                <button type="button" id="sequence-add-break-btn" class="sequence-preset-btn">+ Break</button>
-              </div>
-              <ul id="sequence-steps-list" class="sequence-steps-list" aria-label="Sequence steps">
-                <!-- Populated by app.js -->
-              </ul>
-              <p id="sequence-total-summary" class="sequence-total-summary tabular-nums"></p>
             </div>
 
             <!-- Centered controls below the timer -->
@@ -332,11 +317,11 @@
               <!-- Single compact border-subtle row combining intent selector + session note -->
               <div id="focus-intent-row" class="focus-intent-row">
                 <div id="mode-selector" class="mode-selector" role="group" aria-label="Session mode">
-                  <button type="button" class="mode-btn" data-mode="learn" aria-pressed="false">Learn</button>
+                  <button type="button" class="mode-btn" data-mode="learn" aria-pressed="true">Learn</button>
                   <button type="button" class="mode-btn" data-mode="revise" aria-pressed="false">Revise</button>
                   <button type="button" class="mode-btn" data-mode="practice" aria-pressed="false">Practice</button>
                 </div>
-                <span class="focus-intent-divider" aria-hidden="true"></span>
+                <span id="focus-intent-divider" class="focus-intent-divider" aria-hidden="true"></span>
                 <div class="session-note-wrap">
                   <label for="session-note-input" class="visually-hidden">Session note</label>
                   <input
@@ -350,8 +335,24 @@
                 </div>
               </div>
 
-              <!-- Subtle centered note shown only while actively running with a saved note -->
-              <p id="active-session-note" class="active-session-note" hidden></p>
+              <!-- Minimal Sequence Builder (shown only when Sequence tab is active and idle) -->
+              <div id="sequence-builder" class="sequence-builder" role="region" aria-label="Sequence builder" hidden>
+                <div class="sequence-presets-row" role="group" aria-label="Sequence presets">
+                  <button type="button" class="sequence-preset-btn tabular-nums" data-seq-preset="25-5-4">25/5 × 4</button>
+                  <span class="inline-preset-sep" aria-hidden="true">·</span>
+                  <button type="button" class="sequence-preset-btn tabular-nums" data-seq-preset="50-10-2">50/10 × 2</button>
+                  <span class="inline-preset-sep" aria-hidden="true">·</span>
+                  <button type="button" class="sequence-preset-btn tabular-nums" data-seq-preset="90-15-2">90/15 × 2</button>
+                </div>
+                <ul id="sequence-steps-list" class="sequence-steps-list" aria-label="Sequence steps">
+                  <!-- Populated by app.js -->
+                </ul>
+                <div class="sequence-add-row" role="group" aria-label="Add sequence step">
+                  <button type="button" id="sequence-add-study-btn" class="btn btn-secondary btn-compact sequence-add-btn">+ Study</button>
+                  <button type="button" id="sequence-add-break-btn" class="btn btn-secondary btn-compact sequence-add-btn">+ Break</button>
+                </div>
+                <p id="sequence-total-summary" class="sequence-total-summary tabular-nums"></p>
+              </div>
 
               <!-- Primary Action Row + Centered Discard Underneath -->
               <div id="timer-actions" class="timer-actions" data-state="idle" role="group" aria-label="Timer controls">
@@ -403,8 +404,27 @@
 
                 <div class="stamp-divider" aria-hidden="true"></div>
 
-                <div class="stamp-break-group" role="group" aria-label="Take a break">
-                  <span class="stamp-break-label">Take break</span>
+                <div class="stamp-edit-group">
+                  <div id="stamp-mode-selector" class="mode-selector stamp-mode-selector" role="group" aria-label="Edit session mode">
+                    <button type="button" class="mode-btn" data-stamp-mode="learn" aria-pressed="false">Learn</button>
+                    <button type="button" class="mode-btn" data-stamp-mode="revise" aria-pressed="false">Revise</button>
+                    <button type="button" class="mode-btn" data-stamp-mode="practice" aria-pressed="false">Practice</button>
+                  </div>
+                  <label for="stamp-note-input" class="visually-hidden">Session note</label>
+                  <input
+                    type="text"
+                    id="stamp-note-input"
+                    class="text-input stamp-note-input"
+                    placeholder="Session note"
+                    maxlength="140"
+                    autocomplete="off"
+                  >
+                </div>
+
+                <div class="stamp-divider" aria-hidden="true"></div>
+
+                <div class="stamp-break-group" role="group" aria-label="Start a break">
+                  <span class="stamp-break-label">Start break</span>
                   <div class="stamp-break-row">
                     <button type="button" class="btn btn-secondary stamp-break-btn tabular-nums" data-break-minutes="5">5m</button>
                     <button type="button" class="btn btn-secondary stamp-break-btn tabular-nums" data-break-minutes="10">10m</button>
@@ -699,12 +719,28 @@
                   </select>
                 </div>
                 <div class="log-date-filter-wrap">
-                  <input
-                    type="date"
-                    id="log-date-filter"
-                    class="text-input log-date-input tabular-nums"
-                    aria-label="Filter study log by date"
-                  >
+                  <div class="date-trigger-wrap log-date-trigger-wrap">
+                    <button
+                      type="button"
+                      id="log-date-trigger"
+                      class="text-input date-trigger-btn log-date-trigger tabular-nums"
+                      aria-label="Filter study log by date"
+                    >
+                      <span id="log-date-display" class="date-trigger-text is-placeholder">Filter by date</span>
+                      <svg class="icon icon-sm date-trigger-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                        <line x1="16" y1="2" x2="16" y2="6"></line>
+                        <line x1="8" y1="2" x2="8" y2="6"></line>
+                        <line x1="3" y1="10" x2="21" y2="10"></line>
+                      </svg>
+                    </button>
+                    <input
+                      type="date"
+                      id="log-date-filter"
+                      class="date-native-overlay"
+                      aria-label="Filter study log by date"
+                    >
+                  </div>
                   <button
                     type="button"
                     id="log-date-clear"
@@ -855,15 +891,30 @@
                 maxlength="50"
                 autocomplete="off"
               >
-              <label for="exam-date-input" class="visually-hidden">Target date</label>
-              <input
-                type="date"
-                id="exam-date-input"
-                class="text-input exam-date-input tabular-nums"
-                min="2020-01-01"
-                max="2040-12-31"
-                aria-label="Exam target date"
-              >
+              <div class="date-trigger-wrap exam-date-trigger-wrap">
+                <button
+                  type="button"
+                  id="exam-date-trigger"
+                  class="text-input date-trigger-btn exam-date-trigger tabular-nums"
+                  aria-label="Exam target date"
+                >
+                  <span id="exam-date-display" class="date-trigger-text is-placeholder">Set date</span>
+                  <svg class="icon icon-sm date-trigger-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                    <line x1="16" y1="2" x2="16" y2="6"></line>
+                    <line x1="8" y1="2" x2="8" y2="6"></line>
+                    <line x1="3" y1="10" x2="21" y2="10"></line>
+                  </svg>
+                </button>
+                <input
+                  type="date"
+                  id="exam-date-input"
+                  class="date-native-overlay"
+                  min="2020-01-01"
+                  max="2040-12-31"
+                  aria-label="Exam target date"
+                >
+              </div>
               <button type="button" id="exam-clear-button" class="btn btn-quiet btn-compact exam-clear-btn" hidden>
                 Clear
               </button>
@@ -1010,6 +1061,8 @@
               >Share Feedback &amp; Early Access</a>
             </div>
             <p id="backup-feedback" class="feedback-line setting-feedback" aria-live="polite"></p>
+            <div class="setting-divider"></div>
+            <p id="storage-backup-status" class="storage-backup-status tabular-nums">Storage: IndexedDB · Last JSON backup: Never</p>
           </div>
         </div>
       </section>
@@ -1403,10 +1456,14 @@
           <select id="manual-session-subject" class="text-input manual-session-select"></select>
         </label>
 
-        <div class="manual-session-row">
+        <div class="manual-session-row manual-session-row-3">
           <label class="custom-field">
             <span class="custom-field-label">Date</span>
             <input type="date" id="manual-session-date" class="text-input tabular-nums">
+          </label>
+          <label class="custom-field">
+            <span class="custom-field-label">Time</span>
+            <input type="time" id="manual-session-time" class="text-input tabular-nums">
           </label>
           <label class="custom-field">
             <span class="custom-field-label">Duration (min)</span>
@@ -1423,13 +1480,21 @@
           </label>
         </div>
 
+        <div id="manual-source-field" class="custom-field" hidden>
+          <span class="custom-field-label">Entry type</span>
+          <div id="manual-source-selector" class="mode-selector manual-mode-selector" role="group" aria-label="Entry type">
+            <button type="button" class="mode-btn" data-manual-source="timed" aria-pressed="true" disabled>Timed</button>
+            <button type="button" class="mode-btn" data-manual-source="offline" aria-pressed="false" disabled>Offline</button>
+          </div>
+        </div>
+
         <div id="manual-duration-chips" class="manual-duration-chips" role="group" aria-label="Quick durations">
           <button type="button" class="duration-chip tabular-nums" data-manual-duration="25">25m</button>
           <button type="button" class="duration-chip tabular-nums" data-manual-duration="45">45m</button>
           <button type="button" class="duration-chip tabular-nums" data-manual-duration="60">60m</button>
           <button type="button" class="duration-chip tabular-nums" data-manual-duration="90">90m</button>
         </div>
-        <p id="manual-session-lock-note" class="session-lock-note" hidden>Duration and date are locked for timed sessions.</p>
+        <p id="manual-session-lock-note" class="session-lock-note" hidden>Duration, date, time, and entry type are locked for timed sessions.</p>
 
         <div class="custom-field">
           <span class="custom-field-label">Mode (optional)</span>
@@ -1552,7 +1617,7 @@
         <p id="mock-form-feedback" class="feedback-line" aria-live="polite"></p>
         <div class="dialog-actions">
           <button type="button" id="mock-cancel-button" class="btn btn-quiet">Cancel</button>
-          <button type="submit" class="btn btn-primary">Save mock</button>
+          <button type="submit" id="mock-save-button" class="btn btn-primary">Save mock</button>
         </div>
       </form>
     </div>
