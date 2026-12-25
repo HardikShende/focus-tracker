@@ -19,7 +19,7 @@
   "use strict";
 
   const DB_NAME = "dft_db";
-  const DB_VERSION = 1;
+  const DB_VERSION = 2;
   const IDB_BLOCKED_CODE = "IDB_BLOCKED";
   const IDB_BLOCKED_MESSAGE =
     "Database access is blocked by another open Cadence tab. Close other Cadence tabs and reload to load your saved data.";
@@ -45,6 +45,8 @@
     SETTINGS: "settings",
     ACTIVE_SESSION: "activeSession",
     META: "meta",
+    TOPICS: "topics",
+    WEEKLY_REVIEWS: "weeklyReviews",
   };
 
   const LABELS_RECORD_ID = "list";
@@ -70,7 +72,16 @@
         db.createObjectStore(STORES.META, { keyPath: "key" });
       }
     }
-    // Future migrations go here: if (oldVersion < 2) { ... }
+    if (oldVersion < 2) {
+      if (!db.objectStoreNames.contains(STORES.TOPICS)) {
+        const topicsStore = db.createObjectStore(STORES.TOPICS, { keyPath: "id" });
+        topicsStore.createIndex("by_subject", "subject", { unique: false });
+      }
+      if (!db.objectStoreNames.contains(STORES.WEEKLY_REVIEWS)) {
+        db.createObjectStore(STORES.WEEKLY_REVIEWS, { keyPath: "weekStart" });
+      }
+    }
+    // Future migrations go here: if (oldVersion < 3) { ... }
   }
 
   function requestToPromise(request) {
@@ -358,6 +369,11 @@
       const rawSequenceSteps = safeReadLocalJson(keys.SEQUENCE_STEPS);
       const rawLastStudyMode = safeReadLocalJson(keys.LAST_STUDY_MODE, { allowRawString: true });
       const rawLastBackupAt = safeReadLocalJson(keys.LAST_BACKUP_AT, { allowRawString: true });
+      const rawActivePackId = safeReadLocalJson(keys.ACTIVE_PACK_ID, { allowRawString: true });
+      const rawActivePackVersion = safeReadLocalJson(keys.ACTIVE_PACK_VERSION);
+      const rawSetupMode = safeReadLocalJson(keys.SETUP_MODE, { allowRawString: true });
+      const rawSetupCompletedAt = safeReadLocalJson(keys.SETUP_COMPLETED_AT, { allowRawString: true });
+      const rawSkippedToday = safeReadLocalJson(keys.SKIPPED_TODAY);
 
       return {
         soundEnabled: DFTCore.normalizeSoundEnabled(rawSoundEnabled),
@@ -380,6 +396,11 @@
         onboardingCompleted: DFTCore.normalizeOnboardingCompleted(rawOnboardingCompleted),
         installBannerDismissed: DFTCore.normalizeInstallBannerDismissed(rawInstallBannerDismissed),
         breakSession: DFTCore.normalizeBreakSession(rawBreakSession),
+        activePackId: DFTCore.normalizeActivePackId(rawActivePackId),
+        activePackVersion: DFTCore.normalizeActivePackVersion(rawActivePackVersion),
+        setupMode: DFTCore.normalizeSetupMode(rawSetupMode),
+        setupCompletedAt: DFTCore.normalizeSetupCompletedAt(rawSetupCompletedAt),
+        skippedToday: DFTCore.normalizeSkippedToday(rawSkippedToday),
       };
     }
 
@@ -424,7 +445,15 @@
 
     async function readAllFromIdb() {
       const tx = db.transaction(
-        [STORES.SESSIONS, STORES.LABELS, STORES.SETTINGS, STORES.ACTIVE_SESSION, STORES.META],
+        [
+          STORES.SESSIONS,
+          STORES.LABELS,
+          STORES.SETTINGS,
+          STORES.ACTIVE_SESSION,
+          STORES.META,
+          STORES.TOPICS,
+          STORES.WEEKLY_REVIEWS,
+        ],
         "readonly"
       );
 
@@ -437,6 +466,10 @@
         tx.objectStore(STORES.ACTIVE_SESSION).get(ACTIVE_SESSION_RECORD_ID)
       );
       const metaRecordsPromise = requestToPromise(tx.objectStore(STORES.META).getAll());
+      const topicsPromise = requestToPromise(tx.objectStore(STORES.TOPICS).getAll());
+      const weeklyReviewsPromise = requestToPromise(
+        tx.objectStore(STORES.WEEKLY_REVIEWS).getAll()
+      );
 
       const results = await Promise.all([
         sessionsPromise,
@@ -444,6 +477,8 @@
         settingsRecordsPromise,
         activeRecordPromise,
         metaRecordsPromise,
+        topicsPromise,
+        weeklyReviewsPromise,
       ]);
 
       const rawSessions = results[0] || [];
@@ -451,6 +486,8 @@
       const settingsRecords = results[2] || [];
       const activeRecord = results[3];
       const metaRecords = results[4] || [];
+      const rawTopics = results[5] || [];
+      const rawWeeklyReviews = results[6] || [];
 
       const settingsMap = Object.create(null);
       for (let i = 0; i < settingsRecords.length; i += 1) {
@@ -519,6 +556,8 @@
       const activeSession = activeRecord
         ? DFTCore.normalizeActiveSession(activeRecord.value)
         : null;
+      const topics = DFTCore.normalizeTopics(rawTopics, { crypto: cryptoObj });
+      const weeklyReviews = DFTCore.normalizeWeeklyReviews(rawWeeklyReviews, { crypto: cryptoObj });
 
       return {
         labels: labels,
@@ -531,6 +570,13 @@
         audioPrefs: audioPrefs,
         mockTests: mockTests,
         revisionQueue: revisionQueue,
+        topics: topics,
+        weeklyReviews: weeklyReviews,
+        activePackId: DFTCore.normalizeActivePackId(settingsMap.activePackId),
+        activePackVersion: DFTCore.normalizeActivePackVersion(settingsMap.activePackVersion),
+        setupMode: DFTCore.normalizeSetupMode(settingsMap.setupMode),
+        setupCompletedAt: DFTCore.normalizeSetupCompletedAt(settingsMap.setupCompletedAt),
+        skippedToday: DFTCore.normalizeSkippedToday(settingsMap.skippedToday),
         exam: exam,
         labelTargets: labelTargets,
         timerMode: timerMode,
@@ -633,6 +679,13 @@
               audioPrefs: DFTCore.normalizeAudioPrefs(null),
               mockTests: [],
               revisionQueue: [],
+              topics: [],
+              weeklyReviews: [],
+              activePackId: null,
+              activePackVersion: null,
+              setupMode: null,
+              setupCompletedAt: null,
+              skippedToday: null,
               exam: null,
               labelTargets: {},
               timerMode: "stopwatch",
@@ -675,6 +728,14 @@
           }
         }
         const fallbackSettings = readFallbackSettings(fallbackData.labels);
+        const fallbackTopics = DFTCore.normalizeTopics(
+          safeReadLocalJson(DFTCore.STORAGE_KEYS.TOPICS),
+          { crypto: cryptoObj }
+        );
+        const fallbackWeeklyReviews = DFTCore.normalizeWeeklyReviews(
+          safeReadLocalJson(DFTCore.STORAGE_KEYS.WEEKLY_REVIEWS),
+          { crypto: cryptoObj }
+        );
         const fallbackOnboarding =
           fallbackSettings.onboardingCompleted ||
           Boolean(fallbackData.hasLegacyData) ||
@@ -694,6 +755,13 @@
             audioPrefs: fallbackSettings.audioPrefs,
             mockTests: fallbackSettings.mockTests,
             revisionQueue: fallbackSettings.revisionQueue,
+            topics: fallbackTopics,
+            weeklyReviews: fallbackWeeklyReviews,
+            activePackId: fallbackSettings.activePackId,
+            activePackVersion: fallbackSettings.activePackVersion,
+            setupMode: fallbackSettings.setupMode,
+            setupCompletedAt: fallbackSettings.setupCompletedAt,
+            skippedToday: fallbackSettings.skippedToday,
             exam: fallbackSettings.exam,
             labelTargets: fallbackSettings.labelTargets,
             timerMode: fallbackSettings.timerMode,
@@ -750,6 +818,13 @@
             audioPrefs: DFTCore.normalizeAudioPrefs(null),
             mockTests: [],
             revisionQueue: [],
+            topics: [],
+            weeklyReviews: [],
+            activePackId: null,
+            activePackVersion: null,
+            setupMode: null,
+            setupCompletedAt: null,
+            skippedToday: null,
             exam: null,
             labelTargets: {},
             timerMode: "stopwatch",
@@ -771,6 +846,16 @@
             },
           },
         };
+      }
+
+      if (metaMap.schemaVersion !== DFTCore.SCHEMA_VERSION) {
+        const metaTx = db.transaction([STORES.META], "readwrite");
+        const metaDone = transactionToPromise(metaTx);
+        metaTx.objectStore(STORES.META).put({
+          key: "schemaVersion",
+          value: DFTCore.SCHEMA_VERSION,
+        });
+        await metaDone;
       }
 
       const existingData = await readAllFromIdb();
@@ -907,6 +992,11 @@
           audioPrefs: DFTCore.normalizeAudioPrefs(null),
           mockTests: [],
           revisionQueue: [],
+          activePackId: null,
+          activePackVersion: null,
+          setupMode: null,
+          setupCompletedAt: null,
+          skippedToday: null,
           exam: null,
           labelTargets: {},
           timerMode: "stopwatch",
@@ -962,6 +1052,11 @@
           installBannerDismissed: DFTCore.normalizeInstallBannerDismissed(
             map.installBannerDismissed
           ),
+          activePackId: DFTCore.normalizeActivePackId(map.activePackId),
+          activePackVersion: DFTCore.normalizeActivePackVersion(map.activePackVersion),
+          setupMode: DFTCore.normalizeSetupMode(map.setupMode),
+          setupCompletedAt: DFTCore.normalizeSetupCompletedAt(map.setupCompletedAt),
+          skippedToday: DFTCore.normalizeSkippedToday(map.skippedToday),
         };
       }
       if (backend === "memory") {
@@ -985,6 +1080,11 @@
           breakSession: fallbackSettings.breakSession,
           onboardingCompleted: fallbackSettings.onboardingCompleted,
           installBannerDismissed: fallbackSettings.installBannerDismissed,
+          activePackId: fallbackSettings.activePackId,
+          activePackVersion: fallbackSettings.activePackVersion,
+          setupMode: fallbackSettings.setupMode,
+          setupCompletedAt: fallbackSettings.setupCompletedAt,
+          skippedToday: fallbackSettings.skippedToday,
         };
       }
       const legacyRead = readLegacyLocalStorageSnapshot(localStorageObj);
@@ -1013,6 +1113,11 @@
           Boolean(data.hasLegacyData) ||
           data.sessions.length > 0,
         installBannerDismissed: fallbackSettings.installBannerDismissed,
+        activePackId: fallbackSettings.activePackId,
+        activePackVersion: fallbackSettings.activePackVersion,
+        setupMode: fallbackSettings.setupMode,
+        setupCompletedAt: fallbackSettings.setupCompletedAt,
+        skippedToday: fallbackSettings.skippedToday,
       };
     }
 
@@ -1100,6 +1205,36 @@
       if (key === "installBannerDismissed") {
         return safeWriteLocalJson(keys.INSTALL_BANNER_DISMISSED, Boolean(value));
       }
+      if (key === "activePackId") {
+        const cleanPackId = DFTCore.normalizeActivePackId(value);
+        return cleanPackId === null
+          ? safeRemoveLocal(keys.ACTIVE_PACK_ID)
+          : safeWriteLocalJson(keys.ACTIVE_PACK_ID, cleanPackId);
+      }
+      if (key === "activePackVersion") {
+        const cleanPackVersion = DFTCore.normalizeActivePackVersion(value);
+        return cleanPackVersion === null
+          ? safeRemoveLocal(keys.ACTIVE_PACK_VERSION)
+          : safeWriteLocalJson(keys.ACTIVE_PACK_VERSION, cleanPackVersion);
+      }
+      if (key === "setupMode") {
+        const cleanSetupMode = DFTCore.normalizeSetupMode(value);
+        return cleanSetupMode === null
+          ? safeRemoveLocal(keys.SETUP_MODE)
+          : safeWriteLocalJson(keys.SETUP_MODE, cleanSetupMode);
+      }
+      if (key === "setupCompletedAt") {
+        const cleanCompletedAt = DFTCore.normalizeSetupCompletedAt(value);
+        return cleanCompletedAt === null
+          ? safeRemoveLocal(keys.SETUP_COMPLETED_AT)
+          : safeWriteLocalJson(keys.SETUP_COMPLETED_AT, cleanCompletedAt);
+      }
+      if (key === "skippedToday") {
+        const cleanSkipped = DFTCore.normalizeSkippedToday(value);
+        return cleanSkipped === null
+          ? safeRemoveLocal(keys.SKIPPED_TODAY)
+          : safeWriteLocalJson(keys.SKIPPED_TODAY, cleanSkipped);
+      }
       if (key === "theme") {
         return true;
       }
@@ -1146,6 +1281,147 @@
       return safeWriteLocalJson(DFTCore.STORAGE_KEYS.ACTIVE_SESSION, session);
     }
 
+    async function getTopics() {
+      if (backend === "blocked") {
+        return [];
+      }
+      if (backend === "indexeddb" && db) {
+        const tx = db.transaction([STORES.TOPICS], "readonly");
+        const raw = await requestToPromise(tx.objectStore(STORES.TOPICS).getAll());
+        return DFTCore.normalizeTopics(raw, { crypto: cryptoObj });
+      }
+      if (backend === "memory") {
+        return DFTCore.normalizeTopics(memoryStore[DFTCore.STORAGE_KEYS.TOPICS], {
+          crypto: cryptoObj,
+        });
+      }
+      return DFTCore.normalizeTopics(safeReadLocalJson(DFTCore.STORAGE_KEYS.TOPICS), {
+        crypto: cryptoObj,
+      });
+    }
+
+    async function saveTopic(topic) {
+      if (backend === "blocked") {
+        return false;
+      }
+      const clean = DFTCore.normalizeTopic(topic, { crypto: cryptoObj });
+      if (!clean) {
+        return false;
+      }
+      if (backend === "indexeddb" && db) {
+        const tx = db.transaction([STORES.TOPICS], "readwrite");
+        const done = transactionToPromise(tx);
+        tx.objectStore(STORES.TOPICS).put(clean);
+        await done;
+        return true;
+      }
+      const current = await getTopics();
+      const next = current.filter(function (item) {
+        return item.id !== clean.id;
+      });
+      next.push(clean);
+      return safeWriteLocalJson(DFTCore.STORAGE_KEYS.TOPICS, next);
+    }
+
+    async function saveTopics(topics) {
+      if (backend === "blocked") {
+        return false;
+      }
+      const cleanList = DFTCore.normalizeTopics(topics, { crypto: cryptoObj });
+      if (backend === "indexeddb" && db) {
+        const tx = db.transaction([STORES.TOPICS], "readwrite");
+        const done = transactionToPromise(tx);
+        const store = tx.objectStore(STORES.TOPICS);
+        store.clear();
+        for (let i = 0; i < cleanList.length; i += 1) {
+          store.put(cleanList[i]);
+        }
+        await done;
+        return true;
+      }
+      return safeWriteLocalJson(DFTCore.STORAGE_KEYS.TOPICS, cleanList);
+    }
+
+    async function deleteTopic(topicId) {
+      if (backend === "blocked") {
+        return false;
+      }
+      if (backend === "indexeddb" && db) {
+        const tx = db.transaction([STORES.TOPICS], "readwrite");
+        const done = transactionToPromise(tx);
+        tx.objectStore(STORES.TOPICS).delete(topicId);
+        await done;
+        return true;
+      }
+      const current = await getTopics();
+      const next = current.filter(function (item) {
+        return item.id !== topicId;
+      });
+      return safeWriteLocalJson(DFTCore.STORAGE_KEYS.TOPICS, next);
+    }
+
+    async function getWeeklyReviews() {
+      if (backend === "blocked") {
+        return [];
+      }
+      if (backend === "indexeddb" && db) {
+        const tx = db.transaction([STORES.WEEKLY_REVIEWS], "readonly");
+        const raw = await requestToPromise(tx.objectStore(STORES.WEEKLY_REVIEWS).getAll());
+        return DFTCore.normalizeWeeklyReviews(raw, { crypto: cryptoObj });
+      }
+      if (backend === "memory") {
+        return DFTCore.normalizeWeeklyReviews(
+          memoryStore[DFTCore.STORAGE_KEYS.WEEKLY_REVIEWS],
+          { crypto: cryptoObj }
+        );
+      }
+      return DFTCore.normalizeWeeklyReviews(
+        safeReadLocalJson(DFTCore.STORAGE_KEYS.WEEKLY_REVIEWS),
+        { crypto: cryptoObj }
+      );
+    }
+
+    async function saveWeeklyReview(review) {
+      if (backend === "blocked") {
+        return false;
+      }
+      const clean = DFTCore.normalizeWeeklyReview(review, { crypto: cryptoObj });
+      if (!clean) {
+        return false;
+      }
+      if (backend === "indexeddb" && db) {
+        const tx = db.transaction([STORES.WEEKLY_REVIEWS], "readwrite");
+        const done = transactionToPromise(tx);
+        tx.objectStore(STORES.WEEKLY_REVIEWS).put(clean);
+        await done;
+        return true;
+      }
+      const current = await getWeeklyReviews();
+      const next = current.filter(function (item) {
+        return item.weekStart !== clean.weekStart;
+      });
+      next.push(clean);
+      return safeWriteLocalJson(DFTCore.STORAGE_KEYS.WEEKLY_REVIEWS, next);
+    }
+
+    async function deleteWeeklyReview(weekStart) {
+      if (backend === "blocked") {
+        return false;
+      }
+      if (backend === "indexeddb" && db) {
+        const tx = db.transaction([STORES.WEEKLY_REVIEWS], "readwrite");
+        const done = transactionToPromise(tx);
+        tx.objectStore(STORES.WEEKLY_REVIEWS).delete(weekStart);
+        await done;
+        return true;
+      }
+      const current = await getWeeklyReviews();
+      const next = current.filter(function (item) {
+        return item.weekStart !== weekStart;
+      });
+      return safeWriteLocalJson(DFTCore.STORAGE_KEYS.WEEKLY_REVIEWS, next);
+    }
+
     async function getMeta() {
       if (backend === "indexeddb" && db) {
         return readMetaMap();
@@ -1161,7 +1437,10 @@
         return false;
       }
       if (backend === "indexeddb" && db) {
-        const tx = db.transaction([STORES.SESSIONS, STORES.LABELS, STORES.SETTINGS], "readwrite");
+        const tx = db.transaction(
+          [STORES.SESSIONS, STORES.LABELS, STORES.SETTINGS, STORES.TOPICS, STORES.WEEKLY_REVIEWS],
+          "readwrite"
+        );
         const done = transactionToPromise(tx);
 
         const sessionsStore = tx.objectStore(STORES.SESSIONS);
@@ -1262,6 +1541,48 @@
           });
           mirrorThemeToLocalStorage(localStorageObj, normalizedTheme);
         }
+        if (payload.topics !== undefined) {
+          const topicsStore = tx.objectStore(STORES.TOPICS);
+          topicsStore.clear();
+          const cleanTopics = DFTCore.normalizeTopics(payload.topics, { crypto: cryptoObj });
+          for (let i = 0; i < cleanTopics.length; i += 1) {
+            topicsStore.put(cleanTopics[i]);
+          }
+        }
+        if (payload.weeklyReviews !== undefined) {
+          const reviewsStore = tx.objectStore(STORES.WEEKLY_REVIEWS);
+          reviewsStore.clear();
+          const cleanReviews = DFTCore.normalizeWeeklyReviews(payload.weeklyReviews, {
+            crypto: cryptoObj,
+          });
+          for (let i = 0; i < cleanReviews.length; i += 1) {
+            reviewsStore.put(cleanReviews[i]);
+          }
+        }
+        if (payload.activePackId !== undefined) {
+          settingsStore.put({
+            key: "activePackId",
+            value: DFTCore.normalizeActivePackId(payload.activePackId),
+          });
+        }
+        if (payload.activePackVersion !== undefined) {
+          settingsStore.put({
+            key: "activePackVersion",
+            value: DFTCore.normalizeActivePackVersion(payload.activePackVersion),
+          });
+        }
+        if (payload.setupMode !== undefined) {
+          settingsStore.put({
+            key: "setupMode",
+            value: DFTCore.normalizeSetupMode(payload.setupMode),
+          });
+        }
+        if (payload.setupCompletedAt !== undefined) {
+          settingsStore.put({
+            key: "setupCompletedAt",
+            value: DFTCore.normalizeSetupCompletedAt(payload.setupCompletedAt),
+          });
+        }
 
         await done;
         return true;
@@ -1321,6 +1642,50 @@
       }
       if (payload.theme !== undefined) {
         mirrorThemeToLocalStorage(localStorageObj, DFTCore.normalizeThemePreference(payload.theme));
+      }
+      if (payload.topics !== undefined) {
+        safeWriteLocalJson(
+          keys.TOPICS,
+          DFTCore.normalizeTopics(payload.topics, { crypto: cryptoObj })
+        );
+      }
+      if (payload.weeklyReviews !== undefined) {
+        safeWriteLocalJson(
+          keys.WEEKLY_REVIEWS,
+          DFTCore.normalizeWeeklyReviews(payload.weeklyReviews, { crypto: cryptoObj })
+        );
+      }
+      if (payload.activePackId !== undefined) {
+        const cleanPackId = DFTCore.normalizeActivePackId(payload.activePackId);
+        if (cleanPackId === null) {
+          safeRemoveLocal(keys.ACTIVE_PACK_ID);
+        } else {
+          safeWriteLocalJson(keys.ACTIVE_PACK_ID, cleanPackId);
+        }
+      }
+      if (payload.activePackVersion !== undefined) {
+        const cleanPackVersion = DFTCore.normalizeActivePackVersion(payload.activePackVersion);
+        if (cleanPackVersion === null) {
+          safeRemoveLocal(keys.ACTIVE_PACK_VERSION);
+        } else {
+          safeWriteLocalJson(keys.ACTIVE_PACK_VERSION, cleanPackVersion);
+        }
+      }
+      if (payload.setupMode !== undefined) {
+        const cleanSetupMode = DFTCore.normalizeSetupMode(payload.setupMode);
+        if (cleanSetupMode === null) {
+          safeRemoveLocal(keys.SETUP_MODE);
+        } else {
+          safeWriteLocalJson(keys.SETUP_MODE, cleanSetupMode);
+        }
+      }
+      if (payload.setupCompletedAt !== undefined) {
+        const cleanCompletedAt = DFTCore.normalizeSetupCompletedAt(payload.setupCompletedAt);
+        if (cleanCompletedAt === null) {
+          safeRemoveLocal(keys.SETUP_COMPLETED_AT);
+        } else {
+          safeWriteLocalJson(keys.SETUP_COMPLETED_AT, cleanCompletedAt);
+        }
       }
       return okLabels && okGoal && okSessions;
     }
@@ -1405,6 +1770,13 @@
       saveSetting: saveSetting,
       getActiveSession: getActiveSession,
       saveActiveSession: saveActiveSession,
+      getTopics: getTopics,
+      saveTopic: saveTopic,
+      saveTopics: saveTopics,
+      deleteTopic: deleteTopic,
+      getWeeklyReviews: getWeeklyReviews,
+      saveWeeklyReview: saveWeeklyReview,
+      deleteWeeklyReview: deleteWeeklyReview,
       getMeta: getMeta,
       importData: importData,
       close: close,

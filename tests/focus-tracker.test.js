@@ -345,6 +345,12 @@ describe("Backup export, validation, migration & duplicate-free import", () => {
       "labelTargets",
       "mockTests",
       "revisionQueue",
+      "topics",
+      "weeklyReviews",
+      "activePackId",
+      "activePackVersion",
+      "setupMode",
+      "setupCompletedAt",
       "sequenceSteps",
       "timerMode",
       "countdownMinutes",
@@ -354,9 +360,16 @@ describe("Backup export, validation, migration & duplicate-free import", () => {
       "keepAwake",
       "theme",
     ]);
-    expect(payload.version).toBe(4);
+    expect(payload.version).toBe(5);
     expect(payload.mockTests).toEqual([]);
     expect(payload.revisionQueue).toEqual([]);
+    expect(payload.topics).toEqual([]);
+    expect(payload.weeklyReviews).toEqual([]);
+    expect(payload.activePackId).toBeNull();
+    expect(payload.activePackVersion).toBeNull();
+    expect(payload.setupMode).toBeNull();
+    expect(payload.setupCompletedAt).toBeNull();
+    expect("skippedToday" in payload).toBe(false);
     expect(payload.timerMode).toBe("stopwatch");
     expect(payload.countdownMinutes).toBe(core.DEFAULT_COUNTDOWN_MINUTES);
     expect(payload.lastStudyMode).toBe(core.DEFAULT_STUDY_MODE);
@@ -2088,7 +2101,7 @@ describe("Pass 1: Timed vs Offline separation, unified heatmap constant, rename 
       labels: ["Polity", "Economy"],
       sessions: [edited.session, timed],
     });
-    expect(backup.version).toBe(4);
+    expect(backup.version).toBe(5);
     const validated = core.validateAndMigrateBackup(backup);
     expect(validated.valid).toBe(true);
     expect(validated.data.sessions.find((s) => s.id === edited.session.id).source).toBe("offline");
@@ -2392,7 +2405,7 @@ describe("Pass 2: Mock tests, Revision queue, CSV export, audio prefs & v3->v4 b
       mockTests: [existingMock, incomingMock],
       revisionQueue: [existingRev],
     });
-    expect(v4Payload.version).toBe(4);
+    expect(v4Payload.version).toBe(5);
 
     const v4Validation = core.validateAndMigrateBackup(v4Payload);
     expect(v4Validation.valid).toBe(true);
@@ -3694,7 +3707,7 @@ describe("DB upgrade safety, storage fixes & backup completeness", () => {
       exportedAt: "2026-12-25T10:00:00.000Z",
     });
 
-    expect(exported.version).toBe(4);
+    expect(exported.version).toBe(5);
     const validation = core.validateAndMigrateBackup(exported);
     expect(validation.valid).toBe(true);
     expect(validation.hasSequenceSteps).toBe(true);
@@ -3830,5 +3843,466 @@ describe("DB upgrade safety, storage fixes & backup completeness", () => {
     expect(ids).toEqual(["backup-s1", "tab1-initial", "tab2-concurrent"]);
     tab1.close();
     tab2.close();
+  });
+});
+
+describe("Release 1 data layer: IDB v1 -> v2 upgrade, topics, weeklyReviews, session fields & v5 backup", () => {
+  it("exposes DB_VERSION 2, SCHEMA_VERSION 2, and BACKUP_VERSION 5", () => {
+    expect(storage.DB_VERSION).toBe(2);
+    expect(core.SCHEMA_VERSION).toBe(2);
+    expect(core.BACKUP_VERSION).toBe(5);
+  });
+
+  it("upgrades an existing v1 IndexedDB database to v2 without losing any v1 data", async () => {
+    const idb = new IDBFactory();
+    const ls = createMemoryLocalStorage();
+
+    const v1Session = {
+      id: "v1-sess-1",
+      date: "2026-12-20",
+      label: "Operating Systems",
+      durationSeconds: 3600,
+      createdAt: 1_700_000_000_000,
+      mode: "learn",
+      note: "Processes",
+    };
+    const v1Mock = core.createMockTestRecord(
+      { title: "GATE Mock 0", date: "2026-12-19", score: 62, maxScore: 100 },
+      { nowMs: 1_700_000_001_000 }
+    ).mockTest;
+    const v1Rev = core.createRevisionItem(
+      { subject: "Operating Systems", topic: "Deadlocks", dueDate: "2026-12-26" },
+      { nowMs: 1_700_000_002_000 }
+    ).item;
+    const v1Active = {
+      label: "Operating Systems",
+      status: "paused",
+      startedAt: null,
+      elapsedBeforePauseMs: 90_000,
+      mode: "revise",
+    };
+
+    // Seed an authentic v1 database manually before running v2 storageClient.init().
+    await new Promise((resolve, reject) => {
+      const req = idb.open("dft_db", 1);
+      req.onupgradeneeded = (event) => {
+        const db = event.target.result;
+        const sessionsStore = db.createObjectStore("sessions", { keyPath: "id" });
+        sessionsStore.createIndex("by_date", "date", { unique: false });
+        db.createObjectStore("labels", { keyPath: "id" });
+        db.createObjectStore("settings", { keyPath: "key" });
+        db.createObjectStore("activeSession", { keyPath: "id" });
+        db.createObjectStore("meta", { keyPath: "key" });
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction(
+          ["sessions", "labels", "settings", "activeSession", "meta"],
+          "readwrite"
+        );
+        tx.objectStore("sessions").put(v1Session);
+        tx.objectStore("labels").put({ id: "list", items: ["Operating Systems", "DBMS"] });
+        const settingsStore = tx.objectStore("settings");
+        settingsStore.put({ key: "goalMinutes", value: 240 });
+        settingsStore.put({ key: "theme", value: "light" });
+        settingsStore.put({ key: "exam", value: { name: "GATE CS", date: "2027-02-06" } });
+        settingsStore.put({ key: "labelTargets", value: { "Operating Systems": 300 } });
+        settingsStore.put({ key: "mockTests", value: [v1Mock] });
+        settingsStore.put({ key: "revisionQueue", value: [v1Rev] });
+        tx.objectStore("activeSession").put({ id: "current", value: v1Active });
+        const metaStore = tx.objectStore("meta");
+        metaStore.put({ key: "schemaVersion", value: 1 });
+        metaStore.put({ key: "migratedFromLocalStorageAt", value: "2026-12-01T00:00:00.000Z" });
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => reject(tx.error);
+      };
+      req.onerror = () => reject(req.error);
+    });
+
+    const client = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    const res = await client.init();
+    expect(res.backend).toBe("indexeddb");
+    expect(res.migrated).toBe(false);
+    expect(res.data.meta.schemaVersion).toBe(2);
+    expect(res.data.labels).toEqual(["Operating Systems", "DBMS"]);
+    expect(res.data.goalMinutes).toBe(240);
+    expect(res.data.theme).toBe("light");
+    expect(res.data.exam).toEqual({ name: "GATE CS", date: "2027-02-06" });
+    expect(res.data.labelTargets).toEqual({ "Operating Systems": 300 });
+    expect(res.data.mockTests).toEqual([v1Mock]);
+    expect(res.data.revisionQueue).toEqual([v1Rev]);
+    expect(res.data.activeSession).toEqual(v1Active);
+    expect(res.data.sessions).toHaveLength(1);
+    expect(res.data.sessions[0].id).toBe("v1-sess-1");
+    expect(res.data.sessions[0].note).toBe("Processes");
+    expect(res.data.topics).toEqual([]);
+    expect(res.data.weeklyReviews).toEqual([]);
+
+    // Confirm new v2 stores work immediately after upgrade.
+    const topic = core.normalizeTopic(
+      {
+        id: "t-os-1",
+        subject: "Operating Systems",
+        name: "Scheduling Algorithms",
+        status: "covered",
+        weightage: 5,
+        order: 0,
+      },
+      1_700_000_010_000
+    );
+    expect(await client.saveTopic(topic)).toBe(true);
+    expect(await client.getTopics()).toEqual([topic]);
+
+    const review = core.normalizeWeeklyReview(
+      {
+        weekStart: "2026-12-21",
+        plannedItems: [
+          {
+            id: "pi-1",
+            subject: "Operating Systems",
+            topicId: "t-os-1",
+            title: "Finish scheduling PYQs",
+            targetMinutes: 120,
+            status: "planned",
+          },
+        ],
+        reflectionNote: "Good focus early in the week.",
+      },
+      1_700_000_020_000
+    );
+    expect(await client.saveWeeklyReview(review)).toBe(true);
+    expect(await client.getWeeklyReviews()).toEqual([review]);
+    client.close();
+  });
+
+  it("supports topics and weeklyReviews CRUD across IndexedDB, localStorage, memory, and blocked modes", async () => {
+    const sampleTopic = core.normalizeTopic(
+      {
+        id: "topic-1",
+        subject: "DBMS",
+        name: "Normalization",
+        status: "proficient",
+        weightage: 4,
+        order: 2,
+        hidden: false,
+        packTopicKey: "gate-dbms-norm",
+        lastRevisedAt: 1_700_000_050_000,
+        lastConfidence: "high",
+      },
+      1_700_000_000_000
+    );
+    const sampleReview = core.normalizeWeeklyReview(
+      {
+        weekStart: "2026-12-14",
+        plannedItems: [
+          {
+            id: "plan-1",
+            subject: "DBMS",
+            topicId: "topic-1",
+            title: "Revise BCNF",
+            targetMinutes: 90,
+            status: "done",
+          },
+        ],
+        reflectionNote: "Solid week",
+        completedAt: 1_700_000_060_000,
+      },
+      1_700_000_000_000
+    );
+
+    const runCrudAssertions = async (client) => {
+      expect(await client.getTopics()).toEqual([]);
+      expect(await client.saveTopic(sampleTopic)).toBe(true);
+      expect(await client.getTopics()).toEqual([sampleTopic]);
+      expect(await client.saveTopics([sampleTopic, { id: "topic-2", subject: "OS", name: "Paging" }])).toBe(true);
+      expect((await client.getTopics()).length).toBe(2);
+      expect(await client.deleteTopic("topic-2")).toBe(true);
+      expect((await client.getTopics()).map((t) => t.id)).toEqual(["topic-1"]);
+
+      expect(await client.getWeeklyReviews()).toEqual([]);
+      expect(await client.saveWeeklyReview(sampleReview)).toBe(true);
+      expect(await client.getWeeklyReviews()).toEqual([sampleReview]);
+      expect(await client.deleteWeeklyReview("2026-12-14")).toBe(true);
+      expect(await client.getWeeklyReviews()).toEqual([]);
+
+      expect(await client.saveSetting("activePackId", "gate-cs")).toBe(true);
+      expect(await client.saveSetting("activePackVersion", 2)).toBe(true);
+      expect(await client.saveSetting("setupMode", "pack")).toBe(true);
+      expect(await client.saveSetting("setupCompletedAt", "2026-12-25T10:00:00.000Z")).toBe(true);
+      expect(await client.saveSetting("skippedToday", { date: "2026-12-25", topicIds: ["topic-1", "topic-1"] })).toBe(true);
+      const settings = await client.getSettings();
+      expect(settings.activePackId).toBe("gate-cs");
+      expect(settings.activePackVersion).toBe(2);
+      expect(settings.setupMode).toBe("pack");
+      expect(settings.setupCompletedAt).toBe("2026-12-25T10:00:00.000Z");
+      expect(settings.skippedToday).toEqual({ date: "2026-12-25", topicIds: ["topic-1"] });
+    };
+
+    // IndexedDB
+    const idbClient = storage.createStorageClient({
+      indexedDB: new IDBFactory(),
+      localStorage: createMemoryLocalStorage(),
+    });
+    await idbClient.init();
+    await runCrudAssertions(idbClient);
+    idbClient.close();
+
+    // localStorage fallback
+    const lsClient = storage.createStorageClient({
+      indexedDB: null,
+      localStorage: createMemoryLocalStorage(),
+    });
+    expect((await lsClient.init()).backend).toBe("localstorage");
+    await runCrudAssertions(lsClient);
+
+    // memory fallback
+    const securityError = () => {
+      const err = new Error("Blocked");
+      err.name = "SecurityError";
+      throw err;
+    };
+    const memClient = storage.createStorageClient({
+      indexedDB: { open: securityError },
+      localStorage: {
+        getItem: securityError,
+        setItem: securityError,
+        removeItem: securityError,
+        key: securityError,
+        get length() {
+          securityError();
+        },
+      },
+    });
+    expect((await memClient.init()).backend).toBe("memory");
+    await runCrudAssertions(memClient);
+
+    // blocked mode
+    const blockedClient = storage.createStorageClient({
+      indexedDB: {
+        open: () => {
+          const req = { onsuccess: null, onerror: null, onupgradeneeded: null, onblocked: null };
+          queueMicrotask(() => req.onblocked && req.onblocked());
+          return req;
+        },
+      },
+      localStorage: createMemoryLocalStorage(),
+    });
+    expect((await blockedClient.init()).backend).toBe("blocked");
+    expect(await blockedClient.getTopics()).toEqual([]);
+    expect(await blockedClient.saveTopic(sampleTopic)).toBe(false);
+    expect(await blockedClient.saveTopics([sampleTopic])).toBe(false);
+    expect(await blockedClient.deleteTopic("topic-1")).toBe(false);
+    expect(await blockedClient.getWeeklyReviews()).toEqual([]);
+    expect(await blockedClient.saveWeeklyReview(sampleReview)).toBe(false);
+    expect(await blockedClient.deleteWeeklyReview("2026-12-14")).toBe(false);
+  });
+
+  it("preserves optional confidence and topicId on sessions without breaking legacy records or fingerprints", () => {
+    const legacy = {
+      id: "legacy-1",
+      date: "2026-12-20",
+      label: "Math",
+      durationSeconds: 1800,
+      createdAt: 1000,
+    };
+    const normLegacy = core.normalizeSessionRecord(legacy);
+    expect(normLegacy.valid).toBe(true);
+    expect(normLegacy.session.confidence).toBeUndefined();
+    expect(normLegacy.session.topicId).toBeUndefined();
+
+    const withExtras = {
+      ...legacy,
+      id: "ext-1",
+      confidence: "moderate",
+      topicId: "t-calc-1",
+    };
+    const normExtras = core.normalizeSessionRecord(withExtras);
+    expect(normExtras.valid).toBe(true);
+    expect(normExtras.session.confidence).toBe("moderate");
+    expect(normExtras.session.topicId).toBe("t-calc-1");
+    expect(normExtras.fingerprint).toBe(normLegacy.fingerprint);
+
+    const invalidConf = core.normalizeSessionRecord({
+      ...legacy,
+      confidence: "super-high",
+      topicId: "   ",
+    });
+    expect(invalidConf.valid).toBe(true);
+    expect(invalidConf.session.confidence).toBeUndefined();
+    expect(invalidConf.session.topicId).toBeUndefined();
+  });
+
+  it("imports v4 backups without wiping local v5 data and resolves v5 merge conflicts by updatedAt", () => {
+    const localTopicOlder = core.normalizeTopic(
+      { id: "t-1", subject: "Polity", name: "Writs", status: "not_covered", updatedAt: 100 },
+      100
+    );
+    const localTopicNewer = core.normalizeTopic(
+      { id: "t-2", subject: "Polity", name: "DPSP", status: "proficient", updatedAt: 500 },
+      500
+    );
+    const localOnlyTopic = core.normalizeTopic(
+      { id: "t-local", subject: "Economy", name: "Inflation", status: "covered", updatedAt: 200 },
+      200
+    );
+    const localWeekOlder = core.normalizeWeeklyReview(
+      { weekStart: "2026-12-14", reflectionNote: "Old note", updatedAt: 100 },
+      100
+    );
+    const localWeekTie = core.normalizeWeeklyReview(
+      { weekStart: "2026-12-21", reflectionNote: "Local wins tie", updatedAt: 300 },
+      300
+    );
+
+    const currentState = {
+      goalMinutes: 180,
+      labels: ["Polity", "Economy"],
+      sessions: [],
+      topics: [localTopicOlder, localTopicNewer, localOnlyTopic],
+      weeklyReviews: [localWeekOlder, localWeekTie],
+      activePackId: "upsc-prelims",
+      activePackVersion: 1,
+      setupMode: "pack",
+      setupCompletedAt: "2026-12-10T08:00:00.000Z",
+    };
+
+    // 1. Importing a v4 backup lacking v5 fields preserves all local v5 data.
+    const v4Backup = {
+      version: 4,
+      exportedAt: "2026-12-24T00:00:00.000Z",
+      goalMinutes: 120,
+      labels: ["Polity"],
+      sessions: [{ id: "s-v4", date: "2026-12-22", label: "Polity", durationSeconds: 1800, createdAt: 1 }],
+      exam: null,
+      labelTargets: {},
+      mockTests: [],
+      revisionQueue: [],
+    };
+    const v4Val = core.validateAndMigrateBackup(v4Backup);
+    expect(v4Val.valid).toBe(true);
+    expect(v4Val.hasTopics).toBe(false);
+    expect(v4Val.hasWeeklyReviews).toBe(false);
+    expect(v4Val.hasActivePackId).toBe(false);
+    expect(v4Val.hasSetupMode).toBe(false);
+
+    const afterV4 = core.mergeImportedBackup(currentState, v4Val);
+    expect(afterV4.topics).toEqual(currentState.topics);
+    expect(afterV4.weeklyReviews).toEqual(currentState.weeklyReviews);
+    expect(afterV4.activePackId).toBe("upsc-prelims");
+    expect(afterV4.activePackVersion).toBe(1);
+    expect(afterV4.setupMode).toBe("pack");
+    expect(afterV4.setupCompletedAt).toBe("2026-12-10T08:00:00.000Z");
+
+    // 2. Full v5 export -> import round-trip with updatedAt conflict resolution.
+    const v5Export = core.buildBackupPayload({
+      goalMinutes: 240,
+      labels: ["Polity", "History"],
+      sessions: [
+        {
+          id: "s-v5",
+          date: "2026-12-25",
+          label: "Polity",
+          durationSeconds: 2700,
+          createdAt: 10,
+          confidence: "high",
+          topicId: "t-1",
+        },
+      ],
+      topics: [
+        core.normalizeTopic({ id: "t-1", subject: "Polity", name: "Writs", status: "covered", updatedAt: 400 }, 400),
+        core.normalizeTopic({ id: "t-2", subject: "Polity", name: "DPSP", status: "not_covered", updatedAt: 200 }, 200),
+        core.normalizeTopic({ id: "t-remote", subject: "History", name: "Modern", status: "covered", updatedAt: 300 }, 300),
+      ],
+      weeklyReviews: [
+        core.normalizeWeeklyReview({ weekStart: "2026-12-14", reflectionNote: "Newer remote note", updatedAt: 500 }, 500),
+        core.normalizeWeeklyReview({ weekStart: "2026-12-21", reflectionNote: "Remote loses tie", updatedAt: 300 }, 300),
+        core.normalizeWeeklyReview({ weekStart: "2026-12-07", reflectionNote: "Remote only week", updatedAt: 150 }, 150),
+      ],
+      activePackId: "gate-cs",
+      activePackVersion: 3,
+      setupMode: "custom",
+      setupCompletedAt: "2026-12-25T12:00:00.000Z",
+      skippedToday: { date: "2026-12-25", topicIds: ["t-1"] },
+    });
+    expect(v5Export.version).toBe(5);
+    expect("skippedToday" in v5Export).toBe(false);
+
+    const v5Val = core.validateAndMigrateBackup(v5Export);
+    expect(v5Val.valid).toBe(true);
+    expect(v5Val.data.sessions[0].confidence).toBe("high");
+    expect(v5Val.data.sessions[0].topicId).toBe("t-1");
+
+    const merged = core.mergeImportedBackup(currentState, v5Val);
+    const byTopicId = Object.fromEntries(merged.topics.map((t) => [t.id, t]));
+    expect(Object.keys(byTopicId).sort()).toEqual(["t-1", "t-2", "t-local", "t-remote"]);
+    expect(byTopicId["t-1"].status).toBe("covered"); // remote newer (400 > 100)
+    expect(byTopicId["t-2"].status).toBe("proficient"); // local newer (500 > 200)
+    expect(byTopicId["t-local"].name).toBe("Inflation"); // local preserved
+    expect(byTopicId["t-remote"].name).toBe("Modern"); // remote added
+
+    const byWeek = Object.fromEntries(merged.weeklyReviews.map((w) => [w.weekStart, w]));
+    expect(Object.keys(byWeek).sort()).toEqual(["2026-12-07", "2026-12-14", "2026-12-21"]);
+    expect(byWeek["2026-12-14"].reflectionNote).toBe("Newer remote note"); // remote newer
+    expect(byWeek["2026-12-21"].reflectionNote).toBe("Local wins tie"); // tie prefers local
+    expect(byWeek["2026-12-07"].reflectionNote).toBe("Remote only week"); // remote added
+    expect(merged.activePackId).toBe("gate-cs");
+    expect(merged.activePackVersion).toBe(3);
+    expect(merged.setupMode).toBe("custom");
+    expect(merged.setupCompletedAt).toBe("2026-12-25T12:00:00.000Z");
+    expect(merged.addedTopicsCount).toBe(1);
+    expect(merged.updatedTopicsCount).toBe(1);
+    expect(merged.addedWeeklyReviewsCount).toBe(1);
+    expect(merged.updatedWeeklyReviewsCount).toBe(1);
+
+    // Reject version > 5
+    expect(core.validateAndMigrateBackup({ version: 6, goalMinutes: 60, labels: ["A"], sessions: [] }).valid).toBe(false);
+  });
+
+  it("renames matching subjects on topics and weeklyReviews inside renameSubjectAcrossState() while remaining backward compatible", () => {
+    const withNew = core.renameSubjectAcrossState(
+      {
+        labels: ["Polity", "Economy"],
+        topics: [
+          { id: "t1", subject: "Polity", name: "Parliament" },
+          { id: "t2", subject: "Economy", name: "Budget" },
+        ],
+        weeklyReviews: [
+          {
+            weekStart: "2026-12-21",
+            plannedItems: [
+              { id: "p1", subject: "Polity", topicId: "t1", title: "PYQs", targetMinutes: 60, status: "planned", movedToWeek: null },
+              { id: "p2", subject: "Economy", topicId: "t2", title: "Notes", targetMinutes: 45, status: "done", movedToWeek: null },
+            ],
+            reflectionNote: "",
+            completedAt: null,
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+      },
+      "Polity",
+      "Indian Polity"
+    );
+    expect(withNew.valid).toBe(true);
+    expect(withNew.changedTopics).toBe(1);
+    expect(withNew.changedWeeklyReviews).toBe(1);
+    expect(withNew.topics.map((t) => t.subject)).toEqual(["Indian Polity", "Economy"]);
+    expect(withNew.weeklyReviews[0].plannedItems.map((p) => p.subject)).toEqual([
+      "Indian Polity",
+      "Economy",
+    ]);
+
+    // Existing callers that omit topics and weeklyReviews still succeed cleanly.
+    const withoutNew = core.renameSubjectAcrossState(
+      { labels: ["Polity", "Economy"], sessions: [] },
+      "Polity",
+      "Indian Polity"
+    );
+    expect(withoutNew.valid).toBe(true);
+    expect(withoutNew.changedTopics).toBe(0);
+    expect(withoutNew.changedWeeklyReviews).toBe(0);
   });
 });

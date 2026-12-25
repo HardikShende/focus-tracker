@@ -366,6 +366,13 @@ const state = {
   isZenMode: false,
   mockTests: [],
   revisionQueue: [],
+  topics: [],
+  weeklyReviews: [],
+  activePackId: null,
+  activePackVersion: null,
+  setupMode: null,
+  setupCompletedAt: null,
+  skippedToday: null,
   selectedMockId: "",
   pendingRevisionId: null,
   ambientUnlocked: false,
@@ -486,6 +493,8 @@ async function reloadStateFromStorage() {
       storageClient.getLabels(),
       storageClient.getSettings(),
       storageClient.getActiveSession(),
+      storageClient.getTopics(),
+      storageClient.getWeeklyReviews(),
     ]);
     const remoteSessions = Array.isArray(results[0]) ? results[0] : [];
     const remoteLabels = Array.isArray(results[1]) && results[1].length > 0
@@ -493,10 +502,19 @@ async function reloadStateFromStorage() {
       : DEFAULT_LABELS.slice();
     const remoteSettings = results[2] || {};
     const remoteActive = results[3] || null;
+    const remoteTopics = Array.isArray(results[4]) ? results[4] : [];
+    const remoteWeeklyReviews = Array.isArray(results[5]) ? results[5] : [];
 
     state.sessions = remoteSessions;
     invalidateTodayLoggedCache();
     state.labels = remoteLabels;
+    state.topics = remoteTopics;
+    state.weeklyReviews = remoteWeeklyReviews;
+    state.activePackId = Core.normalizeActivePackId(remoteSettings.activePackId);
+    state.activePackVersion = Core.normalizeActivePackVersion(remoteSettings.activePackVersion);
+    state.setupMode = Core.normalizeSetupMode(remoteSettings.setupMode);
+    state.setupCompletedAt = Core.normalizeSetupCompletedAt(remoteSettings.setupCompletedAt);
+    state.skippedToday = Core.normalizeSkippedToday(remoteSettings.skippedToday);
     state.goalMinutes = Core.normalizeGoalMinutes(remoteSettings.goalMinutes).goalMinutes;
     state.keepAwake = Core.normalizeKeepAwake(remoteSettings.keepAwake);
     state.soundEnabled = Core.normalizeSoundEnabled(remoteSettings.soundEnabled);
@@ -2949,6 +2967,12 @@ function exportBackupJson() {
       labelTargets: state.labelTargets,
       mockTests: state.mockTests,
       revisionQueue: state.revisionQueue,
+      topics: state.topics,
+      weeklyReviews: state.weeklyReviews,
+      activePackId: state.activePackId,
+      activePackVersion: state.activePackVersion,
+      setupMode: state.setupMode,
+      setupCompletedAt: state.setupCompletedAt,
       sequenceSteps: state.sequenceSteps,
       timerMode: state.timerMode,
       countdownMinutes: state.countdownMinutes,
@@ -3057,6 +3081,12 @@ function handleImportFileChange(event) {
         labelTargets: state.labelTargets,
         mockTests: state.mockTests,
         revisionQueue: state.revisionQueue,
+        topics: state.topics,
+        weeklyReviews: state.weeklyReviews,
+        activePackId: state.activePackId,
+        activePackVersion: state.activePackVersion,
+        setupMode: state.setupMode,
+        setupCompletedAt: state.setupCompletedAt,
         sequenceSteps: state.sequenceSteps,
         timerMode: state.timerMode,
         countdownMinutes: state.countdownMinutes,
@@ -3105,6 +3135,12 @@ function handleImportFileChange(event) {
           labelTargets: state.labelTargets,
           mockTests: state.mockTests,
           revisionQueue: state.revisionQueue,
+          topics: state.topics,
+          weeklyReviews: state.weeklyReviews,
+          activePackId: state.activePackId,
+          activePackVersion: state.activePackVersion,
+          setupMode: state.setupMode,
+          setupCompletedAt: state.setupCompletedAt,
           sequenceSteps: state.sequenceSteps,
           timerMode: state.timerMode,
           countdownMinutes: state.countdownMinutes,
@@ -3120,11 +3156,15 @@ function handleImportFileChange(event) {
             storageClient.getSessions(),
             storageClient.getLabels(),
             storageClient.getSettings(),
+            storageClient.getTopics(),
+            storageClient.getWeeklyReviews(),
           ]);
           const freshSessions = Array.isArray(fresh[0]) ? fresh[0] : state.sessions;
           const freshLabels =
             Array.isArray(fresh[1]) && fresh[1].length > 0 ? fresh[1] : state.labels;
           const freshSettings = fresh[2] || {};
+          const freshTopics = Array.isArray(fresh[3]) ? fresh[3] : state.topics;
+          const freshWeeklyReviews = Array.isArray(fresh[4]) ? fresh[4] : state.weeklyReviews;
           currentForMerge = {
             labels: freshLabels,
             goalMinutes: Core.normalizeGoalMinutes(freshSettings.goalMinutes).goalMinutes,
@@ -3137,6 +3177,12 @@ function handleImportFileChange(event) {
             revisionQueue: Array.isArray(freshSettings.revisionQueue)
               ? freshSettings.revisionQueue
               : state.revisionQueue,
+            topics: freshTopics,
+            weeklyReviews: freshWeeklyReviews,
+            activePackId: Core.normalizeActivePackId(freshSettings.activePackId),
+            activePackVersion: Core.normalizeActivePackVersion(freshSettings.activePackVersion),
+            setupMode: Core.normalizeSetupMode(freshSettings.setupMode),
+            setupCompletedAt: Core.normalizeSetupCompletedAt(freshSettings.setupCompletedAt),
             sequenceSteps: Core.normalizeSequenceSteps(
               freshSettings.sequenceSteps,
               freshLabels,
@@ -3164,6 +3210,12 @@ function handleImportFileChange(event) {
         state.labelTargets = merged.labelTargets;
         state.mockTests = merged.mockTests;
         state.revisionQueue = merged.revisionQueue;
+        state.topics = merged.topics;
+        state.weeklyReviews = merged.weeklyReviews;
+        state.activePackId = merged.activePackId;
+        state.activePackVersion = merged.activePackVersion;
+        state.setupMode = merged.setupMode;
+        state.setupCompletedAt = merged.setupCompletedAt;
         state.sequenceSteps = merged.sequenceSteps;
         if (state.activeSession === null && state.breakSession === null) {
           state.timerMode = merged.timerMode;
@@ -3199,6 +3251,12 @@ function handleImportFileChange(event) {
             labelTargets: state.labelTargets,
             mockTests: state.mockTests,
             revisionQueue: state.revisionQueue,
+            topics: state.topics,
+            weeklyReviews: state.weeklyReviews,
+            activePackId: state.activePackId,
+            activePackVersion: state.activePackVersion,
+            setupMode: state.setupMode,
+            setupCompletedAt: state.setupCompletedAt,
             sequenceSteps: merged.sequenceSteps,
             timerMode: merged.timerMode,
             countdownMinutes: merged.countdownMinutes,
@@ -8163,6 +8221,13 @@ async function init() {
   isZenMode: false,
   mockTests: [],
   revisionQueue: [],
+  topics: [],
+  weeklyReviews: [],
+  activePackId: null,
+  activePackVersion: null,
+  setupMode: null,
+  setupCompletedAt: null,
+  skippedToday: null,
   selectedMockId: "",
   pendingRevisionId: null,
   ambientUnlocked: false,
@@ -8201,6 +8266,15 @@ async function init() {
   state.audioPrefs = Core.normalizeAudioPrefs(hydrated.data.audioPrefs);
   state.mockTests = Array.isArray(hydrated.data.mockTests) ? hydrated.data.mockTests : [];
   state.revisionQueue = Array.isArray(hydrated.data.revisionQueue) ? hydrated.data.revisionQueue : [];
+  state.topics = Array.isArray(hydrated.data.topics) ? hydrated.data.topics : [];
+  state.weeklyReviews = Array.isArray(hydrated.data.weeklyReviews)
+    ? hydrated.data.weeklyReviews
+    : [];
+  state.activePackId = Core.normalizeActivePackId(hydrated.data.activePackId);
+  state.activePackVersion = Core.normalizeActivePackVersion(hydrated.data.activePackVersion);
+  state.setupMode = Core.normalizeSetupMode(hydrated.data.setupMode);
+  state.setupCompletedAt = Core.normalizeSetupCompletedAt(hydrated.data.setupCompletedAt);
+  state.skippedToday = Core.normalizeSkippedToday(hydrated.data.skippedToday);
   state.labels = hydrated.data.labels;
   state.goalMinutes = hydrated.data.goalMinutes;
   state.timerMode = Core.normalizeTimerMode(hydrated.data.timerMode);

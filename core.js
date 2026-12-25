@@ -39,6 +39,13 @@
     ONBOARDING_COMPLETED: "dft_onboarding_completed",
     INSTALL_BANNER_DISMISSED: "dft_install_banner_dismissed",
     BREAK_SESSION: "dft_break_session",
+    TOPICS: "dft_topics",
+    WEEKLY_REVIEWS: "dft_weekly_reviews",
+    ACTIVE_PACK_ID: "dft_active_pack_id",
+    ACTIVE_PACK_VERSION: "dft_active_pack_version",
+    SETUP_MODE: "dft_setup_mode",
+    SETUP_COMPLETED_AT: "dft_setup_completed_at",
+    SKIPPED_TODAY: "dft_skipped_today",
   };
 
   const DEFAULT_LABELS = ["General"];
@@ -47,8 +54,15 @@
   const STREAK_MIN_MINUTES = 15;
 
   // Schema & backup versions
-  const SCHEMA_VERSION = 1;
-  const BACKUP_VERSION = 4;
+  const SCHEMA_VERSION = 2;
+  const BACKUP_VERSION = 5;
+
+  const VALID_TOPIC_STATUSES = ["not_covered", "covered", "proficient"];
+  const DEFAULT_TOPIC_STATUS = "not_covered";
+  const VALID_CONFIDENCE_LEVELS = ["low", "moderate", "high"];
+  const VALID_PLANNED_ITEM_STATUSES = ["planned", "done", "moved"];
+  const DEFAULT_PLANNED_ITEM_STATUS = "planned";
+  const VALID_SETUP_MODES = ["pack", "custom", "own_plan"];
 
   const VALID_AMBIENT_MODES = ["off", "brown", "rain", "library"];
   const DEFAULT_AUDIO_PREFS = {
@@ -89,6 +103,12 @@
     MAX_BLOCK_MINUTES: 240,
     MAX_SEQUENCE_STEPS: 24,
     MAX_IMPORT_BYTES: 5 * 1024 * 1024,
+    MAX_TOPIC_NAME_LENGTH: 120,
+    MAX_REFLECTION_NOTE_LENGTH: 500,
+    MAX_TOPICS: 500,
+    MAX_WEEKLY_REVIEWS: 260,
+    MIN_PLANNED_MINUTES: 5,
+    MAX_PLANNED_MINUTES: 2400,
   };
   const SEQUENCE_PRESETS = [
     { id: "25-5-4", label: "25/5 × 4", studyMinutes: 25, breakMinutes: 5, rounds: 4 },
@@ -1023,6 +1043,37 @@
       nextBlockComplete = Object.assign({}, nextBlockComplete, { label: nextName });
     }
 
+    const topics = Array.isArray(current.topics) ? current.topics : [];
+    let changedTopics = 0;
+    const nextTopics = topics.map(function (topic) {
+      if (topic && topic.subject === oldLabel) {
+        changedTopics += 1;
+        return Object.assign({}, topic, { subject: nextName });
+      }
+      return topic;
+    });
+
+    const weeklyReviews = Array.isArray(current.weeklyReviews) ? current.weeklyReviews : [];
+    let changedWeeklyReviews = 0;
+    const nextWeeklyReviews = weeklyReviews.map(function (review) {
+      if (!review || !Array.isArray(review.plannedItems)) {
+        return review;
+      }
+      let reviewChanged = false;
+      const nextItems = review.plannedItems.map(function (item) {
+        if (item && item.subject === oldLabel) {
+          reviewChanged = true;
+          return Object.assign({}, item, { subject: nextName });
+        }
+        return item;
+      });
+      if (reviewChanged) {
+        changedWeeklyReviews += 1;
+        return Object.assign({}, review, { plannedItems: nextItems });
+      }
+      return review;
+    });
+
     return {
       valid: true,
       unchanged: false,
@@ -1032,11 +1083,15 @@
       sessions: nextSessions,
       revisionQueue: nextRevisions,
       sequenceSteps: nextSequenceSteps,
+      topics: nextTopics,
+      weeklyReviews: nextWeeklyReviews,
       activeSession: nextActiveSession,
       blockComplete: nextBlockComplete,
       changedSessions: changedSessions,
       changedRevisions: changedRevisions,
       changedSequenceSteps: changedSequenceSteps,
+      changedTopics: changedTopics,
+      changedWeeklyReviews: changedWeeklyReviews,
       activeSessionChanged: activeSessionChanged,
     };
   }
@@ -1396,6 +1451,15 @@
 
     if (isOfflineSession(rawSession)) {
       cleanSession.source = "offline";
+    }
+
+    const cleanConfidence = normalizeConfidenceLevel(rawSession.confidence);
+    if (cleanConfidence !== null) {
+      cleanSession.confidence = cleanConfidence;
+    }
+
+    if (typeof rawSession.topicId === "string" && rawSession.topicId.trim().length > 0) {
+      cleanSession.topicId = rawSession.topicId.trim();
     }
 
     return {
@@ -3473,6 +3537,11 @@
       }
     }
 
+    const normalizedTopics = normalizeTopics(opts.topics, { crypto: opts.crypto });
+    const normalizedWeeklyReviews = normalizeWeeklyReviews(opts.weeklyReviews, {
+      crypto: opts.crypto,
+    });
+
     const goalMinutes = normalizeGoalMinutes(opts.goalMinutes).goalMinutes;
     const labels = normalizeLabels(opts.labels).labels;
     const exam = normalizeExam(opts.exam);
@@ -3492,6 +3561,12 @@
       labelTargets: labelTargets,
       mockTests: normalizedMocks,
       revisionQueue: normalizedRevisions,
+      topics: normalizedTopics,
+      weeklyReviews: normalizedWeeklyReviews,
+      activePackId: normalizeActivePackId(opts.activePackId),
+      activePackVersion: normalizeActivePackVersion(opts.activePackVersion),
+      setupMode: normalizeSetupMode(opts.setupMode),
+      setupCompletedAt: normalizeSetupCompletedAt(opts.setupCompletedAt),
       sequenceSteps: normalizeSequenceSteps(opts.sequenceSteps, labels, labels[0]),
       timerMode: normalizeTimerMode(opts.timerMode),
       countdownMinutes: normalizeCountdownMinutes(opts.countdownMinutes),
@@ -3512,9 +3587,15 @@
 
     if (
       parsed.version !== undefined &&
-      (typeof parsed.version !== "number" || !Number.isInteger(parsed.version) || parsed.version < 1)
+      (typeof parsed.version !== "number" ||
+        !Number.isInteger(parsed.version) ||
+        parsed.version < 1 ||
+        parsed.version > BACKUP_VERSION)
     ) {
-      return { valid: false, error: "version must be a positive integer." };
+      return {
+        valid: false,
+        error: "version must be an integer between 1 and " + BACKUP_VERSION + ".",
+      };
     }
 
     if (
@@ -3748,6 +3829,93 @@
       cleanTheme = parsed.theme;
     }
 
+    // Optional v5 collections & setup fields (absent in v1–v4 backups)
+    const hasTopicsField = parsed.topics !== undefined && parsed.topics !== null;
+    let cleanTopics = [];
+    if (hasTopicsField) {
+      if (!Array.isArray(parsed.topics)) {
+        return { valid: false, error: "topics must be an array." };
+      }
+      const seenTopicIds = Object.create(null);
+      for (let i = 0; i < parsed.topics.length; i += 1) {
+        const rawTopic = parsed.topics[i];
+        const topic = normalizeTopic(rawTopic, { crypto: opts.crypto, index: i });
+        if (!topic) {
+          return { valid: false, error: "Topic #" + (i + 1) + " is invalid." };
+        }
+        const hadOriginalTopicId =
+          rawTopic && typeof rawTopic.id === "string" && rawTopic.id.trim().length > 0;
+        if (hadOriginalTopicId && seenTopicIds[topic.id]) {
+          return { valid: false, error: "Duplicate topic id: " + topic.id };
+        }
+        seenTopicIds[topic.id] = true;
+        cleanTopics.push(topic);
+      }
+    }
+
+    const hasWeeklyReviewsField =
+      parsed.weeklyReviews !== undefined && parsed.weeklyReviews !== null;
+    let cleanWeeklyReviews = [];
+    if (hasWeeklyReviewsField) {
+      if (!Array.isArray(parsed.weeklyReviews)) {
+        return { valid: false, error: "weeklyReviews must be an array." };
+      }
+      const seenWeeks = Object.create(null);
+      for (let i = 0; i < parsed.weeklyReviews.length; i += 1) {
+        const review = normalizeWeeklyReview(parsed.weeklyReviews[i], {
+          crypto: opts.crypto,
+          index: i,
+        });
+        if (!review) {
+          return { valid: false, error: "Weekly review #" + (i + 1) + " is invalid." };
+        }
+        if (seenWeeks[review.weekStart]) {
+          return { valid: false, error: "Duplicate weekly review weekStart: " + review.weekStart };
+        }
+        seenWeeks[review.weekStart] = true;
+        cleanWeeklyReviews.push(review);
+      }
+    }
+
+    const hasActivePackIdField =
+      parsed.activePackId !== undefined && parsed.activePackId !== null;
+    let cleanActivePackId = null;
+    if (hasActivePackIdField) {
+      if (typeof parsed.activePackId !== "string") {
+        return { valid: false, error: "activePackId must be a string." };
+      }
+      cleanActivePackId = normalizeActivePackId(parsed.activePackId);
+    }
+
+    const hasActivePackVersionField =
+      parsed.activePackVersion !== undefined && parsed.activePackVersion !== null;
+    let cleanActivePackVersion = null;
+    if (hasActivePackVersionField) {
+      cleanActivePackVersion = normalizeActivePackVersion(parsed.activePackVersion);
+      if (cleanActivePackVersion === null) {
+        return { valid: false, error: "activePackVersion must be a positive integer." };
+      }
+    }
+
+    const hasSetupModeField = parsed.setupMode !== undefined && parsed.setupMode !== null;
+    let cleanSetupMode = null;
+    if (hasSetupModeField) {
+      cleanSetupMode = normalizeSetupMode(parsed.setupMode);
+      if (cleanSetupMode === null) {
+        return { valid: false, error: "setupMode must be pack, custom, or own_plan." };
+      }
+    }
+
+    const hasSetupCompletedAtField =
+      parsed.setupCompletedAt !== undefined && parsed.setupCompletedAt !== null;
+    let cleanSetupCompletedAt = null;
+    if (hasSetupCompletedAtField) {
+      cleanSetupCompletedAt = normalizeSetupCompletedAt(parsed.setupCompletedAt);
+      if (cleanSetupCompletedAt === null) {
+        return { valid: false, error: "setupCompletedAt must be a valid date string." };
+      }
+    }
+
     return {
       valid: true,
       data: {
@@ -3759,6 +3927,12 @@
         labelTargets: cleanLabelTargets,
         mockTests: cleanMockTests,
         revisionQueue: cleanRevisionQueue,
+        topics: cleanTopics,
+        weeklyReviews: cleanWeeklyReviews,
+        activePackId: cleanActivePackId,
+        activePackVersion: cleanActivePackVersion,
+        setupMode: cleanSetupMode,
+        setupCompletedAt: cleanSetupCompletedAt,
         sequenceSteps: cleanSequenceSteps,
         timerMode: cleanTimerMode,
         countdownMinutes: cleanCountdownMinutes,
@@ -3772,6 +3946,12 @@
       hasLabelTargets: hasLabelTargetsField,
       hasMockTests: hasMockTestsField,
       hasRevisionQueue: hasRevisionQueueField,
+      hasTopics: hasTopicsField,
+      hasWeeklyReviews: hasWeeklyReviewsField,
+      hasActivePackId: hasActivePackIdField,
+      hasActivePackVersion: hasActivePackVersionField,
+      hasSetupMode: hasSetupModeField,
+      hasSetupCompletedAt: hasSetupCompletedAtField,
       hasSequenceSteps: hasSequenceStepsField,
       hasTimerMode: hasTimerModeField,
       hasCountdownMinutes: hasCountdownMinutesField,
@@ -3895,6 +4075,58 @@
     return { items: merged, addedCount: addedCount };
   }
 
+  function mergeByUpdatedAt(existingList, incomingList, keyField) {
+    const mergedMap = Object.create(null);
+    const orderedKeys = [];
+    const existing = Array.isArray(existingList) ? existingList : [];
+    const incoming = Array.isArray(incomingList) ? incomingList : [];
+    let addedCount = 0;
+    let updatedCount = 0;
+
+    for (let i = 0; i < existing.length; i += 1) {
+      const item = existing[i];
+      if (!item || typeof item[keyField] !== "string" || item[keyField].length === 0) {
+        continue;
+      }
+      const key = item[keyField];
+      if (!mergedMap[key]) {
+        orderedKeys.push(key);
+        mergedMap[key] = item;
+      } else {
+        const prevTs = typeof mergedMap[key].updatedAt === "number" ? mergedMap[key].updatedAt : 0;
+        const currTs = typeof item.updatedAt === "number" ? item.updatedAt : 0;
+        if (currTs > prevTs) {
+          mergedMap[key] = item;
+        }
+      }
+    }
+
+    for (let i = 0; i < incoming.length; i += 1) {
+      const item = incoming[i];
+      if (!item || typeof item[keyField] !== "string" || item[keyField].length === 0) {
+        continue;
+      }
+      const key = item[keyField];
+      if (!mergedMap[key]) {
+        orderedKeys.push(key);
+        mergedMap[key] = item;
+        addedCount += 1;
+      } else {
+        const prevTs = typeof mergedMap[key].updatedAt === "number" ? mergedMap[key].updatedAt : 0;
+        const currTs = typeof item.updatedAt === "number" ? item.updatedAt : 0;
+        if (currTs > prevTs) {
+          mergedMap[key] = item;
+          updatedCount += 1;
+        }
+      }
+    }
+
+    const items = orderedKeys.map(function (key) {
+      return mergedMap[key];
+    });
+    return { items: items, addedCount: addedCount, updatedCount: updatedCount };
+  }
+
   function mergeImportedBackup(currentState, validationResult) {
     const current = currentState || {};
     const importedData = validationResult.data;
@@ -3919,6 +4151,34 @@
     const revMerge = validationResult.hasRevisionQueue
       ? mergeById(current.revisionQueue, importedData.revisionQueue)
       : { items: Array.isArray(current.revisionQueue) ? current.revisionQueue.slice() : [], addedCount: 0 };
+
+    const topicsMerge = validationResult.hasTopics
+      ? mergeByUpdatedAt(current.topics, importedData.topics, "id")
+      : {
+          items: Array.isArray(current.topics) ? current.topics.slice() : [],
+          addedCount: 0,
+          updatedCount: 0,
+        };
+    const weeklyReviewsMerge = validationResult.hasWeeklyReviews
+      ? mergeByUpdatedAt(current.weeklyReviews, importedData.weeklyReviews, "weekStart")
+      : {
+          items: Array.isArray(current.weeklyReviews) ? current.weeklyReviews.slice() : [],
+          addedCount: 0,
+          updatedCount: 0,
+        };
+
+    const mergedActivePackId = validationResult.hasActivePackId
+      ? normalizeActivePackId(importedData.activePackId)
+      : normalizeActivePackId(current.activePackId);
+    const mergedActivePackVersion = validationResult.hasActivePackVersion
+      ? normalizeActivePackVersion(importedData.activePackVersion)
+      : normalizeActivePackVersion(current.activePackVersion);
+    const mergedSetupMode = validationResult.hasSetupMode
+      ? normalizeSetupMode(importedData.setupMode)
+      : normalizeSetupMode(current.setupMode);
+    const mergedSetupCompletedAt = validationResult.hasSetupCompletedAt
+      ? normalizeSetupCompletedAt(importedData.setupCompletedAt)
+      : normalizeSetupCompletedAt(current.setupCompletedAt);
 
     const mergedSequenceSteps = validationResult.hasSequenceSteps
       ? normalizeSequenceSteps(importedData.sequenceSteps, mergedLabels, mergedLabels[0])
@@ -3953,6 +4213,12 @@
       labelTargets: mergedLabelTargets,
       mockTests: mockMerge.items,
       revisionQueue: revMerge.items,
+      topics: topicsMerge.items,
+      weeklyReviews: weeklyReviewsMerge.items,
+      activePackId: mergedActivePackId,
+      activePackVersion: mergedActivePackVersion,
+      setupMode: mergedSetupMode,
+      setupCompletedAt: mergedSetupCompletedAt,
       sequenceSteps: mergedSequenceSteps,
       timerMode: mergedTimerMode,
       countdownMinutes: mergedCountdownMinutes,
@@ -3964,6 +4230,10 @@
       addedCount: sessionMerge.addedCount,
       addedMocksCount: mockMerge.addedCount,
       addedRevisionsCount: revMerge.addedCount,
+      addedTopicsCount: topicsMerge.addedCount,
+      updatedTopicsCount: topicsMerge.updatedCount,
+      addedWeeklyReviewsCount: weeklyReviewsMerge.addedCount,
+      updatedWeeklyReviewsCount: weeklyReviewsMerge.updatedCount,
       skippedDuplicateCount: sessionMerge.skippedDuplicateCount,
       importedTotalCount: importedData.sessions.length,
     };
@@ -4588,6 +4858,323 @@
     };
   }
 
+  // ========================================================================
+  // Release 1 Data Layer: Topics, Weekly Reviews & Setup/Pack Normalizers
+  // ========================================================================
+  function resolveNormalizerOptions(nowOrOptions) {
+    if (typeof nowOrOptions === "number" && Number.isFinite(nowOrOptions)) {
+      return { nowMs: nowOrOptions, crypto: undefined };
+    }
+    if (nowOrOptions instanceof Date && Number.isFinite(nowOrOptions.getTime())) {
+      return { nowMs: nowOrOptions.getTime(), crypto: undefined };
+    }
+    if (nowOrOptions && typeof nowOrOptions === "object") {
+      const rawNow = nowOrOptions.now;
+      let nowMs = Date.now();
+      if (typeof rawNow === "number" && Number.isFinite(rawNow)) {
+        nowMs = rawNow;
+      } else if (rawNow instanceof Date && Number.isFinite(rawNow.getTime())) {
+        nowMs = rawNow.getTime();
+      }
+      return { nowMs: nowMs, crypto: nowOrOptions.crypto };
+    }
+    return { nowMs: Date.now(), crypto: undefined };
+  }
+
+  function normalizeTopicStatus(rawStatus) {
+    if (typeof rawStatus === "string") {
+      const trimmed = rawStatus.trim().toLowerCase();
+      if (VALID_TOPIC_STATUSES.indexOf(trimmed) !== -1) {
+        return trimmed;
+      }
+    }
+    return DEFAULT_TOPIC_STATUS;
+  }
+
+  function normalizeConfidenceLevel(rawConfidence) {
+    if (typeof rawConfidence === "string") {
+      const trimmed = rawConfidence.trim().toLowerCase();
+      if (VALID_CONFIDENCE_LEVELS.indexOf(trimmed) !== -1) {
+        return trimmed;
+      }
+    }
+    return null;
+  }
+
+  function normalizeTopic(raw, nowOrOptions) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return null;
+    }
+    const opts = resolveNormalizerOptions(nowOrOptions);
+    const subject = typeof raw.subject === "string" ? raw.subject.trim() : "";
+    if (subject.length === 0 || subject.length > LIMITS.MAX_SUBJECT_LENGTH) {
+      return null;
+    }
+    const name = typeof raw.name === "string" ? raw.name.trim() : "";
+    if (name.length === 0 || name.length > LIMITS.MAX_TOPIC_NAME_LENGTH) {
+      return null;
+    }
+
+    const id =
+      typeof raw.id === "string" && raw.id.trim().length > 0
+        ? raw.id.trim()
+        : createUuid(opts.crypto);
+
+    const status = normalizeTopicStatus(raw.status);
+    let weightage = 3;
+    if (typeof raw.weightage === "number" && Number.isFinite(raw.weightage)) {
+      weightage = Math.max(1, Math.min(5, Math.round(raw.weightage)));
+    }
+
+    let order = 0;
+    if (typeof raw.order === "number" && Number.isFinite(raw.order) && raw.order >= 0) {
+      order = Math.floor(raw.order);
+    }
+
+    const hidden = raw.hidden === true;
+    const packTopicKey =
+      typeof raw.packTopicKey === "string" && raw.packTopicKey.trim().length > 0
+        ? raw.packTopicKey.trim()
+        : null;
+    const lastRevisedAt =
+      typeof raw.lastRevisedAt === "number" &&
+      Number.isFinite(raw.lastRevisedAt) &&
+      raw.lastRevisedAt >= 0
+        ? raw.lastRevisedAt
+        : null;
+    const lastConfidence = normalizeConfidenceLevel(raw.lastConfidence);
+
+    const createdAt =
+      typeof raw.createdAt === "number" && Number.isFinite(raw.createdAt) && raw.createdAt >= 0
+        ? raw.createdAt
+        : opts.nowMs;
+    const updatedAt =
+      typeof raw.updatedAt === "number" && Number.isFinite(raw.updatedAt) && raw.updatedAt >= 0
+        ? raw.updatedAt
+        : createdAt;
+
+    return {
+      id: id,
+      subject: subject,
+      name: name,
+      status: status,
+      weightage: weightage,
+      order: order,
+      hidden: hidden,
+      packTopicKey: packTopicKey,
+      lastRevisedAt: lastRevisedAt,
+      lastConfidence: lastConfidence,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+    };
+  }
+
+  function normalizeTopics(list, nowOrOptions) {
+    if (!Array.isArray(list)) {
+      return [];
+    }
+    const opts = resolveNormalizerOptions(nowOrOptions);
+    const byId = Object.create(null);
+    const orderKeys = [];
+    for (let i = 0; i < list.length && orderKeys.length < LIMITS.MAX_TOPICS; i += 1) {
+      const normalized = normalizeTopic(list[i], opts);
+      if (!normalized) {
+        continue;
+      }
+      if (!byId[normalized.id]) {
+        orderKeys.push(normalized.id);
+        byId[normalized.id] = normalized;
+      } else if (normalized.updatedAt > byId[normalized.id].updatedAt) {
+        byId[normalized.id] = normalized;
+      }
+    }
+    return orderKeys.map(function (id) {
+      return byId[id];
+    });
+  }
+
+  function normalizePlannedItem(raw, opts) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return null;
+    }
+    const subject = typeof raw.subject === "string" ? raw.subject.trim() : "";
+    if (subject.length === 0 || subject.length > LIMITS.MAX_SUBJECT_LENGTH) {
+      return null;
+    }
+    const title = typeof raw.title === "string" ? raw.title.trim() : "";
+    if (title.length === 0 || title.length > LIMITS.MAX_TOPIC_NAME_LENGTH) {
+      return null;
+    }
+    const id =
+      typeof raw.id === "string" && raw.id.trim().length > 0
+        ? raw.id.trim()
+        : createUuid(opts.crypto);
+    const topicId =
+      typeof raw.topicId === "string" && raw.topicId.trim().length > 0
+        ? raw.topicId.trim()
+        : null;
+    let targetMinutes = 60;
+    if (typeof raw.targetMinutes === "number" && Number.isFinite(raw.targetMinutes)) {
+      targetMinutes = Math.max(
+        LIMITS.MIN_PLANNED_MINUTES,
+        Math.min(LIMITS.MAX_PLANNED_MINUTES, Math.round(raw.targetMinutes))
+      );
+    }
+    let status = DEFAULT_PLANNED_ITEM_STATUS;
+    if (typeof raw.status === "string") {
+      const trimmedStatus = raw.status.trim().toLowerCase();
+      if (VALID_PLANNED_ITEM_STATUSES.indexOf(trimmedStatus) !== -1) {
+        status = trimmedStatus;
+      }
+    }
+    const movedToWeek =
+      typeof raw.movedToWeek === "string" && isValidDateString(raw.movedToWeek.trim())
+        ? raw.movedToWeek.trim()
+        : null;
+
+    return {
+      id: id,
+      subject: subject,
+      topicId: topicId,
+      title: title,
+      targetMinutes: targetMinutes,
+      status: status,
+      movedToWeek: movedToWeek,
+    };
+  }
+
+  function normalizeWeeklyReview(raw, nowOrOptions) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return null;
+    }
+    const opts = resolveNormalizerOptions(nowOrOptions);
+    const weekStart = typeof raw.weekStart === "string" ? raw.weekStart.trim() : "";
+    if (!isValidDateString(weekStart)) {
+      return null;
+    }
+
+    const plannedItems = [];
+    if (Array.isArray(raw.plannedItems)) {
+      const seenItemIds = Object.create(null);
+      for (let i = 0; i < raw.plannedItems.length; i += 1) {
+        const cleanItem = normalizePlannedItem(raw.plannedItems[i], opts);
+        if (!cleanItem || seenItemIds[cleanItem.id]) {
+          continue;
+        }
+        seenItemIds[cleanItem.id] = true;
+        plannedItems.push(cleanItem);
+      }
+    }
+
+    const reflectionNote =
+      typeof raw.reflectionNote === "string"
+        ? raw.reflectionNote.trim().slice(0, LIMITS.MAX_REFLECTION_NOTE_LENGTH)
+        : "";
+    const completedAt =
+      typeof raw.completedAt === "number" &&
+      Number.isFinite(raw.completedAt) &&
+      raw.completedAt >= 0
+        ? raw.completedAt
+        : null;
+    const createdAt =
+      typeof raw.createdAt === "number" && Number.isFinite(raw.createdAt) && raw.createdAt >= 0
+        ? raw.createdAt
+        : opts.nowMs;
+    const updatedAt =
+      typeof raw.updatedAt === "number" && Number.isFinite(raw.updatedAt) && raw.updatedAt >= 0
+        ? raw.updatedAt
+        : createdAt;
+
+    return {
+      weekStart: weekStart,
+      plannedItems: plannedItems,
+      reflectionNote: reflectionNote,
+      completedAt: completedAt,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+    };
+  }
+
+  function normalizeWeeklyReviews(list, nowOrOptions) {
+    if (!Array.isArray(list)) {
+      return [];
+    }
+    const opts = resolveNormalizerOptions(nowOrOptions);
+    const byWeek = Object.create(null);
+    const orderKeys = [];
+    for (let i = 0; i < list.length && orderKeys.length < LIMITS.MAX_WEEKLY_REVIEWS; i += 1) {
+      const normalized = normalizeWeeklyReview(list[i], opts);
+      if (!normalized) {
+        continue;
+      }
+      if (!byWeek[normalized.weekStart]) {
+        orderKeys.push(normalized.weekStart);
+        byWeek[normalized.weekStart] = normalized;
+      } else if (normalized.updatedAt > byWeek[normalized.weekStart].updatedAt) {
+        byWeek[normalized.weekStart] = normalized;
+      }
+    }
+    return orderKeys.map(function (weekStart) {
+      return byWeek[weekStart];
+    });
+  }
+
+  function normalizeActivePackId(raw) {
+    if (typeof raw !== "string") {
+      return null;
+    }
+    const trimmed = raw.trim();
+    return trimmed.length > 0 ? trimmed.slice(0, 64) : null;
+  }
+
+  function normalizeActivePackVersion(raw) {
+    if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 1) {
+      return null;
+    }
+    return raw;
+  }
+
+  function normalizeSetupMode(raw) {
+    if (typeof raw !== "string") {
+      return null;
+    }
+    const trimmed = raw.trim().toLowerCase();
+    return VALID_SETUP_MODES.indexOf(trimmed) !== -1 ? trimmed : null;
+  }
+
+  function normalizeSetupCompletedAt(raw) {
+    if (typeof raw !== "string") {
+      return null;
+    }
+    const trimmed = raw.trim();
+    if (trimmed.length === 0) {
+      return null;
+    }
+    return Number.isFinite(Date.parse(trimmed)) ? trimmed : null;
+  }
+
+  function normalizeSkippedToday(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return null;
+    }
+    const date = typeof raw.date === "string" ? raw.date.trim() : "";
+    if (!isValidDateString(date)) {
+      return null;
+    }
+    const topicIds = [];
+    const seen = Object.create(null);
+    if (Array.isArray(raw.topicIds)) {
+      for (let i = 0; i < raw.topicIds.length; i += 1) {
+        const val = typeof raw.topicIds[i] === "string" ? raw.topicIds[i].trim() : "";
+        if (val.length > 0 && !seen[val]) {
+          seen[val] = true;
+          topicIds.push(val);
+        }
+      }
+    }
+    return { date: date, topicIds: topicIds };
+  }
+
   return {
     STORAGE_KEYS: STORAGE_KEYS,
     LIMITS: LIMITS,
@@ -4598,6 +5185,11 @@
     STREAK_MIN_MINUTES: STREAK_MIN_MINUTES,
     SCHEMA_VERSION: SCHEMA_VERSION,
     BACKUP_VERSION: BACKUP_VERSION,
+    VALID_TOPIC_STATUSES: VALID_TOPIC_STATUSES,
+    DEFAULT_TOPIC_STATUS: DEFAULT_TOPIC_STATUS,
+    VALID_CONFIDENCE_LEVELS: VALID_CONFIDENCE_LEVELS,
+    VALID_PLANNED_ITEM_STATUSES: VALID_PLANNED_ITEM_STATUSES,
+    VALID_SETUP_MODES: VALID_SETUP_MODES,
     VALID_SESSION_MODES: VALID_SESSION_MODES,
     DEFAULT_STUDY_MODE: DEFAULT_STUDY_MODE,
     VALID_AMBIENT_MODES: VALID_AMBIENT_MODES,
@@ -4731,6 +5323,18 @@
     validateAndMigrateBackup: validateAndMigrateBackup,
     mergeLabels: mergeLabels,
     mergeSessions: mergeSessions,
+    mergeByUpdatedAt: mergeByUpdatedAt,
     mergeImportedBackup: mergeImportedBackup,
+    normalizeTopicStatus: normalizeTopicStatus,
+    normalizeConfidenceLevel: normalizeConfidenceLevel,
+    normalizeTopic: normalizeTopic,
+    normalizeTopics: normalizeTopics,
+    normalizeWeeklyReview: normalizeWeeklyReview,
+    normalizeWeeklyReviews: normalizeWeeklyReviews,
+    normalizeActivePackId: normalizeActivePackId,
+    normalizeActivePackVersion: normalizeActivePackVersion,
+    normalizeSetupMode: normalizeSetupMode,
+    normalizeSetupCompletedAt: normalizeSetupCompletedAt,
+    normalizeSkippedToday: normalizeSkippedToday,
   };
 });
