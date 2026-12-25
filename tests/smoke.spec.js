@@ -439,20 +439,21 @@ test.describe("Pass 1: Exam-Aware Focus Loop (desktop 1440x900 & mobile 390x844)
     await page.locator("#revision-form button[type='submit']").click();
     await expect(page.locator("#revision-queue-counts")).toContainText("1 due · 1 upcoming");
 
-    // Back to Focus: Next Up prioritizes the due-today revision
+    // Back to Focus: Due for Revision shows the due-today revision, so Next Up skips duplicating it
+    // and surfaces the top weekly target deficit (Algorithms & DS · 7h left)
     await page.locator('[data-nav="focus"]').first().click();
+    await expect(page.locator("#panel-revision-section")).toBeVisible();
+    await expect(page.locator("#panel-revision-list")).toContainText("Deadlocks and Bankers algorithm");
     await expect(page.locator("#focus-next-up")).toBeVisible();
-    await expect(page.locator("#focus-next-up")).toContainText("Operating Systems");
-    await expect(page.locator("#focus-next-up")).toContainText("Deadlocks and Bankers algorithm");
-    await expect(page.locator("#focus-next-up")).toContainText("Due today");
+    await expect(page.locator("#focus-next-up")).toContainText("Algorithms & DS");
+    await expect(page.locator("#focus-next-up")).toContainText("7h left");
 
-    // Clicking Load switches to Study Block, hydrates subject/mode/duration/note without auto-starting
+    // Clicking Load switches to Study Block, hydrates subject/mode/duration without auto-starting
     await page.locator("#focus-next-up-load").click();
     await expect(page.locator('[data-timer-mode="countdown"]')).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator("#subject-selector-label")).toHaveText("Operating Systems");
-    await expect(page.locator('[data-mode="revise"]')).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator("#timer-display")).toHaveText("25:00");
-    await expect(page.locator("#session-note-input")).toHaveValue("Deadlocks and Bankers algorithm");
+    await expect(page.locator("#subject-selector-label")).toHaveText("Algorithms & DS");
+    await expect(page.locator('[data-mode="learn"]')).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("#timer-display")).toHaveText("50:00");
     await expect(page.locator("#primary-timer-button")).toHaveText("Start");
 
     // Next Up hides when timer starts
@@ -509,16 +510,24 @@ test.describe("Pass 1: Exam-Aware Focus Loop (desktop 1440x900 & mobile 390x844)
     await page.locator("#revision-due-input").fill(todayLocal);
     await page.locator("#revision-form button[type='submit']").click();
 
-    // Focus: Next Up visible with zero horizontal overflow
+    // Focus: Due for Revision shows Sectional Mock; Next Up does not duplicate it on cold history
     await page.locator('[data-nav="focus"]').last().click();
-    await expect(page.locator("#focus-next-up")).toBeVisible();
-    await expect(page.locator("#focus-next-up")).toContainText("Sectional Mock");
+    await expect(page.locator("#panel-revision-section")).toBeVisible();
+    await expect(page.locator("#panel-revision-list")).toContainText("Sectional Mock");
+    await expect(page.locator("#focus-next-up")).toBeHidden();
     const focusOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
     expect(focusOverflow).toBe(true);
 
+    // Apply GATE CS preset so Next Up surfaces the top weekly deficit while Due for Revision stays separate
+    await page.locator('[data-nav="settings"]').last().click();
+    await page.locator("#open-presets-button-settings").click();
+    await page.locator(".preset-card", { hasText: "GATE CS" }).click();
+    await page.locator('[data-nav="focus"]').last().click();
+    await expect(page.locator("#focus-next-up")).toBeVisible();
+    await expect(page.locator("#focus-next-up")).toContainText("Algorithms & DS");
+
     await page.locator("#focus-next-up-load").click();
-    await expect(page.locator("#timer-display")).toHaveText("25:00");
-    await expect(page.locator("#session-note-input")).toHaveValue("Sectional Mock");
+    await expect(page.locator("#timer-display")).toHaveText("50:00");
     await page.locator("#primary-timer-button").click();
     await expect(page.locator("#focus-next-up")).toBeHidden();
     await page.locator("#discard-timer-button").click();

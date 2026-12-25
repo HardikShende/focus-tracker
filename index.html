@@ -45,51 +45,116 @@
 </head>
 <body data-view="focus" data-hydrated="pending">
   <div class="app-shell">
-    <!-- Desktop Left Sidebar (240px, >= 1024px) -->
-    <aside class="sidebar" aria-label="Primary navigation">
-      <div class="sidebar-brand">
-        <span class="brand-name">cadence</span>
-      </div>
+    <!-- Precision Top Navigation Bar (56px sticky on desktop >= 1024px; compact Focus header on mobile <= 1023px) -->
+    <header id="top-nav" class="top-nav" aria-label="Primary navigation">
+      <div class="top-nav-inner">
+        <div class="top-nav-left">
+          <span class="top-nav-brand">
+            <svg class="cadence-mark" width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+              <line x1="2.5" y1="5.5" x2="2.5" y2="11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></line>
+              <line x1="7" y1="2.25" x2="7" y2="11.75" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></line>
+              <line x1="11.5" y1="4.25" x2="11.5" y2="10.75" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></line>
+            </svg>
+            <span class="brand-name">cadence</span>
+          </span>
+          <span class="top-nav-mobile-title">Focus</span>
+        </div>
 
-      <nav class="sidebar-nav" aria-label="Views">
-        <button type="button" class="nav-item is-active" data-nav="focus" aria-current="page">
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="9"></circle>
-            <polyline points="12 7 12 12 15.5 14"></polyline>
-          </svg>
-          <span>Focus</span>
-        </button>
-        <button type="button" class="nav-item" data-nav="insights">
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="6" y1="20" x2="6" y2="14"></line>
-            <line x1="12" y1="20" x2="12" y2="8"></line>
-            <line x1="18" y1="20" x2="18" y2="4"></line>
-          </svg>
-          <span>Insights</span>
-        </button>
-        <button type="button" class="nav-item" data-nav="settings">
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="4" y1="6" x2="20" y2="6"></line>
-            <circle cx="9" cy="6" r="2"></circle>
-            <line x1="4" y1="12" x2="20" y2="12"></line>
-            <circle cx="15" cy="12" r="2"></circle>
-            <line x1="4" y1="18" x2="20" y2="18"></line>
-            <circle cx="11" cy="18" r="2"></circle>
-          </svg>
-          <span>Settings</span>
-        </button>
-      </nav>
+        <nav class="top-nav-links" aria-label="Views">
+          <button type="button" class="nav-item is-active" data-nav="focus" aria-current="page">Focus</button>
+          <button type="button" class="nav-item" data-nav="insights">Insights</button>
+          <button type="button" class="nav-item" data-nav="settings">Settings</button>
+        </nav>
 
-      <div id="sidebar-footer" class="sidebar-footer" hidden>
-        <div id="sidebar-streak" class="sidebar-streak" hidden>
-          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 3c.5 4 4 5.5 4 10a4 4 0 1 1-8 0c0-2.5 1.5-4.5 2.5-6.5.5 1.5 1.5 2 1.5 2s1-2 0-5.5z"></path>
-          </svg>
-          <span id="sidebar-streak-text" class="tabular-nums"></span>
+        <div class="top-nav-status">
+          <div id="top-nav-streak" class="top-nav-streak tabular-nums" hidden>
+            <svg class="icon icon-streak" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3c.5 4 4 5.5 4 10a4 4 0 1 1-8 0c0-2.5 1.5-4.5 2.5-6.5.5 1.5 1.5 2 1.5 2s1-2 0-5.5z"></path>
+            </svg>
+            <span id="top-nav-streak-text"></span>
+          </div>
+          <button
+            type="button"
+            id="focus-exam-countdown"
+            class="exam-countdown-pill exam-countdown-line tabular-nums"
+          >Set exam</button>
+          <div class="top-nav-focus-tools">
+            <div class="ambient-control">
+              <button
+                type="button"
+                id="ambient-audio-button"
+                class="icon-btn icon-btn-sm focus-tool-btn"
+                aria-label="Ambient soundscape"
+                aria-haspopup="true"
+                aria-expanded="false"
+                aria-controls="ambient-popover"
+                title="Ambient soundscape"
+              >
+                <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                </svg>
+                <span id="ambient-active-dot" class="ambient-active-dot" aria-hidden="true" hidden></span>
+              </button>
+              <div id="ambient-popover" class="ambient-popover" role="region" aria-label="Ambient soundscape controls" hidden>
+                <span class="ambient-popover-heading">Soundscape</span>
+                <div class="ambient-mode-grid" role="group" aria-label="Ambient sound mode">
+                  <button type="button" class="ambient-mode-btn" data-ambient-mode="off" aria-pressed="true">Off</button>
+                  <button type="button" class="ambient-mode-btn" data-ambient-mode="brown" aria-pressed="false">Brown Noise</button>
+                  <button type="button" class="ambient-mode-btn" data-ambient-mode="rain" aria-pressed="false">Soft Rain</button>
+                  <button type="button" class="ambient-mode-btn" data-ambient-mode="library" aria-pressed="false">Library Hum</button>
+                </div>
+                <label class="ambient-volume-row" for="ambient-volume-slider">
+                  <span class="ambient-volume-label">Volume</span>
+                  <input
+                    type="range"
+                    id="ambient-volume-slider"
+                    class="ambient-volume-slider"
+                    min="0"
+                    max="100"
+                    step="1"
+                    value="45"
+                    aria-label="Ambient sound volume"
+                  >
+                  <span id="ambient-volume-value" class="ambient-volume-value tabular-nums">45%</span>
+                </label>
+                <div class="ambient-autopause-row">
+                  <span id="ambient-autopause-label" class="ambient-autopause-label">Auto-pause during breaks / idle</span>
+                  <button
+                    type="button"
+                    id="ambient-autopause-toggle"
+                    class="toggle-switch toggle-switch-sm"
+                    role="switch"
+                    aria-checked="true"
+                    aria-labelledby="ambient-autopause-label"
+                  >
+                    <span class="toggle-thumb" aria-hidden="true"></span>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              id="zen-toggle-button"
+              class="icon-btn icon-btn-sm focus-tool-btn"
+              aria-label="Enter Zen Mode (F)"
+              aria-pressed="false"
+              title="Zen Mode (F)"
+            >
+              <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 3 21 3 21 9"></polyline>
+                <polyline points="9 21 3 21 3 15"></polyline>
+                <line x1="21" y1="3" x2="14" y2="10"></line>
+                <line x1="3" y1="21" x2="10" y2="14"></line>
+              </svg>
+            </button>
+          </div>
         </div>
       </div>
-    </aside>
+    </header>
 
+    <div class="workspace-shell">
     <!-- Main Workspace -->
     <div class="main-area">
       <p id="storage-warning" class="storage-warning" role="alert" hidden></p>
@@ -137,91 +202,10 @@
            ================================================================ -->
       <section id="view-focus" class="view view-focus" aria-labelledby="focus-heading">
         <div class="view-inner view-inner-focus">
-          <div class="focus-header-group">
-            <header class="view-header focus-view-header">
-              <h1 id="focus-heading" class="view-title">Focus</h1>
-              <div class="focus-header-actions">
-                <div class="ambient-control">
-                  <button
-                    type="button"
-                    id="ambient-audio-button"
-                    class="icon-btn icon-btn-sm focus-tool-btn"
-                    aria-label="Ambient soundscape"
-                    aria-haspopup="true"
-                    aria-expanded="false"
-                    aria-controls="ambient-popover"
-                    title="Ambient soundscape"
-                  >
-                    <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-                      <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
-                      <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
-                    </svg>
-                    <span id="ambient-active-dot" class="ambient-active-dot" aria-hidden="true" hidden></span>
-                  </button>
-                  <div id="ambient-popover" class="ambient-popover" role="region" aria-label="Ambient soundscape controls" hidden>
-                    <span class="ambient-popover-heading">Soundscape</span>
-                    <div class="ambient-mode-grid" role="group" aria-label="Ambient sound mode">
-                      <button type="button" class="ambient-mode-btn" data-ambient-mode="off" aria-pressed="true">Off</button>
-                      <button type="button" class="ambient-mode-btn" data-ambient-mode="brown" aria-pressed="false">Brown Noise</button>
-                      <button type="button" class="ambient-mode-btn" data-ambient-mode="rain" aria-pressed="false">Soft Rain</button>
-                      <button type="button" class="ambient-mode-btn" data-ambient-mode="library" aria-pressed="false">Library Hum</button>
-                    </div>
-                    <label class="ambient-volume-row" for="ambient-volume-slider">
-                      <span class="ambient-volume-label">Volume</span>
-                      <input
-                        type="range"
-                        id="ambient-volume-slider"
-                        class="ambient-volume-slider"
-                        min="0"
-                        max="100"
-                        step="1"
-                        value="45"
-                        aria-label="Ambient sound volume"
-                      >
-                      <span id="ambient-volume-value" class="ambient-volume-value tabular-nums">45%</span>
-                    </label>
-                    <div class="ambient-autopause-row">
-                      <span id="ambient-autopause-label" class="ambient-autopause-label">Auto-pause during breaks / idle</span>
-                      <button
-                        type="button"
-                        id="ambient-autopause-toggle"
-                        class="toggle-switch toggle-switch-sm"
-                        role="switch"
-                        aria-checked="true"
-                        aria-labelledby="ambient-autopause-label"
-                      >
-                        <span class="toggle-thumb" aria-hidden="true"></span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  id="zen-toggle-button"
-                  class="icon-btn icon-btn-sm focus-tool-btn"
-                  aria-label="Enter Zen Mode (F)"
-                  aria-pressed="false"
-                  title="Zen Mode (F)"
-                >
-                  <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <polyline points="15 3 21 3 21 9"></polyline>
-                    <polyline points="9 21 3 21 3 15"></polyline>
-                    <line x1="21" y1="3" x2="14" y2="10"></line>
-                    <line x1="3" y1="21" x2="10" y2="14"></line>
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  id="focus-exam-countdown"
-                  class="exam-countdown-pill exam-countdown-line tabular-nums"
-                >Set exam</button>
-              </div>
-            </header>
-            <button type="button" id="zen-exit-pill" class="zen-exit-pill" aria-label="Exit Zen Mode">
-              Exit Zen · Esc
-            </button>
-          </div>
+          <h1 id="focus-heading" class="visually-hidden">Focus</h1>
+          <button type="button" id="zen-exit-pill" class="zen-exit-pill" aria-label="Exit Zen Mode">
+            Exit Zen · Esc
+          </button>
 
           <div class="focus-stage">
             <!-- Minimal text-tab toggle directly above the clock (hidden when a session is active) -->
@@ -1007,7 +991,10 @@
 
           <!-- Data & Shortcuts -->
           <div class="settings-section-header">
-            <span class="settings-section-heading">Data &amp; Shortcuts</span>
+            <span class="settings-section-heading">
+              <span class="settings-heading-desktop">Data &amp; Shortcuts</span>
+              <span class="settings-heading-mobile">Data</span>
+            </span>
           </div>
           <div class="settings-group">
             <div class="setting-row setting-row-inline">
@@ -1134,14 +1121,6 @@
       </div>
 
       <div class="right-panel-footer">
-        <button type="button" id="panel-share-ticket-button" class="btn btn-secondary btn-compact panel-share-ticket-btn" hidden>
-          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"></path>
-            <polyline points="16 6 12 2 8 6"></polyline>
-            <line x1="12" y1="2" x2="12" y2="15"></line>
-          </svg>
-          <span>Share Study Ticket</span>
-        </button>
         <div class="right-panel-footer-links">
           <button type="button" id="panel-log-session-footer-btn" class="panel-log-link-btn">
             + Log offline
@@ -1153,6 +1132,7 @@
         </div>
       </div>
     </aside>
+    </div>
   </div>
 
   <!-- Mobile Bottom Tab Bar (< 1024px) -->
@@ -1551,6 +1531,10 @@
       <div class="dialog-header">
         <h2 id="ticket-dialog-title" class="dialog-title">Study Ticket</h2>
         <div class="ticket-header-controls">
+          <div class="segmented segmented-compact" role="group" aria-label="Ticket period">
+            <button type="button" class="segmented-btn" data-ticket-scope="today" aria-pressed="true">Today</button>
+            <button type="button" class="segmented-btn" data-ticket-scope="week" aria-pressed="false">7D</button>
+          </div>
           <div class="segmented segmented-compact" role="group" aria-label="Ticket theme">
             <button type="button" class="segmented-btn" data-ticket-theme="dark" aria-pressed="true">Night</button>
             <button type="button" class="segmented-btn" data-ticket-theme="light" aria-pressed="false">Paper</button>

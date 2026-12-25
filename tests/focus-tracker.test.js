@@ -3365,4 +3365,78 @@ describe("Pass 1: Exam-Aware Priority Engine (getRecommendedPlan & buildAutoSequ
     expect(singleTargetSeq.steps[2]).toMatchObject({ type: "study", label: "CN", minutes: 50 });
     expect(singleTargetSeq.summary).toBe("Planned 2 blocks from weekly targets & recent history");
   });
+
+  it("supports excludeRevisions on getRecommendedPlan and Today/7D period selection on Study Ticket", () => {
+    const state = {
+      labels: ["Operating Systems", "Algorithms & DS"],
+      labelTargets: { "Operating Systems": 300, "Algorithms & DS": 420 },
+      sessions: [
+        { id: "s1", date: "2026-12-23", label: "Operating Systems", durationSeconds: 60 * 60, mode: "learn", createdAt: 10 },
+      ],
+      revisionQueue: [
+        {
+          id: "rev-due",
+          subject: "Operating Systems",
+          topic: "Deadlocks",
+          dueDate: "2026-12-23",
+          intervalDays: 1,
+          completedAt: null,
+          createdAt: 1,
+        },
+      ],
+      goalMinutes: 120,
+    };
+
+    // Default still prioritizes overdue revision
+    expect(core.getRecommendedPlan(state, fixedNow).kind).toBe("revision");
+
+    // excludeRevisions skips Priority 1 and returns largest weekly deficit instead
+    const deficitPlan = core.getRecommendedPlan(state, fixedNow, { excludeRevisions: true });
+    expect(deficitPlan).toEqual({
+      kind: "target",
+      label: "Algorithms & DS",
+      mode: "revise",
+      durationMinutes: 50,
+      note: "",
+      reason: "7h left",
+      revisionId: null,
+    });
+
+    // Study Ticket defaults to 7D when today < 15m and 7-day history exists, and honors explicit scope overrides
+    const ticketSessions = [
+      { id: "t-short", date: "2026-12-24", label: "Algorithms & DS", durationSeconds: 5 * 60, createdAt: 20 },
+      { id: "w-prev", date: "2026-12-22", label: "Operating Systems", durationSeconds: 120 * 60, createdAt: 10 },
+    ];
+    const autoTicket = core.buildStudyTicketData({
+      sessions: ticketSessions,
+      labels: state.labels,
+      goalMinutes: 120,
+      referenceDate: fixedNow,
+    });
+    expect(autoTicket.scope).toBe("week");
+    expect(autoTicket.totalSeconds).toBe(125 * 60);
+
+    const forcedToday = core.buildStudyTicketData({
+      sessions: ticketSessions,
+      labels: state.labels,
+      goalMinutes: 120,
+      scope: "today",
+      referenceDate: fixedNow,
+    });
+    expect(forcedToday.scope).toBe("today");
+    expect(forcedToday.totalSeconds).toBe(5 * 60);
+
+    const forcedWeek = core.buildStudyTicketData({
+      sessions: [
+        { id: "t-long", date: "2026-12-24", label: "Algorithms & DS", durationSeconds: 30 * 60, createdAt: 30 },
+        { id: "w-prev", date: "2026-12-22", label: "Operating Systems", durationSeconds: 90 * 60, createdAt: 10 },
+      ],
+      labels: state.labels,
+      goalMinutes: 120,
+      scope: "week",
+      referenceDate: fixedNow,
+    });
+    expect(forcedWeek.scope).toBe("week");
+    expect(forcedWeek.totalSeconds).toBe(120 * 60);
+  });
 });

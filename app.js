@@ -32,10 +32,9 @@ const elements = {
     settings: document.getElementById("view-settings"),
   },
 
-  // Sidebar
-  sidebarFooter: document.getElementById("sidebar-footer"),
-  sidebarStreak: document.getElementById("sidebar-streak"),
-  sidebarStreakText: document.getElementById("sidebar-streak-text"),
+  // Top Navigation Bar
+  topNavStreak: document.getElementById("top-nav-streak"),
+  topNavStreakText: document.getElementById("top-nav-streak-text"),
 
   // Focus view
   zenToggleButton: document.getElementById("zen-toggle-button"),
@@ -136,7 +135,6 @@ const elements = {
   panelGoalOvertimeFill: document.getElementById("panel-goal-overtime-fill"),
   panelTodayEmpty: document.getElementById("panel-today-empty"),
   panelLogSessionFooterBtn: document.getElementById("panel-log-session-footer-btn"),
-  panelShareTicketButton: document.getElementById("panel-share-ticket-button"),
   panelSessionsList: document.getElementById("panel-sessions-list"),
   viewFullLogButton: document.getElementById("view-full-log-button"),
 
@@ -331,6 +329,7 @@ const elements = {
   ticketBackdrop: document.getElementById("ticket-backdrop"),
   ticketCloseButton: document.getElementById("ticket-close-button"),
   ticketThemeButtons: document.querySelectorAll("[data-ticket-theme]"),
+  ticketScopeButtons: document.querySelectorAll("[data-ticket-scope]"),
   ticketPreviewImg: document.getElementById("ticket-preview-img"),
   ticketFeedback: document.getElementById("ticket-feedback"),
   ticketCopyButton: document.getElementById("ticket-copy-button"),
@@ -439,6 +438,7 @@ const state = {
   stampNoteSaveTimeoutId: null,
   lastHeatmapBucket: "",
   ticketTheme: "dark",
+  ticketScope: "today",
   ticketData: null,
   ticketBlob: null,
   ticketObjectUrl: "",
@@ -4326,6 +4326,19 @@ function renderStudyTicketCanvas(ticketData, themeMode) {
 }
 
 function renderTicketThemeButtons() {
+  for (let i = 0; i < elements.ticketScopeButtons.length; i += 1) {
+    elements.ticketScopeButtons[i].addEventListener("click", function () {
+      const nextScope = this.getAttribute("data-ticket-scope") === "week" ? "week" : "today";
+      if (nextScope === state.ticketScope) {
+        return;
+      }
+      setFeedback(elements.ticketFeedback, "", "");
+      rebuildTicketDataForScope(nextScope);
+      generateAndPreviewTicket().catch(function () {
+        setFeedback(elements.ticketFeedback, "Could not render ticket preview.", "error");
+      });
+    });
+  }
   for (let i = 0; i < elements.ticketThemeButtons.length; i += 1) {
     const btn = elements.ticketThemeButtons[i];
     const theme = btn.getAttribute("data-ticket-theme");
@@ -4333,11 +4346,32 @@ function renderTicketThemeButtons() {
   }
 }
 
+function renderTicketScopeButtons() {
+  for (let i = 0; i < elements.ticketScopeButtons.length; i += 1) {
+    const btn = elements.ticketScopeButtons[i];
+    const scope = btn.getAttribute("data-ticket-scope");
+    btn.setAttribute("aria-pressed", scope === state.ticketScope ? "true" : "false");
+  }
+}
+
+function rebuildTicketDataForScope(scope) {
+  state.ticketScope = scope === "week" ? "week" : "today";
+  state.ticketData = Core.buildStudyTicketData({
+    sessions: state.sessions,
+    labels: state.labels,
+    goalMinutes: state.goalMinutes,
+    exam: state.exam,
+    scope: state.ticketScope,
+    referenceDate: new Date(),
+  });
+}
+
 async function generateAndPreviewTicket() {
   if (!state.ticketData) {
     return;
   }
   renderTicketThemeButtons();
+  renderTicketScopeButtons();
 
   // Wait briefly for self-hosted fonts so canvas typography matches the UI.
   if (document.fonts && document.fonts.ready) {
@@ -4378,15 +4412,18 @@ async function generateAndPreviewTicket() {
 function openStudyTicketDialog() {
   state.dialogLastFocus = document.activeElement;
   state.ticketTheme = getResolvedTheme();
-  state.ticketData = Core.buildStudyTicketData({
+  const initialTicket = Core.buildStudyTicketData({
     sessions: state.sessions,
     labels: state.labels,
     goalMinutes: state.goalMinutes,
     exam: state.exam,
     referenceDate: new Date(),
   });
+  state.ticketScope = initialTicket.scope;
+  state.ticketData = initialTicket;
   setFeedback(elements.ticketFeedback, "", "");
   renderTicketThemeButtons();
+  renderTicketScopeButtons();
   elements.ticketBackdrop.hidden = false;
   elements.ticketDownloadButton.focus();
   generateAndPreviewTicket().catch(function () {
@@ -5369,7 +5406,9 @@ function renderNextUp() {
     return;
   }
 
-  const plan = Core.getRecommendedPlan(state, new Date());
+  const now = new Date();
+  const hasDueRevisions = Core.getDueRevisions(state.revisionQueue, now).length > 0;
+  const plan = Core.getRecommendedPlan(state, now, { excludeRevisions: hasDueRevisions });
   if (!plan) {
     elements.focusNextUp.hidden = true;
     return;
@@ -5389,7 +5428,9 @@ function loadRecommendedPlan() {
   if (state.activeSession !== null || state.breakSession !== null) {
     return;
   }
-  const plan = Core.getRecommendedPlan(state, new Date());
+  const now = new Date();
+  const hasDueRevisions = Core.getDueRevisions(state.revisionQueue, now).length > 0;
+  const plan = Core.getRecommendedPlan(state, now, { excludeRevisions: hasDueRevisions });
   if (!plan) {
     renderNextUp();
     return;
@@ -5884,16 +5925,19 @@ function renderTodayAndStreak() {
   });
   const streakDays = streakInfo.streak;
   const hasStreak = streakDays >= 1;
-  const streakLabel = streakDays + "d streak";
 
-  elements.sidebarStreak.hidden = !hasStreak;
-  elements.sidebarFooter.hidden = !hasStreak;
-  elements.sidebarStreakText.textContent = hasStreak ? streakLabel : "";
+  if (elements.topNavStreak && elements.topNavStreakText) {
+    elements.topNavStreak.hidden = !hasStreak;
+    elements.topNavStreakText.textContent = hasStreak ? streakDays + "d" : "";
+    if (hasStreak) {
+      elements.topNavStreak.setAttribute("title", streakDays + "d streak");
+    } else {
+      elements.topNavStreak.removeAttribute("title");
+    }
+  }
 
   const friendlyDate = formatFriendlyDate(now);
-  elements.panelTodayDate.textContent = hasStreak
-    ? friendlyDate + " · " + streakLabel
-    : friendlyDate;
+  elements.panelTodayDate.textContent = friendlyDate;
   elements.panelTodayTotal.textContent = totalFormatted;
 
   const todaySplit = Core.calculateTimedOfflineSplit(todaySessions);
@@ -5908,7 +5952,6 @@ function renderTodayAndStreak() {
   const hasTodaySessions = todaySessions.length > 0;
   elements.panelTodayEmpty.hidden = hasTodaySessions;
   elements.panelSessionsList.hidden = !hasTodaySessions;
-  elements.panelShareTicketButton.hidden = !hasTodaySessions;
   elements.panelLogSessionFooterBtn.hidden = false;
   if (hasTodaySessions) {
     for (let i = 0; i < todaySessions.length; i += 1) {
@@ -5972,14 +6015,15 @@ function renderKpiCards() {
   elements.statStreak.textContent = streakInfo.streak + "d";
   elements.statBestStreak.classList.toggle("is-at-risk", streakInfo.atRiskToday);
   elements.statBestStreak.textContent = streakInfo.atRiskToday
-    ? "Log ≥" + streakInfo.minMinutes + "m today · Best " + streakInfo.bestStreak + "d"
+    ? "≥" + streakInfo.minMinutes + "m today · Best " + streakInfo.bestStreak + "d"
     : "Best " + streakInfo.bestStreak + "d · ≥" + streakInfo.minMinutes + "m/day";
 }
 
 function getTrailingHeatmapWeeksCount() {
   const isMobile = window.innerWidth <= 640;
-  state.lastHeatmapBucket = isMobile ? "mobile" : "desktop";
-  const baseWeeks = isMobile ? 13 : 18;
+  const isDesktop = window.innerWidth >= 1024;
+  state.lastHeatmapBucket = isMobile ? "mobile" : isDesktop ? "desktop-lg" : "desktop";
+  const baseWeeks = isMobile ? 13 : isDesktop ? 34 : 18;
   const fullNeeded = Core.getHeatmapWeeksCount(state.sessions, new Date());
   if (fullNeeded <= Core.HEATMAP_DEFAULT_WEEKS) {
     // Check if any session actually falls older than baseWeeks so empty months aren't shown.
@@ -6306,7 +6350,7 @@ function renderWeeklyChart() {
   const plotWidth = containerWidth - padSide * 2;
   const plotHeight = chartHeight - padTop - padBottom;
   const slotWidth = plotWidth / 7;
-  const barWidth = Math.min(48, Math.max(20, Math.round(slotWidth * 0.56)));
+  const barWidth = Math.min(30, Math.max(16, Math.round(slotWidth * 0.36)));
   const baselineY = padTop + plotHeight;
   const scaleMax = Math.max(maxSeconds, goalSeconds, 60);
 
@@ -6325,7 +6369,8 @@ function renderWeeklyChart() {
   svg.appendChild(baseLine);
 
   const goalY = baselineY - (goalSeconds / scaleMax) * plotHeight;
-  if (goalY >= padTop - 4 && goalY < baselineY - 8) {
+  const showInlineGoalLabel = goalY >= padTop - 4 && goalY < baselineY - 8;
+  if (showInlineGoalLabel) {
     const goalLine = document.createElementNS(SVG_NS, "line");
     goalLine.setAttribute("class", "chart-goal-line");
     goalLine.setAttribute("x1", String(padSide));
@@ -6333,6 +6378,17 @@ function renderWeeklyChart() {
     goalLine.setAttribute("x2", String(containerWidth - padSide));
     goalLine.setAttribute("y2", String(goalY.toFixed(1)));
     svg.appendChild(goalLine);
+
+    const goalText = document.createElementNS(SVG_NS, "text");
+    goalText.setAttribute("class", "chart-goal-text tabular-nums");
+    goalText.setAttribute("x", String(containerWidth - padSide));
+    goalText.setAttribute("y", String((goalY - padTop < 14 ? goalY + 13 : goalY - 5).toFixed(1)));
+    goalText.setAttribute("text-anchor", "end");
+    goalText.textContent = goalLabel;
+    svg.appendChild(goalText);
+    elements.chartGoalNote.hidden = true;
+  } else {
+    elements.chartGoalNote.hidden = false;
   }
 
   let selectedTooltipText = "";
@@ -6370,7 +6426,7 @@ function renderWeeklyChart() {
     hitRect.setAttribute("height", String((plotHeight + 38).toFixed(1)));
     group.appendChild(hitRect);
 
-    const rect = document.createElementNS(SVG_NS, "rect");
+    const barShape = document.createElementNS(SVG_NS, "path");
     let rectClass = "chart-bar";
     if (entry.isToday) {
       rectClass += " is-today";
@@ -6379,13 +6435,18 @@ function renderWeeklyChart() {
       rectClass += " is-goal-met";
     }
     rectClass += entry.seconds > 0 ? " has-value" : " is-zero";
-    rect.setAttribute("class", rectClass);
-    rect.setAttribute("x", String(barX.toFixed(1)));
-    rect.setAttribute("y", String(barY.toFixed(1)));
-    rect.setAttribute("width", String(barWidth));
-    rect.setAttribute("height", String(barHeight.toFixed(1)));
-    rect.setAttribute("rx", entry.seconds > 0 ? "5" : "1");
-    group.appendChild(rect);
+    barShape.setAttribute("class", rectClass);
+    const topRadius = entry.seconds > 0 ? Math.min(3, barWidth / 2, barHeight) : Math.min(1, barHeight);
+    const barPathD =
+      "M " + barX.toFixed(1) + "," + baselineY.toFixed(1) +
+      " L " + barX.toFixed(1) + "," + (barY + topRadius).toFixed(1) +
+      " Q " + barX.toFixed(1) + "," + barY.toFixed(1) + " " + (barX + topRadius).toFixed(1) + "," + barY.toFixed(1) +
+      " L " + (barX + barWidth - topRadius).toFixed(1) + "," + barY.toFixed(1) +
+      " Q " + (barX + barWidth).toFixed(1) + "," + barY.toFixed(1) + " " + (barX + barWidth).toFixed(1) + "," + (barY + topRadius).toFixed(1) +
+      " L " + (barX + barWidth).toFixed(1) + "," + baselineY.toFixed(1) +
+      " Z";
+    barShape.setAttribute("d", barPathD);
+    group.appendChild(barShape);
 
     if (entry.seconds > 0) {
       const isCompactChart = containerWidth <= 420;
@@ -6722,10 +6783,14 @@ function renderMockTests() {
       deleteMockTest(mock.id);
     });
 
+    const actionsWrap = document.createElement("div");
+    actionsWrap.className = "mock-test-actions";
+    actionsWrap.appendChild(queueBtn);
+    actionsWrap.appendChild(editBtn);
+    actionsWrap.appendChild(delBtn);
+
     right.appendChild(scoreEl);
-    right.appendChild(queueBtn);
-    right.appendChild(editBtn);
-    right.appendChild(delBtn);
+    right.appendChild(actionsWrap);
 
     li.appendChild(main);
     li.appendChild(right);
@@ -6822,11 +6887,41 @@ function renderMockTrendChart(stats) {
     elements.mockChartCutoffNote.hidden = true;
   }
 
-  // Polyline trend
+  // Subtle vertical gradient area under the trend line
+  const defs = document.createElementNS(SVG_NS, "defs");
+  const grad = document.createElementNS(SVG_NS, "linearGradient");
+  grad.setAttribute("id", "mock-trend-area-grad");
+  grad.setAttribute("x1", "0");
+  grad.setAttribute("y1", "0");
+  grad.setAttribute("x2", "0");
+  grad.setAttribute("y2", "1");
+  const stopTop = document.createElementNS(SVG_NS, "stop");
+  stopTop.setAttribute("offset", "0%");
+  stopTop.setAttribute("class", "mock-area-stop-top");
+  const stopBottom = document.createElementNS(SVG_NS, "stop");
+  stopBottom.setAttribute("offset", "100%");
+  stopBottom.setAttribute("class", "mock-area-stop-bottom");
+  grad.appendChild(stopTop);
+  grad.appendChild(stopBottom);
+  defs.appendChild(grad);
+  svg.appendChild(defs);
+
+  // Polyline trend + gradient fill area
   const coords = [];
   for (let i = 0; i < points.length; i += 1) {
     coords.push(toX(i).toFixed(1) + "," + toY(points[i].percent).toFixed(1));
   }
+  const baseLineY = (padTop + plotH).toFixed(1);
+  const areaCoords = [
+    toX(0).toFixed(1) + "," + baseLineY,
+  ]
+    .concat(coords)
+    .concat([toX(points.length - 1).toFixed(1) + "," + baseLineY]);
+  const areaPoly = document.createElementNS(SVG_NS, "polygon");
+  areaPoly.setAttribute("class", "mock-trend-area");
+  areaPoly.setAttribute("points", areaCoords.join(" "));
+  svg.appendChild(areaPoly);
+
   const pathLine = document.createElementNS(SVG_NS, "polyline");
   pathLine.setAttribute("class", "mock-trend-line");
   pathLine.setAttribute("points", coords.join(" "));
@@ -6864,7 +6959,7 @@ function renderMockTrendChart(stats) {
     dot.setAttribute("class", "mock-point-dot");
     dot.setAttribute("cx", px.toFixed(1));
     dot.setAttribute("cy", py.toFixed(1));
-    dot.setAttribute("r", "4");
+    dot.setAttribute("r", "3.5");
     g.appendChild(dot);
 
     const showTip = function () {
@@ -7181,14 +7276,24 @@ function renderRevisionQueue() {
     } else {
       statusTag.textContent = "Due " + Core.formatReadableDate(item.dueDate).replace(/ \d{4}$/, "");
     }
-    topicLine.appendChild(statusTag);
+    const subLine = document.createElement("div");
+    subLine.className = "revision-queue-sub-line";
 
     const subjEl = document.createElement("span");
     subjEl.className = "revision-queue-subject";
     subjEl.textContent = item.subject;
 
+    const sepEl = document.createElement("span");
+    sepEl.className = "revision-queue-sep";
+    sepEl.setAttribute("aria-hidden", "true");
+    sepEl.textContent = "·";
+
+    subLine.appendChild(subjEl);
+    subLine.appendChild(sepEl);
+    subLine.appendChild(statusTag);
+
     main.appendChild(topicLine);
-    main.appendChild(subjEl);
+    main.appendChild(subLine);
 
     const actions = document.createElement("div");
     actions.className = "revision-queue-actions";
@@ -7603,7 +7708,6 @@ function setupEventListeners() {
 
   // Study Ticket triggers
   elements.insightsShareTicketButton.addEventListener("click", openStudyTicketDialog);
-  elements.panelShareTicketButton.addEventListener("click", openStudyTicketDialog);
 
   // Timer mode segmented toggle (Stopwatch | Study Block)
   for (let i = 0; i < elements.timerModeButtons.length; i += 1) {
@@ -8151,6 +8255,19 @@ function setupEventListeners() {
       closeStudyTicketDialog();
     }
   });
+  for (let i = 0; i < elements.ticketScopeButtons.length; i += 1) {
+    elements.ticketScopeButtons[i].addEventListener("click", function () {
+      const nextScope = this.getAttribute("data-ticket-scope") === "week" ? "week" : "today";
+      if (nextScope === state.ticketScope) {
+        return;
+      }
+      setFeedback(elements.ticketFeedback, "", "");
+      rebuildTicketDataForScope(nextScope);
+      generateAndPreviewTicket().catch(function () {
+        setFeedback(elements.ticketFeedback, "Could not render ticket preview.", "error");
+      });
+    });
+  }
   for (let i = 0; i < elements.ticketThemeButtons.length; i += 1) {
     elements.ticketThemeButtons[i].addEventListener("click", function () {
       state.ticketTheme = this.getAttribute("data-ticket-theme") === "light" ? "light" : "dark";
@@ -8327,7 +8444,12 @@ function setupEventListeners() {
     }
     state.resizeTimerId = window.setTimeout(function () {
       if (state.insightsTab === "overview" && state.sessions.length > 0) {
-        const nextBucket = window.innerWidth <= 640 ? "mobile" : "desktop";
+        const nextBucket =
+          window.innerWidth <= 640
+            ? "mobile"
+            : window.innerWidth >= 1024
+              ? "desktop-lg"
+              : "desktop";
         if (nextBucket !== state.lastHeatmapBucket) {
           renderHeatmap();
         }

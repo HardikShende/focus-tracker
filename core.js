@@ -2856,7 +2856,15 @@
       }
     }
 
-    const useToday = todaySessions.length > 0;
+    const todaySeconds = calculateTotalSeconds(todaySessions);
+    let useToday;
+    if (opts.scope === "today") {
+      useToday = true;
+    } else if (opts.scope === "week") {
+      useToday = false;
+    } else {
+      useToday = todaySeconds >= STREAK_MIN_MINUTES * 60 || weekSessions.length === 0;
+    }
     const scopeSessions = useToday ? todaySessions : weekSessions;
     const scope = useToday ? "today" : "week";
     const scopeLabel = useToday ? "TODAY" : "LAST 7 DAYS";
@@ -4233,14 +4241,16 @@
     return fmtSessionDur(safe);
   }
 
-  function getRecommendedPlan(state, now) {
+  function getRecommendedPlan(state, now, options) {
     if (!state || typeof state !== "object") {
       return null;
     }
+    const opts = options && typeof options === "object" ? options : {};
+    const excludeRevisions = opts.excludeRevisions === true;
     const refDate = resolveReferenceDate(now);
     const sessions = Array.isArray(state.sessions) ? state.sessions : [];
     const validLabels = getUniqueConfiguredLabels(state.labels);
-    const dueRevisions = getDueRevisions(state.revisionQueue, refDate);
+    const dueRevisions = excludeRevisions ? [] : getDueRevisions(state.revisionQueue, refDate);
 
     // Priority 1: Due revision (oldest overdue first, then due today)
     if (dueRevisions.length > 0) {
