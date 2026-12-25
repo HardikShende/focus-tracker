@@ -674,3 +674,67 @@ test("nav tabs show Today/Syllabus/Progress/Profile and Syllabus tracker persist
   expect(mobileNavLabels).toEqual(["Today", "Syllabus", "Progress", "Profile"]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+test("GATE CS exam pack populates Syllabus, preserves Covered status on re-apply and reload with zero duplicates", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await dismissOnboardingIfVisible(page);
+
+  await page.locator('.top-nav-links [data-nav="syllabus"]').click();
+  await page.locator("#syllabus-exam-packs-btn").click();
+  await expect(page.locator("#presets-backdrop")).toBeVisible();
+  await expect(page.locator(".preset-card", { hasText: "GATE CS" })).toContainText("65 Qs · 100 marks · 3h · 28 topics");
+  await page.locator(".preset-card", { hasText: "GATE CS" }).click();
+
+  await expect(page.locator("#syllabus-pack-meta")).toHaveText("GATE CS · 65 Qs · 100 marks · 3h · Typical: February");
+  await expect(page.locator(".syllabus-topic-row")).toHaveCount(28);
+  await expect(page.locator("#syllabus-coverage-summary")).toHaveText("0 / 28 covered · 0%");
+
+  // Mark one topic Covered and wait for IndexedDB commit
+  const targetRow = page.locator(".syllabus-topic-row", { hasText: "Asymptotic Analysis & Recurrences" });
+  await targetRow.locator('[data-topic-status="covered"]').click();
+  await expect(targetRow.locator('[data-topic-status="covered"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#syllabus-coverage-summary")).toHaveText("1 / 28 covered · 4%");
+
+  // Re-apply GATE CS and verify zero duplicates and Covered status preserved
+  await page.locator("#syllabus-exam-packs-btn").click();
+  await page.locator(".preset-card", { hasText: "GATE CS" }).click();
+  await expect(page.locator(".syllabus-topic-row")).toHaveCount(28);
+  await expect(targetRow.locator('[data-topic-status="covered"]')).toHaveAttribute("aria-pressed", "true");
+
+  await expect
+    .poll(() => page.evaluate(() => new Promise((resolve) => {
+      const openRequest = indexedDB.open("dft_db");
+      openRequest.onerror = () => resolve(false);
+      openRequest.onsuccess = () => {
+        const database = openRequest.result;
+        const request = database.transaction("topics", "readonly").objectStore("topics").getAll();
+        request.onsuccess = () => {
+          database.close();
+          const all = request.result || [];
+          const match = all.find((t) => t.name === "Asymptotic Analysis & Recurrences");
+          resolve(all.length === 28 && Boolean(match && match.status === "covered"));
+        };
+        request.onerror = () => {
+          database.close();
+          resolve(false);
+        };
+      };
+    })))
+    .toBe(true);
+
+  // Reload and verify persisted pack metadata, count, and progress
+  await page.reload();
+  await dismissOnboardingIfVisible(page);
+  await page.locator('.top-nav-links [data-nav="syllabus"]').click();
+  await expect(page.locator("#syllabus-pack-meta")).toHaveText("GATE CS · 65 Qs · 100 marks · 3h · Typical: February");
+  await expect(page.locator(".syllabus-topic-row")).toHaveCount(28);
+  await expect(
+    page.locator(".syllabus-topic-row", { hasText: "Asymptotic Analysis & Recurrences" }).locator('[data-topic-status="covered"]')
+  ).toHaveAttribute("aria-pressed", "true");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  // Mobile 390x844 overflow check
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});

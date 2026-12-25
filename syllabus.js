@@ -148,6 +148,9 @@
     const header = document.createElement("header");
     header.className = "view-header syllabus-view-header";
 
+    const titleBlock = document.createElement("div");
+    titleBlock.className = "syllabus-title-block";
+
     const titleCluster = document.createElement("div");
     titleCluster.className = "syllabus-title-cluster";
 
@@ -169,7 +172,42 @@
       stats.percentCovered +
       "%";
     titleCluster.appendChild(summary);
-    header.appendChild(titleCluster);
+    titleBlock.appendChild(titleCluster);
+
+    if (ctx.activePack && typeof ctx.activePack === "object") {
+      const packMeta = document.createElement("p");
+      packMeta.id = "syllabus-pack-meta";
+      packMeta.className = "syllabus-pack-meta tabular-nums";
+      const parts = [];
+      if (ctx.activePack.shortName) {
+        parts.push(ctx.activePack.shortName);
+      }
+      if (ctx.activePack.pattern) {
+        parts.push(ctx.activePack.pattern);
+      }
+      if (ctx.activePack.typicalMonth) {
+        parts.push("Typical: " + ctx.activePack.typicalMonth);
+      }
+      packMeta.textContent = parts.join(" · ");
+      titleBlock.appendChild(packMeta);
+    }
+
+    header.appendChild(titleBlock);
+
+    const headerActions = document.createElement("div");
+    headerActions.className = "syllabus-header-actions";
+
+    if (typeof ctx.onOpenExamPacks === "function") {
+      const packsBtn = document.createElement("button");
+      packsBtn.type = "button";
+      packsBtn.id = "syllabus-exam-packs-btn";
+      packsBtn.className = "btn btn-secondary btn-compact";
+      packsBtn.textContent = "Exam packs";
+      packsBtn.addEventListener("click", function () {
+        ctx.onOpenExamPacks();
+      });
+      headerActions.appendChild(packsBtn);
+    }
 
     if (stats.hiddenCount > 0) {
       const hiddenToggle = document.createElement("button");
@@ -184,9 +222,10 @@
         uiState.showHidden = !uiState.showHidden;
         render(container, ctx);
       });
-      header.appendChild(hiddenToggle);
+      headerActions.appendChild(hiddenToggle);
     }
 
+    header.appendChild(headerActions);
     container.appendChild(header);
 
     // Inline Add Topic Form

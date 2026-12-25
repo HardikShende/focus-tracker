@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { IDBFactory } from "fake-indexeddb";
 import core from "../core.js";
 import storage from "../storage.js";
+import examPacks from "../exam-packs.js";
 
 function createMemoryLocalStorage(initialEntries = {}) {
   const store = new Map(Object.entries(initialEntries));
@@ -4528,5 +4529,107 @@ describe("Syllabus pure helpers & Clarity label mapping", () => {
       hiddenCount: 0,
       percentCovered: 67,
     });
+  });
+});
+
+describe("Exam Packs (GATE CS, CAT, UPSC Prelims) & non-destructive pack merge", () => {
+  it("provides valid GATE CS, CAT, and UPSC packs with unique keys, valid subjects, weightages 1..5, and aligned targets", () => {
+    const packs = examPacks.listExamPacks();
+    expect(packs.map((p) => p.id)).toEqual(["gate", "cat", "upsc"]);
+    expect(examPacks.getExamPackById("gate").shortName).toBe("GATE CS");
+    expect(examPacks.getExamPackById("cat").shortName).toBe("CAT");
+    expect(examPacks.getExamPackById("upsc").shortName).toBe("UPSC Prelims");
+    expect(examPacks.getExamPackById("nonexistent")).toBeNull();
+
+    for (const pack of packs) {
+      expect(pack.version).toBe(1);
+      expect(pack.pattern.length).toBeGreaterThan(0);
+      expect(pack.typicalMonth.length).toBeGreaterThan(0);
+      expect("date" in pack).toBe(false);
+
+      const preset = core.EXAM_PRESETS.find((p) => p.id === pack.id);
+      expect(preset).toBeTruthy();
+      expect(pack.subjects).toEqual(preset.subjects);
+      expect(pack.labelTargets).toEqual(preset.labelTargets);
+      expect(pack.goalMinutes).toBe(preset.goalMinutes);
+
+      const seenKeys = new Set();
+      for (const topic of pack.topics) {
+        expect(topic.packTopicKey.length).toBeGreaterThan(0);
+        expect(seenKeys.has(topic.packTopicKey)).toBe(false);
+        seenKeys.add(topic.packTopicKey);
+        expect(pack.subjects.includes(topic.subject)).toBe(true);
+        expect(topic.name.trim().length).toBeGreaterThan(0);
+        expect(topic.name.length).toBeLessThanOrEqual(core.LIMITS.MAX_TOPIC_NAME_LENGTH);
+        expect(Number.isInteger(topic.weightage)).toBe(true);
+        expect(topic.weightage).toBeGreaterThanOrEqual(1);
+        expect(topic.weightage).toBeLessThanOrEqual(5);
+      }
+    }
+
+    expect(examPacks.getExamPackById("gate").topics.length).toBeGreaterThanOrEqual(24);
+    expect(examPacks.getExamPackById("gate").topics.length).toBeLessThanOrEqual(32);
+    expect(examPacks.getExamPackById("cat").topics.length).toBeGreaterThanOrEqual(18);
+    expect(examPacks.getExamPackById("cat").topics.length).toBeLessThanOrEqual(24);
+    expect(examPacks.getExamPackById("upsc").topics.length).toBeGreaterThanOrEqual(24);
+    expect(examPacks.getExamPackById("upsc").topics.length).toBeLessThanOrEqual(30);
+  });
+
+  it("merges exam pack topics non-destructively without duplicates and preserves custom topics and progress", () => {
+    const customTopic = core.normalizeTopic(
+      {
+        id: "custom-1",
+        subject: "Algorithms & DS",
+        name: "My Custom Notes",
+        status: "covered",
+        weightage: 4,
+        order: 0,
+        packTopicKey: null,
+      },
+      100
+    );
+    const gate = examPacks.getExamPackById("gate");
+    const first = core.applyExamPackTopics([customTopic], gate, 200);
+    expect(first.addedCount).toBe(gate.topics.length);
+    expect(first.preservedCount).toBe(0);
+    expect(first.topics.length).toBe(gate.topics.length + 1);
+    expect(first.topics.find((t) => t.id === "custom-1").name).toBe("My Custom Notes");
+
+    // Mutate one GATE topic to simulate user progress
+    const targetKey = gate.topics[0].packTopicKey;
+    const progressed = first.topics.map((t) =>
+      t.packTopicKey === targetKey
+        ? {
+            ...t,
+            status: "proficient",
+            hidden: true,
+            lastConfidence: "high",
+            lastRevisedAt: 350,
+            order: 9,
+          }
+        : t
+    );
+
+    // Re-applying the same pack creates 0 duplicates and preserves progress & custom topics
+    const second = core.applyExamPackTopics(progressed, gate, 500);
+    expect(second.addedCount).toBe(0);
+    expect(second.preservedCount).toBe(gate.topics.length);
+    expect(second.topics.length).toBe(gate.topics.length + 1);
+
+    const preservedTopic = second.topics.find((t) => t.packTopicKey === targetKey);
+    expect(preservedTopic.status).toBe("proficient");
+    expect(preservedTopic.hidden).toBe(true);
+    expect(preservedTopic.lastConfidence).toBe("high");
+    expect(preservedTopic.lastRevisedAt).toBe(350);
+    expect(preservedTopic.order).toBe(9);
+    expect(second.topics.find((t) => t.id === "custom-1").status).toBe("covered");
+
+    // Applying a second pack (CAT) preserves GATE topics AND custom topics
+    const cat = examPacks.getExamPackById("cat");
+    const third = core.applyExamPackTopics(second.topics, cat, 700);
+    expect(third.addedCount).toBe(cat.topics.length);
+    expect(third.topics.length).toBe(1 + gate.topics.length + cat.topics.length);
+    expect(third.topics.find((t) => t.packTopicKey === targetKey).status).toBe("proficient");
+    expect(third.topics.find((t) => t.id === "custom-1").name).toBe("My Custom Notes");
   });
 });

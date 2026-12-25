@@ -5211,6 +5211,117 @@
     };
   }
 
+  function applyExamPackTopics(existingTopics, pack, nowMs) {
+    const baseList = Array.isArray(existingTopics) ? existingTopics.slice() : [];
+    if (!pack || !Array.isArray(pack.topics)) {
+      return { topics: baseList, addedCount: 0, preservedCount: 0 };
+    }
+    const ts =
+      typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs >= 0
+        ? nowMs
+        : Date.now();
+
+    const indexByPackKey = Object.create(null);
+    const maxOrderBySubject = Object.create(null);
+
+    for (let i = 0; i < baseList.length; i += 1) {
+      const existing = baseList[i];
+      if (!existing || typeof existing !== "object") {
+        continue;
+      }
+      const subjKey = String(existing.subject || "").trim().toLowerCase();
+      const currOrder =
+        typeof existing.order === "number" && Number.isFinite(existing.order)
+          ? Math.floor(existing.order)
+          : -1;
+      if (
+        maxOrderBySubject[subjKey] === undefined ||
+        currOrder > maxOrderBySubject[subjKey]
+      ) {
+        maxOrderBySubject[subjKey] = currOrder;
+      }
+      if (typeof existing.packTopicKey === "string" && existing.packTopicKey.trim().length > 0) {
+        indexByPackKey[existing.packTopicKey.trim()] = i;
+      }
+    }
+
+    let addedCount = 0;
+    let preservedCount = 0;
+
+    for (let i = 0; i < pack.topics.length; i += 1) {
+      const raw = pack.topics[i];
+      if (!raw || typeof raw !== "object") {
+        continue;
+      }
+      const packKey =
+        typeof raw.packTopicKey === "string" ? raw.packTopicKey.trim() : "";
+      const subject = typeof raw.subject === "string" ? raw.subject.trim() : "";
+      const name = typeof raw.name === "string" ? raw.name.trim() : "";
+      if (packKey.length === 0 || subject.length === 0 || name.length === 0) {
+        continue;
+      }
+      const weightage =
+        typeof raw.weightage === "number" && Number.isFinite(raw.weightage)
+          ? Math.max(1, Math.min(5, Math.round(raw.weightage)))
+          : 3;
+
+      if (indexByPackKey[packKey] !== undefined) {
+        const idx = indexByPackKey[packKey];
+        const prev = baseList[idx];
+        const changed =
+          prev.name !== name || prev.subject !== subject || prev.weightage !== weightage;
+        baseList[idx] = changed
+          ? Object.assign({}, prev, {
+              name: name,
+              subject: subject,
+              weightage: weightage,
+              updatedAt: ts,
+            })
+          : prev;
+        preservedCount += 1;
+        continue;
+      }
+
+      if (baseList.length >= LIMITS.MAX_TOPICS) {
+        break;
+      }
+
+      const subjKey = subject.toLowerCase();
+      const nextOrder =
+        maxOrderBySubject[subjKey] === undefined ? 0 : maxOrderBySubject[subjKey] + 1;
+      maxOrderBySubject[subjKey] = nextOrder;
+
+      const created = normalizeTopic(
+        {
+          id: createUuid(),
+          subject: subject,
+          name: name,
+          status: DEFAULT_TOPIC_STATUS,
+          weightage: weightage,
+          order: nextOrder,
+          hidden: false,
+          packTopicKey: packKey,
+          lastRevisedAt: null,
+          lastConfidence: null,
+          createdAt: ts,
+          updatedAt: ts,
+        },
+        ts
+      );
+      if (created) {
+        indexByPackKey[packKey] = baseList.length;
+        baseList.push(created);
+        addedCount += 1;
+      }
+    }
+
+    return {
+      topics: baseList,
+      addedCount: addedCount,
+      preservedCount: preservedCount,
+    };
+  }
+
   function normalizeConfidenceLevel(rawConfidence) {
     if (typeof rawConfidence === "string") {
       const trimmed = rawConfidence.trim().toLowerCase();
@@ -5654,6 +5765,7 @@
     toggleTopicHidden: toggleTopicHidden,
     reorderTopicWithinSubject: reorderTopicWithinSubject,
     getSyllabusCoverageStats: getSyllabusCoverageStats,
+    applyExamPackTopics: applyExamPackTopics,
     normalizeConfidenceLevel: normalizeConfidenceLevel,
     formatConfidenceLabel: formatConfidenceLabel,
     syncTopicConfidenceFromSession: syncTopicConfidenceFromSession,

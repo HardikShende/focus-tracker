@@ -2923,7 +2923,14 @@ function clearExam() {
   renderKpiCards();
 }
 
-function commitExamPreset(plan) {
+function getExamPack(packId) {
+  if (!packId || !window.DFTExamPacks || typeof window.DFTExamPacks.getExamPackById !== "function") {
+    return null;
+  }
+  return window.DFTExamPacks.getExamPackById(packId);
+}
+
+function commitExamPreset(plan, packId) {
   state.exam = plan.exam;
   state.goalMinutes = plan.goalMinutes;
   state.labels = plan.labels.slice();
@@ -2934,6 +2941,37 @@ function commitExamPreset(plan) {
   saveLabels(state.labels);
   saveLabelTargets(state.labelTargets);
 
+  let toastMessage = "Applied " + state.exam.name;
+  const pack = getExamPack(packId);
+  if (pack) {
+    const packMerge = Core.applyExamPackTopics(state.topics, pack, Date.now());
+    state.topics = packMerge.topics;
+    state.activePackId = pack.id;
+    state.activePackVersion = pack.version;
+    persistPromise(
+      storageClient.saveTopics(packMerge.topics).then(function (ok) {
+        if (ok) broadcastSync("topics");
+        return ok;
+      })
+    );
+    persistPromise(
+      storageClient.saveSetting("activePackId", pack.id).then(function (ok) {
+        if (ok) broadcastSync("settings");
+        return ok;
+      })
+    );
+    persistPromise(
+      storageClient.saveSetting("activePackVersion", pack.version).then(function (ok) {
+        if (ok) broadcastSync("settings");
+        return ok;
+      })
+    );
+    toastMessage =
+      packMerge.addedCount > 0
+        ? "Applied " + state.exam.name + " · " + packMerge.addedCount + " topics added"
+        : "Applied " + state.exam.name + " · progress preserved";
+  }
+
   if (state.activeSession === null) {
     state.selectedLabel = state.labels[0];
   }
@@ -2943,7 +2981,7 @@ function commitExamPreset(plan) {
   elements.examClearButton.hidden = false;
   syncGoalPickerInputs();
   renderAll();
-  showToast("Applied " + state.exam.name, { durationMs: TOAST_INFO_DURATION_MS });
+  showToast(toastMessage, { durationMs: TOAST_INFO_DURATION_MS });
 }
 
 function applyExamPreset(presetConfig) {
@@ -2961,6 +2999,7 @@ function applyExamPreset(presetConfig) {
     return;
   }
 
+  const packId = presetConfig && typeof presetConfig.packId === "string" ? presetConfig.packId : null;
   closePresetsDialog();
 
   if (plan.unmatchedSessionSubjects.length > 0) {
@@ -2979,13 +3018,13 @@ function applyExamPreset(presetConfig) {
       confirmLabel: "Switch preset",
       destructive: false,
       onConfirm: function () {
-        commitExamPreset(plan);
+        commitExamPreset(plan, packId);
       },
     });
     return;
   }
 
-  commitExamPreset(plan);
+  commitExamPreset(plan, packId);
 }
 
 // ==========================================================================
@@ -3576,16 +3615,24 @@ function renderPresetsGrid() {
     meta.className = "preset-card-meta tabular-nums";
     meta.textContent = preset.name + " · " + Core.fmtHours(preset.goalMinutes * 60);
 
+    const pack = getExamPack(preset.id);
     const subjects = document.createElement("span");
     subjects.className = "preset-card-subjects";
     subjects.textContent = preset.subjects.join(", ");
 
     card.appendChild(title);
     card.appendChild(meta);
+    if (pack) {
+      const packMeta = document.createElement("span");
+      packMeta.className = "preset-card-pack-meta tabular-nums";
+      packMeta.textContent = pack.pattern + " · " + pack.topics.length + " topics";
+      card.appendChild(packMeta);
+    }
     card.appendChild(subjects);
 
     card.addEventListener("click", function () {
       applyExamPreset({
+        packId: pack ? pack.id : null,
         name: preset.name,
         goalMinutes: preset.goalMinutes,
         subjects: preset.subjects,
@@ -7399,6 +7446,8 @@ function renderSyllabusView() {
     labels: state.labels,
     topics: state.topics,
     revisionQueue: state.revisionQueue,
+    activePack: state.activePackId ? getExamPack(state.activePackId) : null,
+    onOpenExamPacks: openPresetsDialog,
     getSubjectInk: function (subjectName) {
       return Core.getSubjectInk(subjectName, state.labels);
     },
