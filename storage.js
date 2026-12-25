@@ -20,6 +20,24 @@
 
   const DB_NAME = "dft_db";
   const DB_VERSION = 1;
+  const IDB_BLOCKED_CODE = "IDB_BLOCKED";
+  const IDB_BLOCKED_MESSAGE =
+    "Database access is blocked by another open Cadence tab. Close other Cadence tabs and reload to load your saved data.";
+  const IDB_VERSION_CHANGE_MESSAGE =
+    "Cadence was updated in another tab. Reload this page to keep saving your data safely.";
+
+  function createBlockedError(message) {
+    const err = new Error(message || IDB_BLOCKED_MESSAGE);
+    err.name = "BlockedError";
+    err.code = IDB_BLOCKED_CODE;
+    return err;
+  }
+
+  function isBlockedError(error) {
+    return Boolean(
+      error && (error.code === IDB_BLOCKED_CODE || error.name === "BlockedError")
+    );
+  }
 
   const STORES = {
     SESSIONS: "sessions",
@@ -80,7 +98,11 @@
     });
   }
 
-  function openDatabase(indexedDBFactory) {
+  function openDatabase(indexedDBFactory, options) {
+    const opts = options || {};
+    const onVersionChange =
+      typeof opts.onVersionChange === "function" ? opts.onVersionChange : null;
+
     return new Promise(function (resolve, reject) {
       if (!indexedDBFactory || typeof indexedDBFactory.open !== "function") {
         reject(new Error("IndexedDB is unavailable."));
@@ -104,12 +126,23 @@
       };
 
       request.onsuccess = function () {
+        const openedDb = request.result;
         if (settled) {
-          request.result.close();
+          openedDb.close();
           return;
         }
         settled = true;
-        resolve(request.result);
+        openedDb.onversionchange = function () {
+          try {
+            openedDb.close();
+          } catch (error) {
+            // Ignore close errors during version change.
+          }
+          if (onVersionChange) {
+            onVersionChange(IDB_VERSION_CHANGE_MESSAGE, openedDb);
+          }
+        };
+        resolve(openedDb);
       };
 
       request.onerror = function () {
@@ -125,7 +158,7 @@
           return;
         }
         settled = true;
-        reject(new Error("IndexedDB open was blocked."));
+        reject(createBlockedError(IDB_BLOCKED_MESSAGE));
       };
     });
   }
@@ -230,6 +263,9 @@
         : function () {
             return new Date();
           };
+    const onVersionChangeCb =
+      typeof opts.onVersionChange === "function" ? opts.onVersionChange : null;
+    const onBlockedCb = typeof opts.onBlocked === "function" ? opts.onBlocked : null;
 
     let db = null;
     let backend = "localstorage";
@@ -307,20 +343,21 @@
     }
 
     function readFallbackSettings(validLabels) {
-      const rawSoundEnabled = safeReadLocalJson(DFTCore.STORAGE_KEYS.SOUND_ENABLED);
-      const rawAudioPrefs = safeReadLocalJson(DFTCore.STORAGE_KEYS.AUDIO_PREFS);
-      const rawMockTests = safeReadLocalJson(DFTCore.STORAGE_KEYS.MOCK_TESTS);
-      const rawRevisionQueue = safeReadLocalJson(DFTCore.STORAGE_KEYS.REVISION_QUEUE);
-      const rawExam = safeReadLocalJson("dft_exam");
-      const rawLabelTargets = safeReadLocalJson("dft_label_targets");
-      const rawTimerMode = safeReadLocalJson("dft_timer_mode", { allowRawString: true });
-      const rawCountdownMinutes = safeReadLocalJson("dft_countdown_minutes");
-      const rawOnboardingCompleted = safeReadLocalJson("dft_onboarding_completed");
-      const rawInstallBannerDismissed = safeReadLocalJson("dft_install_banner_dismissed");
-      const rawBreakSession = safeReadLocalJson("dft_break_session");
-      const rawSequenceSteps = safeReadLocalJson(DFTCore.STORAGE_KEYS.SEQUENCE_STEPS);
-      const rawLastStudyMode = safeReadLocalJson(DFTCore.STORAGE_KEYS.LAST_STUDY_MODE, { allowRawString: true });
-      const rawLastBackupAt = safeReadLocalJson(DFTCore.STORAGE_KEYS.LAST_BACKUP_AT, { allowRawString: true });
+      const keys = DFTCore.STORAGE_KEYS;
+      const rawSoundEnabled = safeReadLocalJson(keys.SOUND_ENABLED);
+      const rawAudioPrefs = safeReadLocalJson(keys.AUDIO_PREFS);
+      const rawMockTests = safeReadLocalJson(keys.MOCK_TESTS);
+      const rawRevisionQueue = safeReadLocalJson(keys.REVISION_QUEUE);
+      const rawExam = safeReadLocalJson(keys.EXAM);
+      const rawLabelTargets = safeReadLocalJson(keys.LABEL_TARGETS);
+      const rawTimerMode = safeReadLocalJson(keys.TIMER_MODE, { allowRawString: true });
+      const rawCountdownMinutes = safeReadLocalJson(keys.COUNTDOWN_MINUTES);
+      const rawOnboardingCompleted = safeReadLocalJson(keys.ONBOARDING_COMPLETED);
+      const rawInstallBannerDismissed = safeReadLocalJson(keys.INSTALL_BANNER_DISMISSED);
+      const rawBreakSession = safeReadLocalJson(keys.BREAK_SESSION);
+      const rawSequenceSteps = safeReadLocalJson(keys.SEQUENCE_STEPS);
+      const rawLastStudyMode = safeReadLocalJson(keys.LAST_STUDY_MODE, { allowRawString: true });
+      const rawLastBackupAt = safeReadLocalJson(keys.LAST_BACKUP_AT, { allowRawString: true });
 
       return {
         soundEnabled: DFTCore.normalizeSoundEnabled(rawSoundEnabled),
@@ -559,10 +596,65 @@
       let migrated = false;
 
       try {
-        db = await openDatabase(indexedDBFactory);
+        db = await openDatabase(indexedDBFactory, {
+          onVersionChange: function (message, closedDb) {
+            if (db === closedDb || db !== null) {
+              db = null;
+            }
+            backend = "blocked";
+            if (onVersionChangeCb) {
+              onVersionChangeCb(message);
+            }
+          },
+        });
         backend = "indexeddb";
       } catch (error) {
         db = null;
+        if (isBlockedError(error)) {
+          backend = "blocked";
+          const blockedMessage = error.message || IDB_BLOCKED_MESSAGE;
+          if (onBlockedCb) {
+            onBlockedCb(blockedMessage);
+          }
+          const defaultLabels = DFTCore.DEFAULT_LABELS.slice();
+          return {
+            backend: backend,
+            blocked: true,
+            migrated: false,
+            warnings: [blockedMessage],
+            data: {
+              labels: defaultLabels,
+              goalMinutes: DFTCore.DEFAULT_GOAL_MINUTES,
+              sessions: [],
+              activeSession: null,
+              theme: getSavedTheme() || "dark",
+              keepAwake: true,
+              soundEnabled: true,
+              audioPrefs: DFTCore.normalizeAudioPrefs(null),
+              mockTests: [],
+              revisionQueue: [],
+              exam: null,
+              labelTargets: {},
+              timerMode: "stopwatch",
+              countdownMinutes: DFTCore.DEFAULT_COUNTDOWN_MINUTES,
+              sequenceSteps: DFTCore.normalizeSequenceSteps(
+                undefined,
+                defaultLabels,
+                defaultLabels[0]
+              ),
+              lastStudyMode: DFTCore.DEFAULT_STUDY_MODE,
+              lastBackupAt: null,
+              breakSession: null,
+              onboardingCompleted: false,
+              installBannerDismissed: false,
+              hasLegacyData: false,
+              meta: {
+                schemaVersion: DFTCore.SCHEMA_VERSION,
+                migratedFromLocalStorageAt: null,
+              },
+            },
+          };
+        }
         const lsWritable = canUseLocalStorage();
         backend = lsWritable ? "localstorage" : "memory";
         if (backend === "memory") {
@@ -662,6 +754,11 @@
             labelTargets: {},
             timerMode: "stopwatch",
             countdownMinutes: DFTCore.DEFAULT_COUNTDOWN_MINUTES,
+            sequenceSteps: DFTCore.normalizeSequenceSteps(
+              undefined,
+              migratedData.labels,
+              migratedData.labels[0]
+            ),
             lastStudyMode: DFTCore.DEFAULT_STUDY_MODE,
             lastBackupAt: null,
             breakSession: null,
@@ -689,6 +786,9 @@
     }
 
     async function getSessions() {
+      if (backend === "blocked") {
+        return [];
+      }
       if (backend === "indexeddb" && db) {
         const tx = db.transaction([STORES.SESSIONS], "readonly");
         const raw = await requestToPromise(tx.objectStore(STORES.SESSIONS).getAll());
@@ -705,6 +805,9 @@
     }
 
     async function putSession(session) {
+      if (backend === "blocked") {
+        return false;
+      }
       if (backend === "indexeddb" && db) {
         const tx = db.transaction([STORES.SESSIONS], "readwrite");
         const done = transactionToPromise(tx);
@@ -721,6 +824,9 @@
     }
 
     async function deleteSession(sessionId) {
+      if (backend === "blocked") {
+        return false;
+      }
       if (backend === "indexeddb" && db) {
         const tx = db.transaction([STORES.SESSIONS], "readwrite");
         const done = transactionToPromise(tx);
@@ -736,6 +842,9 @@
     }
 
     async function replaceAllSessions(sessions) {
+      if (backend === "blocked") {
+        return false;
+      }
       if (backend === "indexeddb" && db) {
         const tx = db.transaction([STORES.SESSIONS], "readwrite");
         const done = transactionToPromise(tx);
@@ -751,6 +860,9 @@
     }
 
     async function getLabels() {
+      if (backend === "blocked") {
+        return DFTCore.DEFAULT_LABELS.slice();
+      }
       if (backend === "indexeddb" && db) {
         const tx = db.transaction([STORES.LABELS], "readonly");
         const record = await requestToPromise(tx.objectStore(STORES.LABELS).get(LABELS_RECORD_ID));
@@ -768,6 +880,9 @@
     }
 
     async function saveLabels(labels) {
+      if (backend === "blocked") {
+        return false;
+      }
       if (backend === "indexeddb" && db) {
         const tx = db.transaction([STORES.LABELS], "readwrite");
         const done = transactionToPromise(tx);
@@ -782,9 +897,43 @@
     }
 
     async function getSettings() {
+      if (backend === "blocked") {
+        const defaultLabels = DFTCore.DEFAULT_LABELS.slice();
+        return {
+          goalMinutes: DFTCore.DEFAULT_GOAL_MINUTES,
+          theme: getSavedTheme() || "dark",
+          keepAwake: true,
+          soundEnabled: true,
+          audioPrefs: DFTCore.normalizeAudioPrefs(null),
+          mockTests: [],
+          revisionQueue: [],
+          exam: null,
+          labelTargets: {},
+          timerMode: "stopwatch",
+          countdownMinutes: DFTCore.DEFAULT_COUNTDOWN_MINUTES,
+          sequenceSteps: DFTCore.normalizeSequenceSteps(
+            undefined,
+            defaultLabels,
+            defaultLabels[0]
+          ),
+          lastStudyMode: DFTCore.DEFAULT_STUDY_MODE,
+          lastBackupAt: null,
+          breakSession: null,
+          onboardingCompleted: false,
+          installBannerDismissed: false,
+        };
+      }
       if (backend === "indexeddb" && db) {
-        const tx = db.transaction([STORES.SETTINGS], "readonly");
-        const records = await requestToPromise(tx.objectStore(STORES.SETTINGS).getAll());
+        const tx = db.transaction([STORES.SETTINGS, STORES.LABELS], "readonly");
+        const results = await Promise.all([
+          requestToPromise(tx.objectStore(STORES.SETTINGS).getAll()),
+          requestToPromise(tx.objectStore(STORES.LABELS).get(LABELS_RECORD_ID)),
+        ]);
+        const records = results[0] || [];
+        const labelsRecord = results[1];
+        const validLabels = labelsRecord
+          ? DFTCore.normalizeLabels(labelsRecord.items).labels
+          : DFTCore.DEFAULT_LABELS.slice();
         const map = Object.create(null);
         for (let i = 0; i < records.length; i += 1) {
           map[records[i].key] = records[i].value;
@@ -798,10 +947,14 @@
           mockTests: normalizeMockTestsList(map.mockTests),
           revisionQueue: normalizeRevisionList(map.revisionQueue),
           exam: DFTCore.normalizeExam(map.exam),
-          labelTargets: DFTCore.normalizeLabelTargets(map.labelTargets),
+          labelTargets: DFTCore.normalizeLabelTargets(map.labelTargets, validLabels),
           timerMode: DFTCore.normalizeTimerMode(map.timerMode),
           countdownMinutes: DFTCore.normalizeCountdownMinutes(map.countdownMinutes),
-          sequenceSteps: DFTCore.normalizeSequenceSteps(map.sequenceSteps),
+          sequenceSteps: DFTCore.normalizeSequenceSteps(
+            map.sequenceSteps,
+            validLabels,
+            validLabels[0]
+          ),
           lastStudyMode: DFTCore.normalizeSessionMode(map.lastStudyMode) || DFTCore.DEFAULT_STUDY_MODE,
           lastBackupAt: typeof map.lastBackupAt === "string" && map.lastBackupAt.trim().length > 0 ? map.lastBackupAt.trim() : null,
           breakSession: DFTCore.normalizeBreakSession(map.breakSession),
@@ -812,7 +965,8 @@
         };
       }
       if (backend === "memory") {
-        const fallbackSettings = readFallbackSettings();
+        const memLabels = DFTCore.normalizeLabels(memoryStore[DFTCore.STORAGE_KEYS.LABELS]).labels;
+        const fallbackSettings = readFallbackSettings(memLabels);
         return {
           goalMinutes: DFTCore.normalizeGoalMinutes(memoryStore[DFTCore.STORAGE_KEYS.GOAL_MINUTES]).goalMinutes,
           theme: DFTCore.normalizeThemePreference(memoryStore[DFTCore.STORAGE_KEYS.THEME]),
@@ -837,7 +991,7 @@
       const data = DFTCore.migrateLegacyLocalStorageSnapshot(legacyRead.snapshot, {
         crypto: cryptoObj,
       });
-      const fallbackSettings = readFallbackSettings();
+      const fallbackSettings = readFallbackSettings(data.labels);
       return {
         goalMinutes: data.goalMinutes,
         theme: data.theme,
@@ -863,6 +1017,9 @@
     }
 
     async function saveSetting(key, value) {
+      if (backend === "blocked") {
+        return false;
+      }
       if (key === "theme") {
         mirrorThemeToLocalStorage(localStorageObj, value);
       }
@@ -877,70 +1034,71 @@
         return true;
       }
 
+      const keys = DFTCore.STORAGE_KEYS;
       if (key === "goalMinutes") {
-        return safeWriteLocalJson(DFTCore.STORAGE_KEYS.GOAL_MINUTES, value);
+        return safeWriteLocalJson(keys.GOAL_MINUTES, value);
       }
       if (key === "keepAwake") {
-        return safeWriteLocalJson(DFTCore.STORAGE_KEYS.KEEP_AWAKE, Boolean(value));
+        return safeWriteLocalJson(keys.KEEP_AWAKE, Boolean(value));
       }
       if (key === "soundEnabled") {
-        return safeWriteLocalJson(DFTCore.STORAGE_KEYS.SOUND_ENABLED, Boolean(value));
+        return safeWriteLocalJson(keys.SOUND_ENABLED, Boolean(value));
       }
       if (key === "audioPrefs") {
-        return safeWriteLocalJson(DFTCore.STORAGE_KEYS.AUDIO_PREFS, DFTCore.normalizeAudioPrefs(value));
+        return safeWriteLocalJson(keys.AUDIO_PREFS, DFTCore.normalizeAudioPrefs(value));
       }
       if (key === "mockTests") {
-        return safeWriteLocalJson(DFTCore.STORAGE_KEYS.MOCK_TESTS, normalizeMockTestsList(value));
+        return safeWriteLocalJson(keys.MOCK_TESTS, normalizeMockTestsList(value));
       }
       if (key === "revisionQueue") {
-        return safeWriteLocalJson(DFTCore.STORAGE_KEYS.REVISION_QUEUE, normalizeRevisionList(value));
+        return safeWriteLocalJson(keys.REVISION_QUEUE, normalizeRevisionList(value));
       }
       if (key === "exam") {
         const normalizedExam = DFTCore.normalizeExam(value);
         if (normalizedExam === null) {
-          return safeRemoveLocal("dft_exam");
+          return safeRemoveLocal(keys.EXAM);
         }
-        return safeWriteLocalJson("dft_exam", normalizedExam);
+        return safeWriteLocalJson(keys.EXAM, normalizedExam);
       }
       if (key === "labelTargets") {
-        return safeWriteLocalJson("dft_label_targets", DFTCore.normalizeLabelTargets(value));
+        return safeWriteLocalJson(keys.LABEL_TARGETS, DFTCore.normalizeLabelTargets(value));
       }
       if (key === "timerMode") {
-        return safeWriteLocalJson("dft_timer_mode", DFTCore.normalizeTimerMode(value));
+        return safeWriteLocalJson(keys.TIMER_MODE, DFTCore.normalizeTimerMode(value));
       }
       if (key === "countdownMinutes") {
-        return safeWriteLocalJson("dft_countdown_minutes", DFTCore.normalizeCountdownMinutes(value));
+        return safeWriteLocalJson(keys.COUNTDOWN_MINUTES, DFTCore.normalizeCountdownMinutes(value));
       }
       if (key === "sequenceSteps") {
         return safeWriteLocalJson(
-          DFTCore.STORAGE_KEYS.SEQUENCE_STEPS,
+          keys.SEQUENCE_STEPS,
           DFTCore.normalizeSequenceSteps(value)
         );
       }
       if (key === "lastStudyMode") {
         return safeWriteLocalJson(
-          DFTCore.STORAGE_KEYS.LAST_STUDY_MODE,
+          keys.LAST_STUDY_MODE,
           DFTCore.normalizeSessionMode(value) || DFTCore.DEFAULT_STUDY_MODE
         );
       }
       if (key === "lastBackupAt") {
         if (typeof value !== "string" || value.trim().length === 0) {
-          return safeRemoveLocal(DFTCore.STORAGE_KEYS.LAST_BACKUP_AT);
+          return safeRemoveLocal(keys.LAST_BACKUP_AT);
         }
-        return safeWriteLocalJson(DFTCore.STORAGE_KEYS.LAST_BACKUP_AT, value.trim());
+        return safeWriteLocalJson(keys.LAST_BACKUP_AT, value.trim());
       }
       if (key === "breakSession") {
         const normalizedBreak = DFTCore.normalizeBreakSession(value);
         if (normalizedBreak === null) {
-          return safeRemoveLocal("dft_break_session");
+          return safeRemoveLocal(keys.BREAK_SESSION);
         }
-        return safeWriteLocalJson("dft_break_session", normalizedBreak);
+        return safeWriteLocalJson(keys.BREAK_SESSION, normalizedBreak);
       }
       if (key === "onboardingCompleted") {
-        return safeWriteLocalJson("dft_onboarding_completed", Boolean(value));
+        return safeWriteLocalJson(keys.ONBOARDING_COMPLETED, Boolean(value));
       }
       if (key === "installBannerDismissed") {
-        return safeWriteLocalJson("dft_install_banner_dismissed", Boolean(value));
+        return safeWriteLocalJson(keys.INSTALL_BANNER_DISMISSED, Boolean(value));
       }
       if (key === "theme") {
         return true;
@@ -949,12 +1107,18 @@
     }
 
     async function getActiveSession() {
+      if (backend === "blocked") {
+        return null;
+      }
       if (backend === "indexeddb" && db) {
         const tx = db.transaction([STORES.ACTIVE_SESSION], "readonly");
         const record = await requestToPromise(
           tx.objectStore(STORES.ACTIVE_SESSION).get(ACTIVE_SESSION_RECORD_ID)
         );
         return record ? DFTCore.normalizeActiveSession(record.value) : null;
+      }
+      if (backend === "memory") {
+        return DFTCore.normalizeActiveSession(memoryStore[DFTCore.STORAGE_KEYS.ACTIVE_SESSION]);
       }
       const legacyRead = readLegacyLocalStorageSnapshot(localStorageObj);
       return DFTCore.migrateLegacyLocalStorageSnapshot(legacyRead.snapshot, {
@@ -963,6 +1127,9 @@
     }
 
     async function saveActiveSession(session) {
+      if (backend === "blocked") {
+        return false;
+      }
       if (backend === "indexeddb" && db) {
         const tx = db.transaction([STORES.ACTIVE_SESSION], "readwrite");
         const done = transactionToPromise(tx);
@@ -990,6 +1157,9 @@
     }
 
     async function importData(payload) {
+      if (backend === "blocked") {
+        return false;
+      }
       if (backend === "indexeddb" && db) {
         const tx = db.transaction([STORES.SESSIONS, STORES.LABELS, STORES.SETTINGS], "readwrite");
         const done = transactionToPromise(tx);
@@ -1038,31 +1208,119 @@
             value: normalizeRevisionList(payload.revisionQueue),
           });
         }
+        if (payload.sequenceSteps !== undefined) {
+          settingsStore.put({
+            key: "sequenceSteps",
+            value: DFTCore.normalizeSequenceSteps(
+              payload.sequenceSteps,
+              payload.labels,
+              payload.labels[0]
+            ),
+          });
+        }
+        if (payload.timerMode !== undefined) {
+          settingsStore.put({
+            key: "timerMode",
+            value: DFTCore.normalizeTimerMode(payload.timerMode),
+          });
+        }
+        if (payload.countdownMinutes !== undefined) {
+          settingsStore.put({
+            key: "countdownMinutes",
+            value: DFTCore.normalizeCountdownMinutes(payload.countdownMinutes),
+          });
+        }
+        if (payload.lastStudyMode !== undefined) {
+          settingsStore.put({
+            key: "lastStudyMode",
+            value: DFTCore.normalizeSessionMode(payload.lastStudyMode) || DFTCore.DEFAULT_STUDY_MODE,
+          });
+        }
+        if (payload.audioPrefs !== undefined) {
+          settingsStore.put({
+            key: "audioPrefs",
+            value: DFTCore.normalizeAudioPrefs(payload.audioPrefs),
+          });
+        }
+        if (payload.soundEnabled !== undefined) {
+          settingsStore.put({
+            key: "soundEnabled",
+            value: DFTCore.normalizeSoundEnabled(payload.soundEnabled),
+          });
+        }
+        if (payload.keepAwake !== undefined) {
+          settingsStore.put({
+            key: "keepAwake",
+            value: DFTCore.normalizeKeepAwake(payload.keepAwake),
+          });
+        }
+        if (payload.theme !== undefined) {
+          const normalizedTheme = DFTCore.normalizeThemePreference(payload.theme);
+          settingsStore.put({
+            key: "theme",
+            value: normalizedTheme,
+          });
+          mirrorThemeToLocalStorage(localStorageObj, normalizedTheme);
+        }
 
         await done;
         return true;
       }
 
-      const okLabels = safeWriteLocalJson(DFTCore.STORAGE_KEYS.LABELS, payload.labels);
-      const okGoal = safeWriteLocalJson(DFTCore.STORAGE_KEYS.GOAL_MINUTES, payload.goalMinutes);
-      const okSessions = safeWriteLocalJson(DFTCore.STORAGE_KEYS.SESSIONS, payload.sessions);
-      safeWriteLocalJson("dft_onboarding_completed", true);
+      const keys = DFTCore.STORAGE_KEYS;
+      const okLabels = safeWriteLocalJson(keys.LABELS, payload.labels);
+      const okGoal = safeWriteLocalJson(keys.GOAL_MINUTES, payload.goalMinutes);
+      const okSessions = safeWriteLocalJson(keys.SESSIONS, payload.sessions);
+      safeWriteLocalJson(keys.ONBOARDING_COMPLETED, true);
       if (payload.exam !== undefined) {
         const normalizedExam = DFTCore.normalizeExam(payload.exam);
         if (normalizedExam === null) {
-          safeRemoveLocal("dft_exam");
+          safeRemoveLocal(keys.EXAM);
         } else {
-          safeWriteLocalJson("dft_exam", normalizedExam);
+          safeWriteLocalJson(keys.EXAM, normalizedExam);
         }
       }
       if (payload.labelTargets !== undefined) {
-        safeWriteLocalJson("dft_label_targets", DFTCore.normalizeLabelTargets(payload.labelTargets, payload.labels));
+        safeWriteLocalJson(keys.LABEL_TARGETS, DFTCore.normalizeLabelTargets(payload.labelTargets, payload.labels));
       }
       if (payload.mockTests !== undefined) {
-        safeWriteLocalJson(DFTCore.STORAGE_KEYS.MOCK_TESTS, normalizeMockTestsList(payload.mockTests));
+        safeWriteLocalJson(keys.MOCK_TESTS, normalizeMockTestsList(payload.mockTests));
       }
       if (payload.revisionQueue !== undefined) {
-        safeWriteLocalJson(DFTCore.STORAGE_KEYS.REVISION_QUEUE, normalizeRevisionList(payload.revisionQueue));
+        safeWriteLocalJson(keys.REVISION_QUEUE, normalizeRevisionList(payload.revisionQueue));
+      }
+      if (payload.sequenceSteps !== undefined) {
+        safeWriteLocalJson(
+          keys.SEQUENCE_STEPS,
+          DFTCore.normalizeSequenceSteps(payload.sequenceSteps, payload.labels, payload.labels[0])
+        );
+      }
+      if (payload.timerMode !== undefined) {
+        safeWriteLocalJson(keys.TIMER_MODE, DFTCore.normalizeTimerMode(payload.timerMode));
+      }
+      if (payload.countdownMinutes !== undefined) {
+        safeWriteLocalJson(
+          keys.COUNTDOWN_MINUTES,
+          DFTCore.normalizeCountdownMinutes(payload.countdownMinutes)
+        );
+      }
+      if (payload.lastStudyMode !== undefined) {
+        safeWriteLocalJson(
+          keys.LAST_STUDY_MODE,
+          DFTCore.normalizeSessionMode(payload.lastStudyMode) || DFTCore.DEFAULT_STUDY_MODE
+        );
+      }
+      if (payload.audioPrefs !== undefined) {
+        safeWriteLocalJson(keys.AUDIO_PREFS, DFTCore.normalizeAudioPrefs(payload.audioPrefs));
+      }
+      if (payload.soundEnabled !== undefined) {
+        safeWriteLocalJson(keys.SOUND_ENABLED, DFTCore.normalizeSoundEnabled(payload.soundEnabled));
+      }
+      if (payload.keepAwake !== undefined) {
+        safeWriteLocalJson(keys.KEEP_AWAKE, DFTCore.normalizeKeepAwake(payload.keepAwake));
+      }
+      if (payload.theme !== undefined) {
+        mirrorThemeToLocalStorage(localStorageObj, DFTCore.normalizeThemePreference(payload.theme));
       }
       return okLabels && okGoal && okSessions;
     }
@@ -1114,6 +1372,9 @@
       if (backend === "indexeddb") {
         return "idb";
       }
+      if (backend === "blocked") {
+        return "blocked";
+      }
       if (backend === "localstorage") {
         return "localStorage";
       }
@@ -1153,11 +1414,13 @@
   return {
     DB_NAME: DB_NAME,
     DB_VERSION: DB_VERSION,
+    IDB_BLOCKED_CODE: IDB_BLOCKED_CODE,
     STORES: STORES,
     LABELS_RECORD_ID: LABELS_RECORD_ID,
     ACTIVE_SESSION_RECORD_ID: ACTIVE_SESSION_RECORD_ID,
     applySchemaMigrations: applySchemaMigrations,
     openDatabase: openDatabase,
+    isBlockedError: isBlockedError,
     requestPersistentStorage: requestPersistentStorage,
     createStorageClient: createStorageClient,
   };

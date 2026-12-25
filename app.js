@@ -442,6 +442,20 @@ const storageClient = Storage.createStorageClient({
   indexedDB: window.indexedDB,
   localStorage: window.localStorage,
   crypto: window.crypto,
+  onVersionChange: function (message) {
+    addStorageWarning(
+      message ||
+        "Cadence was updated in another tab. Reload this page to keep saving your data safely."
+    );
+    renderStorageWarning();
+  },
+  onBlocked: function (message) {
+    addStorageWarning(
+      message ||
+        "Database access is blocked by another open Cadence tab. Close other Cadence tabs and reload to load your saved data."
+    );
+    renderStorageWarning();
+  },
 });
 
 // Cross-tab synchronization (feature-detected, never clobbers an active timer).
@@ -1119,11 +1133,17 @@ function saveInstallBannerDismissed(dismissed) {
 }
 
 function saveSequenceSteps(steps) {
-  return persistPromise(storageClient.saveSetting("sequenceSteps", steps));
+  return persistPromise(storageClient.saveSetting("sequenceSteps", steps).then(function (ok) {
+    if (ok) broadcastSync("sequenceSteps");
+    return ok;
+  }));
 }
 
 function saveBreakSession(breakSession) {
-  return persistPromise(storageClient.saveSetting("breakSession", breakSession));
+  return persistPromise(storageClient.saveSetting("breakSession", breakSession).then(function (ok) {
+    if (ok) broadcastSync("breakSession");
+    return ok;
+  }));
 }
 
 function saveLastStudyMode(mode) {
@@ -2929,6 +2949,14 @@ function exportBackupJson() {
       labelTargets: state.labelTargets,
       mockTests: state.mockTests,
       revisionQueue: state.revisionQueue,
+      sequenceSteps: state.sequenceSteps,
+      timerMode: state.timerMode,
+      countdownMinutes: state.countdownMinutes,
+      lastStudyMode: state.lastStudyMode,
+      audioPrefs: state.audioPrefs,
+      soundEnabled: state.soundEnabled,
+      keepAwake: state.keepAwake,
+      theme: state.themePreference,
       exportedAt: exportedAtIso,
       crypto: window.crypto,
     });
@@ -3029,6 +3057,14 @@ function handleImportFileChange(event) {
         labelTargets: state.labelTargets,
         mockTests: state.mockTests,
         revisionQueue: state.revisionQueue,
+        sequenceSteps: state.sequenceSteps,
+        timerMode: state.timerMode,
+        countdownMinutes: state.countdownMinutes,
+        lastStudyMode: state.lastStudyMode,
+        audioPrefs: state.audioPrefs,
+        soundEnabled: state.soundEnabled,
+        keepAwake: state.keepAwake,
+        theme: state.themePreference,
       },
       validation
     );
@@ -3051,19 +3087,75 @@ function handleImportFileChange(event) {
       message: summary,
       confirmLabel: "Merge",
       destructive: false,
-      onConfirm: function () {
-        const merged = Core.mergeImportedBackup(
-          {
-            labels: state.labels,
-            goalMinutes: state.goalMinutes,
-            sessions: state.sessions,
-            exam: state.exam,
-            labelTargets: state.labelTargets,
-            mockTests: state.mockTests,
-            revisionQueue: state.revisionQueue,
-          },
-          validation
-        );
+      onConfirm: async function () {
+        if (storageClient.getBackend() === "blocked") {
+          setFeedback(
+            elements.backupFeedback,
+            "Database access is blocked by another tab. Close other tabs and reload before importing.",
+            "error"
+          );
+          return;
+        }
+
+        let currentForMerge = {
+          labels: state.labels,
+          goalMinutes: state.goalMinutes,
+          sessions: state.sessions,
+          exam: state.exam,
+          labelTargets: state.labelTargets,
+          mockTests: state.mockTests,
+          revisionQueue: state.revisionQueue,
+          sequenceSteps: state.sequenceSteps,
+          timerMode: state.timerMode,
+          countdownMinutes: state.countdownMinutes,
+          lastStudyMode: state.lastStudyMode,
+          audioPrefs: state.audioPrefs,
+          soundEnabled: state.soundEnabled,
+          keepAwake: state.keepAwake,
+          theme: state.themePreference,
+        };
+
+        try {
+          const fresh = await Promise.all([
+            storageClient.getSessions(),
+            storageClient.getLabels(),
+            storageClient.getSettings(),
+          ]);
+          const freshSessions = Array.isArray(fresh[0]) ? fresh[0] : state.sessions;
+          const freshLabels =
+            Array.isArray(fresh[1]) && fresh[1].length > 0 ? fresh[1] : state.labels;
+          const freshSettings = fresh[2] || {};
+          currentForMerge = {
+            labels: freshLabels,
+            goalMinutes: Core.normalizeGoalMinutes(freshSettings.goalMinutes).goalMinutes,
+            sessions: freshSessions,
+            exam: Core.normalizeExam(freshSettings.exam),
+            labelTargets: Core.normalizeLabelTargets(freshSettings.labelTargets, freshLabels),
+            mockTests: Array.isArray(freshSettings.mockTests)
+              ? freshSettings.mockTests
+              : state.mockTests,
+            revisionQueue: Array.isArray(freshSettings.revisionQueue)
+              ? freshSettings.revisionQueue
+              : state.revisionQueue,
+            sequenceSteps: Core.normalizeSequenceSteps(
+              freshSettings.sequenceSteps,
+              freshLabels,
+              freshLabels[0]
+            ),
+            timerMode: Core.normalizeTimerMode(freshSettings.timerMode),
+            countdownMinutes: Core.normalizeCountdownMinutes(freshSettings.countdownMinutes),
+            lastStudyMode:
+              Core.normalizeSessionMode(freshSettings.lastStudyMode) || Core.DEFAULT_STUDY_MODE,
+            audioPrefs: Core.normalizeAudioPrefs(freshSettings.audioPrefs),
+            soundEnabled: Core.normalizeSoundEnabled(freshSettings.soundEnabled),
+            keepAwake: Core.normalizeKeepAwake(freshSettings.keepAwake),
+            theme: Core.normalizeThemePreference(freshSettings.theme),
+          };
+        } catch (error) {
+          console.warn("Could not reload latest state before backup import:", error);
+        }
+
+        const merged = Core.mergeImportedBackup(currentForMerge, validation);
         state.labels = merged.labels;
         state.goalMinutes = merged.goalMinutes;
         state.sessions = merged.sessions;
@@ -3072,6 +3164,24 @@ function handleImportFileChange(event) {
         state.labelTargets = merged.labelTargets;
         state.mockTests = merged.mockTests;
         state.revisionQueue = merged.revisionQueue;
+        state.sequenceSteps = merged.sequenceSteps;
+        if (state.activeSession === null && state.breakSession === null) {
+          state.timerMode = merged.timerMode;
+        }
+        state.countdownMinutes = merged.countdownMinutes;
+        state.lastStudyMode = merged.lastStudyMode;
+        state.audioPrefs = merged.audioPrefs;
+        state.soundEnabled = merged.soundEnabled;
+        state.keepAwake = merged.keepAwake;
+        if (merged.theme !== state.themePreference) {
+          state.themePreference = merged.theme;
+          if (merged.theme === "light" || merged.theme === "dark") {
+            document.documentElement.setAttribute("data-theme", merged.theme);
+          } else {
+            document.documentElement.removeAttribute("data-theme");
+          }
+          updateThemeColorMeta();
+        }
 
         if (state.activeSession === null) {
           ensureValidSelectedLabel();
@@ -3080,8 +3190,8 @@ function handleImportFileChange(event) {
         syncGoalPickerInputs();
         renderAll();
 
-        storageClient
-          .importData({
+        try {
+          const ok = await storageClient.importData({
             labels: state.labels,
             goalMinutes: state.goalMinutes,
             sessions: state.sessions,
@@ -3089,25 +3199,31 @@ function handleImportFileChange(event) {
             labelTargets: state.labelTargets,
             mockTests: state.mockTests,
             revisionQueue: state.revisionQueue,
-          })
-          .then(function (ok) {
-            if (ok) {
-              broadcastSync("import");
-              state.storageWarnings = [];
-              renderStorageWarning();
-              const msg =
-                merged.addedCount === 0 && merged.skippedDuplicateCount > 0
-                  ? "No new sessions (" + merged.skippedDuplicateCount + " already saved)."
-                  : "Imported " + formatSessionCount(merged.addedCount) + ".";
-              setFeedback(elements.backupFeedback, msg, "success");
-            } else {
-              setFeedback(elements.backupFeedback, "Could not save all imported data.", "error");
-            }
-          })
-          .catch(function (error) {
-            console.warn("Could not save imported backup:", error);
-            setFeedback(elements.backupFeedback, "Could not save all imported data.", "error");
+            sequenceSteps: merged.sequenceSteps,
+            timerMode: merged.timerMode,
+            countdownMinutes: merged.countdownMinutes,
+            lastStudyMode: merged.lastStudyMode,
+            audioPrefs: merged.audioPrefs,
+            soundEnabled: merged.soundEnabled,
+            keepAwake: merged.keepAwake,
+            theme: merged.theme,
           });
+          if (ok) {
+            broadcastSync("import");
+            state.storageWarnings = [];
+            renderStorageWarning();
+            const msg =
+              merged.addedCount === 0 && merged.skippedDuplicateCount > 0
+                ? "No new sessions (" + merged.skippedDuplicateCount + " already saved)."
+                : "Imported " + formatSessionCount(merged.addedCount) + ".";
+            setFeedback(elements.backupFeedback, msg, "success");
+          } else {
+            setFeedback(elements.backupFeedback, "Could not save all imported data.", "error");
+          }
+        } catch (error) {
+          console.warn("Could not save imported backup:", error);
+          setFeedback(elements.backupFeedback, "Could not save all imported data.", "error");
+        }
       },
     });
   };
@@ -4178,9 +4294,11 @@ function renderStorageBackupStatus() {
   const storageLabel =
     backend === "indexeddb"
       ? "IndexedDB"
-      : backend === "memory"
-        ? "In-memory (temporary)"
-        : "localStorage fallback";
+      : backend === "blocked"
+        ? "Blocked (reload required)"
+        : backend === "memory"
+          ? "In-memory (temporary)"
+          : "localStorage fallback";
 
   let backupLabel = "Never";
   if (state.lastBackupAt) {

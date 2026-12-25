@@ -32,6 +32,13 @@
     SEQUENCE_STEPS: "dft_sequence_steps",
     LAST_STUDY_MODE: "dft_last_study_mode",
     LAST_BACKUP_AT: "dft_last_backup_at",
+    EXAM: "dft_exam",
+    LABEL_TARGETS: "dft_label_targets",
+    TIMER_MODE: "dft_timer_mode",
+    COUNTDOWN_MINUTES: "dft_countdown_minutes",
+    ONBOARDING_COMPLETED: "dft_onboarding_completed",
+    INSTALL_BANNER_DISMISSED: "dft_install_banner_dismissed",
+    BREAK_SESSION: "dft_break_session",
   };
 
   const DEFAULT_LABELS = ["General"];
@@ -3485,6 +3492,14 @@
       labelTargets: labelTargets,
       mockTests: normalizedMocks,
       revisionQueue: normalizedRevisions,
+      sequenceSteps: normalizeSequenceSteps(opts.sequenceSteps, labels, labels[0]),
+      timerMode: normalizeTimerMode(opts.timerMode),
+      countdownMinutes: normalizeCountdownMinutes(opts.countdownMinutes),
+      lastStudyMode: normalizeSessionMode(opts.lastStudyMode) || DEFAULT_STUDY_MODE,
+      audioPrefs: normalizeAudioPrefs(opts.audioPrefs),
+      soundEnabled: normalizeSoundEnabled(opts.soundEnabled),
+      keepAwake: normalizeKeepAwake(opts.keepAwake),
+      theme: normalizeThemePreference(opts.theme),
     };
   }
 
@@ -3505,9 +3520,18 @@
     if (
       typeof parsed.goalMinutes !== "number" ||
       !Number.isInteger(parsed.goalMinutes) ||
-      parsed.goalMinutes < 1
+      parsed.goalMinutes < LIMITS.MIN_GOAL_MINUTES ||
+      parsed.goalMinutes > LIMITS.MAX_GOAL_MINUTES
     ) {
-      return { valid: false, error: "goalMinutes must be a whole number of at least 1." };
+      return {
+        valid: false,
+        error:
+          "goalMinutes must be a whole number between " +
+          LIMITS.MIN_GOAL_MINUTES +
+          " and " +
+          LIMITS.MAX_GOAL_MINUTES +
+          ".",
+      };
     }
 
     if (!Array.isArray(parsed.labels) || parsed.labels.length === 0) {
@@ -3622,6 +3646,108 @@
       }
     }
 
+    // Optional v4 preference & workflow fields (absent in older v1–v4 backups)
+    const hasSequenceStepsField =
+      parsed.sequenceSteps !== undefined && parsed.sequenceSteps !== null;
+    let cleanSequenceSteps = null;
+    if (hasSequenceStepsField) {
+      if (!Array.isArray(parsed.sequenceSteps)) {
+        return { valid: false, error: "sequenceSteps must be an array." };
+      }
+      cleanSequenceSteps = normalizeSequenceSteps(
+        parsed.sequenceSteps,
+        cleanLabels,
+        cleanLabels[0]
+      );
+    }
+
+    const hasTimerModeField = parsed.timerMode !== undefined && parsed.timerMode !== null;
+    let cleanTimerMode = null;
+    if (hasTimerModeField) {
+      if (
+        typeof parsed.timerMode !== "string" ||
+        VALID_TIMER_MODES.indexOf(parsed.timerMode.trim().toLowerCase()) === -1
+      ) {
+        return { valid: false, error: "timerMode must be stopwatch, countdown, or sequence." };
+      }
+      cleanTimerMode = normalizeTimerMode(parsed.timerMode);
+    }
+
+    const hasCountdownMinutesField =
+      parsed.countdownMinutes !== undefined && parsed.countdownMinutes !== null;
+    let cleanCountdownMinutes = null;
+    if (hasCountdownMinutesField) {
+      if (
+        typeof parsed.countdownMinutes !== "number" ||
+        !Number.isInteger(parsed.countdownMinutes) ||
+        parsed.countdownMinutes < LIMITS.MIN_BLOCK_MINUTES ||
+        parsed.countdownMinutes > LIMITS.MAX_BLOCK_MINUTES
+      ) {
+        return {
+          valid: false,
+          error:
+            "countdownMinutes must be a whole number between " +
+            LIMITS.MIN_BLOCK_MINUTES +
+            " and " +
+            LIMITS.MAX_BLOCK_MINUTES +
+            ".",
+        };
+      }
+      cleanCountdownMinutes = parsed.countdownMinutes;
+    }
+
+    const hasLastStudyModeField =
+      parsed.lastStudyMode !== undefined && parsed.lastStudyMode !== null;
+    let cleanLastStudyMode = null;
+    if (hasLastStudyModeField) {
+      const normalizedLastMode = normalizeSessionMode(parsed.lastStudyMode);
+      if (!normalizedLastMode) {
+        return { valid: false, error: "lastStudyMode must be learn, revise, or practice." };
+      }
+      cleanLastStudyMode = normalizedLastMode;
+    }
+
+    const hasAudioPrefsField = parsed.audioPrefs !== undefined && parsed.audioPrefs !== null;
+    let cleanAudioPrefs = null;
+    if (hasAudioPrefsField) {
+      if (typeof parsed.audioPrefs !== "object" || Array.isArray(parsed.audioPrefs)) {
+        return { valid: false, error: "audioPrefs must be an object." };
+      }
+      cleanAudioPrefs = normalizeAudioPrefs(parsed.audioPrefs);
+    }
+
+    const hasSoundEnabledField =
+      parsed.soundEnabled !== undefined && parsed.soundEnabled !== null;
+    let cleanSoundEnabled = null;
+    if (hasSoundEnabledField) {
+      if (typeof parsed.soundEnabled !== "boolean") {
+        return { valid: false, error: "soundEnabled must be a boolean." };
+      }
+      cleanSoundEnabled = parsed.soundEnabled;
+    }
+
+    const hasKeepAwakeField = parsed.keepAwake !== undefined && parsed.keepAwake !== null;
+    let cleanKeepAwake = null;
+    if (hasKeepAwakeField) {
+      if (typeof parsed.keepAwake !== "boolean") {
+        return { valid: false, error: "keepAwake must be a boolean." };
+      }
+      cleanKeepAwake = parsed.keepAwake;
+    }
+
+    const hasThemeField = parsed.theme !== undefined && parsed.theme !== null;
+    let cleanTheme = null;
+    if (hasThemeField) {
+      if (
+        parsed.theme !== "light" &&
+        parsed.theme !== "dark" &&
+        parsed.theme !== "system"
+      ) {
+        return { valid: false, error: "theme must be light, dark, or system." };
+      }
+      cleanTheme = parsed.theme;
+    }
+
     return {
       valid: true,
       data: {
@@ -3633,11 +3759,27 @@
         labelTargets: cleanLabelTargets,
         mockTests: cleanMockTests,
         revisionQueue: cleanRevisionQueue,
+        sequenceSteps: cleanSequenceSteps,
+        timerMode: cleanTimerMode,
+        countdownMinutes: cleanCountdownMinutes,
+        lastStudyMode: cleanLastStudyMode,
+        audioPrefs: cleanAudioPrefs,
+        soundEnabled: cleanSoundEnabled,
+        keepAwake: cleanKeepAwake,
+        theme: cleanTheme,
       },
       hasExam: hasExamField && cleanExam !== null,
       hasLabelTargets: hasLabelTargetsField,
       hasMockTests: hasMockTestsField,
       hasRevisionQueue: hasRevisionQueueField,
+      hasSequenceSteps: hasSequenceStepsField,
+      hasTimerMode: hasTimerModeField,
+      hasCountdownMinutes: hasCountdownMinutesField,
+      hasLastStudyMode: hasLastStudyModeField,
+      hasAudioPrefs: hasAudioPrefsField,
+      hasSoundEnabled: hasSoundEnabledField,
+      hasKeepAwake: hasKeepAwakeField,
+      hasTheme: hasThemeField,
       sessionMeta: sessionMeta,
       assignedIdCount: assignedIdCount,
     };
@@ -3778,6 +3920,31 @@
       ? mergeById(current.revisionQueue, importedData.revisionQueue)
       : { items: Array.isArray(current.revisionQueue) ? current.revisionQueue.slice() : [], addedCount: 0 };
 
+    const mergedSequenceSteps = validationResult.hasSequenceSteps
+      ? normalizeSequenceSteps(importedData.sequenceSteps, mergedLabels, mergedLabels[0])
+      : normalizeSequenceSteps(current.sequenceSteps, mergedLabels, mergedLabels[0]);
+    const mergedTimerMode = validationResult.hasTimerMode
+      ? normalizeTimerMode(importedData.timerMode)
+      : normalizeTimerMode(current.timerMode);
+    const mergedCountdownMinutes = validationResult.hasCountdownMinutes
+      ? normalizeCountdownMinutes(importedData.countdownMinutes)
+      : normalizeCountdownMinutes(current.countdownMinutes);
+    const mergedLastStudyMode = validationResult.hasLastStudyMode
+      ? normalizeSessionMode(importedData.lastStudyMode) || DEFAULT_STUDY_MODE
+      : normalizeSessionMode(current.lastStudyMode) || DEFAULT_STUDY_MODE;
+    const mergedAudioPrefs = validationResult.hasAudioPrefs
+      ? normalizeAudioPrefs(importedData.audioPrefs)
+      : normalizeAudioPrefs(current.audioPrefs);
+    const mergedSoundEnabled = validationResult.hasSoundEnabled
+      ? normalizeSoundEnabled(importedData.soundEnabled)
+      : normalizeSoundEnabled(current.soundEnabled);
+    const mergedKeepAwake = validationResult.hasKeepAwake
+      ? normalizeKeepAwake(importedData.keepAwake)
+      : normalizeKeepAwake(current.keepAwake);
+    const mergedTheme = validationResult.hasTheme
+      ? normalizeThemePreference(importedData.theme)
+      : normalizeThemePreference(current.theme);
+
     return {
       goalMinutes: importedData.goalMinutes,
       labels: mergedLabels,
@@ -3786,6 +3953,14 @@
       labelTargets: mergedLabelTargets,
       mockTests: mockMerge.items,
       revisionQueue: revMerge.items,
+      sequenceSteps: mergedSequenceSteps,
+      timerMode: mergedTimerMode,
+      countdownMinutes: mergedCountdownMinutes,
+      lastStudyMode: mergedLastStudyMode,
+      audioPrefs: mergedAudioPrefs,
+      soundEnabled: mergedSoundEnabled,
+      keepAwake: mergedKeepAwake,
+      theme: mergedTheme,
       addedCount: sessionMerge.addedCount,
       addedMocksCount: mockMerge.addedCount,
       addedRevisionsCount: revMerge.addedCount,

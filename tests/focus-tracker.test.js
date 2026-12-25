@@ -345,10 +345,26 @@ describe("Backup export, validation, migration & duplicate-free import", () => {
       "labelTargets",
       "mockTests",
       "revisionQueue",
+      "sequenceSteps",
+      "timerMode",
+      "countdownMinutes",
+      "lastStudyMode",
+      "audioPrefs",
+      "soundEnabled",
+      "keepAwake",
+      "theme",
     ]);
     expect(payload.version).toBe(4);
     expect(payload.mockTests).toEqual([]);
     expect(payload.revisionQueue).toEqual([]);
+    expect(payload.timerMode).toBe("stopwatch");
+    expect(payload.countdownMinutes).toBe(core.DEFAULT_COUNTDOWN_MINUTES);
+    expect(payload.lastStudyMode).toBe(core.DEFAULT_STUDY_MODE);
+    expect(payload.audioPrefs).toEqual(core.DEFAULT_AUDIO_PREFS);
+    expect(payload.soundEnabled).toBe(true);
+    expect(payload.keepAwake).toBe(true);
+    expect(payload.theme).toBe("dark");
+    expect(payload.sequenceSteps.length).toBeGreaterThan(0);
     expect(payload.exportedAt).toBe("2026-12-20T14:00:00.000Z");
     expect(payload.goalMinutes).toBe(75);
     expect(payload.labels).toEqual(["Coding", "Study"]);
@@ -1454,7 +1470,7 @@ describe("v2-redesign fixes: presets, fallback parity, startedAtOriginal, midnig
     expect(settings1.keepAwake).toBe(false);
     expect(settings1.soundEnabled).toBe(false);
     expect(settings1.exam).toEqual({ name: "GATE CS", date: "2027-05-22" });
-    expect(settings1.labelTargets).toEqual({ DBMS: 240, OS: 300, Ghost: 120 });
+    expect(settings1.labelTargets).toEqual({ DBMS: 240, OS: 300 });
     expect(settings1.timerMode).toBe("countdown");
     expect(settings1.countdownMinutes).toBe(90);
     expect(settings1.onboardingCompleted).toBe(true);
@@ -3424,5 +3440,395 @@ describe("Pass 1: Exam-Aware Priority Engine (getRecommendedPlan & buildAutoSequ
     });
     expect(forcedWeek.scope).toBe("week");
     expect(forcedWeek.totalSeconds).toBe(120 * 60);
+  });
+});
+
+describe("DB upgrade safety, storage fixes & backup completeness", () => {
+  it("closes IndexedDB on versionchange, blocks split-brain fallback writes, and notifies callback", async () => {
+    const idb = new IDBFactory();
+    const versionChangeMessages = [];
+    const client = storage.createStorageClient({
+      indexedDB: idb,
+      localStorage: createMemoryLocalStorage(),
+      onVersionChange: (msg) => versionChangeMessages.push(msg),
+    });
+
+    const initRes = await client.init();
+    expect(initRes.backend).toBe("indexeddb");
+
+    // Capture the underlying DB connection via a second open using a higher version?
+    // Simulate directly via storage.openDatabase so we can trigger onversionchange deterministically.
+    const opened = await storage.openDatabase(idb, {
+      onVersionChange: (msg) => versionChangeMessages.push(msg),
+    });
+    let closed = false;
+    const origClose = opened.close.bind(opened);
+    opened.close = () => {
+      closed = true;
+      origClose();
+    };
+    opened.onversionchange();
+    expect(closed).toBe(true);
+    expect(versionChangeMessages.length).toBe(1);
+    expect(versionChangeMessages[0]).toMatch(/Reload/i);
+    client.close();
+  });
+
+  it("sets backend to blocked when openDatabase hits onversionchange inside createStorageClient", async () => {
+    let capturedDb = null;
+    const fakeStore = {
+      getAll: () => {
+        const req = { result: [], onsuccess: null, onerror: null };
+        queueMicrotask(() => req.onsuccess && req.onsuccess());
+        return req;
+      },
+      get: () => {
+        const req = { result: undefined, onsuccess: null, onerror: null };
+        queueMicrotask(() => req.onsuccess && req.onsuccess());
+        return req;
+      },
+      put: () => {},
+    };
+    const fakeTx = {
+      objectStore: () => fakeStore,
+      oncomplete: null,
+      onerror: null,
+      onabort: null,
+    };
+    const fakeIdb = {
+      open: () => {
+        const req = {
+          result: null,
+          onsuccess: null,
+          onerror: null,
+          onupgradeneeded: null,
+          onblocked: null,
+        };
+        capturedDb = {
+          closed: false,
+          onversionchange: null,
+          objectStoreNames: { contains: () => true },
+          close() {
+            this.closed = true;
+          },
+          transaction: () => {
+            queueMicrotask(() => fakeTx.oncomplete && fakeTx.oncomplete());
+            return fakeTx;
+          },
+        };
+        req.result = capturedDb;
+        queueMicrotask(() => req.onsuccess && req.onsuccess());
+        return req;
+      },
+    };
+    const ls = createMemoryLocalStorage();
+    const notices = [];
+    const client = storage.createStorageClient({
+      indexedDB: fakeIdb,
+      localStorage: ls,
+      onVersionChange: (msg) => notices.push(msg),
+    });
+
+    const initRes = await client.init();
+    expect(initRes.backend).toBe("indexeddb");
+    expect(typeof capturedDb.onversionchange).toBe("function");
+
+    capturedDb.onversionchange();
+    expect(capturedDb.closed).toBe(true);
+    expect(notices).toHaveLength(1);
+    expect(client.getBackend()).toBe("blocked");
+    expect(client.getMode()).toBe("blocked");
+
+    // Subsequent writes must NOT silently fall back to localStorage.
+    const saved = await client.putSession({
+      id: "should-not-write",
+      date: "2026-12-25",
+      label: "Math",
+      durationSeconds: 600,
+      createdAt: 1,
+    });
+    expect(saved).toBe(false);
+    expect(ls.getItem(core.STORAGE_KEYS.SESSIONS)).toBeNull();
+  });
+
+  it("surfaces a blocked error on onblocked instead of falling back to localStorage or memory", async () => {
+    const ls = createMemoryLocalStorage();
+    ls.setItem(core.STORAGE_KEYS.SESSIONS, JSON.stringify([]));
+    const blockedNotices = [];
+    const blockedIdb = {
+      open: () => {
+        const req = {
+          onsuccess: null,
+          onerror: null,
+          onupgradeneeded: null,
+          onblocked: null,
+        };
+        queueMicrotask(() => req.onblocked && req.onblocked());
+        return req;
+      },
+    };
+
+    const client = storage.createStorageClient({
+      indexedDB: blockedIdb,
+      localStorage: ls,
+      onBlocked: (msg) => blockedNotices.push(msg),
+    });
+
+    const res = await client.init();
+    expect(res.backend).toBe("blocked");
+    expect(res.blocked).toBe(true);
+    expect(client.getMode()).toBe("blocked");
+    expect(blockedNotices).toHaveLength(1);
+    expect(res.warnings[0]).toMatch(/Close other Cadence tabs and reload/i);
+
+    // Must refuse writes rather than splitting data into localStorage.
+    expect(await client.saveLabels(["Nope"])).toBe(false);
+    expect(ls.getItem(core.STORAGE_KEYS.LABELS)).toBeNull();
+    expect(await client.saveSetting("goalMinutes", 180)).toBe(false);
+    expect(ls.getItem(core.STORAGE_KEYS.GOAL_MINUTES)).toBeNull();
+    expect(await client.importData({ labels: ["Nope"], goalMinutes: 60, sessions: [] })).toBe(false);
+    expect(await client.saveActiveSession({ label: "Math", status: "paused", startedAt: null, elapsedBeforePauseMs: 5000 })).toBe(false);
+    expect(await client.getActiveSession()).toBeNull();
+  });
+
+  it("reads activeSession from memoryStore in memory backend and passes validLabels in getSettings()", async () => {
+    const securityError = () => {
+      const err = new Error("Blocked");
+      err.name = "SecurityError";
+      throw err;
+    };
+    const blockedIdb = { open: securityError };
+    const blockedLs = {
+      getItem: securityError,
+      setItem: securityError,
+      removeItem: securityError,
+      key: securityError,
+      get length() {
+        securityError();
+      },
+    };
+
+    const memClient = storage.createStorageClient({
+      indexedDB: blockedIdb,
+      localStorage: blockedLs,
+    });
+    const memInit = await memClient.init();
+    expect(memInit.backend).toBe("memory");
+
+    const active = {
+      label: "Physics",
+      status: "paused",
+      startedAt: null,
+      elapsedBeforePauseMs: 12000,
+      mode: "learn",
+    };
+    await memClient.saveLabels(["Physics"]);
+    await memClient.saveActiveSession(active);
+    await memClient.saveSetting("labelTargets", { Physics: 300, Orphan: 180 });
+    await memClient.saveSetting("sequenceSteps", [
+      { id: "s1", type: "study", minutes: 30, label: "Orphan" },
+    ]);
+
+    expect(await memClient.getActiveSession()).toEqual(active);
+    const memSettings = await memClient.getSettings();
+    expect(memSettings.labelTargets).toEqual({ Physics: 300 });
+    expect(memSettings.sequenceSteps[0].label).toBe("Physics");
+
+    // Same validLabels guarantee in IndexedDB getSettings()
+    const idb = new IDBFactory();
+    const idbClient = storage.createStorageClient({
+      indexedDB: idb,
+      localStorage: createMemoryLocalStorage(),
+    });
+    const idbInit = await idbClient.init();
+    expect(idbInit.migrated).toBe(true);
+    expect(Array.isArray(idbInit.data.sequenceSteps)).toBe(true);
+    expect(idbInit.data.sequenceSteps.length).toBeGreaterThan(0);
+
+    await idbClient.saveLabels(["Polity"]);
+    await idbClient.saveSetting("labelTargets", { Polity: 240, Removed: 120 });
+    await idbClient.saveSetting("sequenceSteps", [
+      { id: "s2", type: "study", minutes: 45, label: "Removed" },
+    ]);
+    const idbSettings = await idbClient.getSettings();
+    expect(idbSettings.labelTargets).toEqual({ Polity: 240 });
+    expect(idbSettings.sequenceSteps[0].label).toBe("Polity");
+    idbClient.close();
+  });
+
+  it("enforces goalMinutes 15..960 validation alignment in validateAndMigrateBackup()", () => {
+    const makeBackup = (goalMinutes) => ({
+      version: 4,
+      goalMinutes,
+      labels: ["Math"],
+      sessions: [],
+    });
+
+    expect(core.validateAndMigrateBackup(makeBackup(1)).valid).toBe(false);
+    expect(core.validateAndMigrateBackup(makeBackup(14)).valid).toBe(false);
+    expect(core.validateAndMigrateBackup(makeBackup(961)).valid).toBe(false);
+    expect(core.validateAndMigrateBackup(makeBackup(15)).valid).toBe(true);
+    expect(core.validateAndMigrateBackup(makeBackup(960)).valid).toBe(true);
+  });
+
+  it("round-trips newly included settings in v4 backups and preserves local settings on older v4 imports", async () => {
+    const customSteps = [
+      { id: "seq-1", type: "study", minutes: 40, label: "Algorithms" },
+      { id: "seq-2", type: "break", minutes: 8 },
+      { id: "seq-3", type: "study", minutes: 35, label: "DBMS" },
+    ];
+    const exported = core.buildBackupPayload({
+      goalMinutes: 240,
+      labels: ["Algorithms", "DBMS"],
+      sessions: [
+        { id: "b-1", date: "2026-12-24", label: "Algorithms", durationSeconds: 2400, createdAt: 100 },
+      ],
+      sequenceSteps: customSteps,
+      timerMode: "sequence",
+      countdownMinutes: 90,
+      lastStudyMode: "practice",
+      audioPrefs: { mode: "rain", volume: 0.7, autoPause: false },
+      soundEnabled: false,
+      keepAwake: false,
+      theme: "light",
+      exportedAt: "2026-12-25T10:00:00.000Z",
+    });
+
+    expect(exported.version).toBe(4);
+    const validation = core.validateAndMigrateBackup(exported);
+    expect(validation.valid).toBe(true);
+    expect(validation.hasSequenceSteps).toBe(true);
+    expect(validation.hasTimerMode).toBe(true);
+    expect(validation.hasCountdownMinutes).toBe(true);
+    expect(validation.hasLastStudyMode).toBe(true);
+    expect(validation.hasAudioPrefs).toBe(true);
+    expect(validation.hasSoundEnabled).toBe(true);
+    expect(validation.hasKeepAwake).toBe(true);
+    expect(validation.hasTheme).toBe(true);
+
+    const merged = core.mergeImportedBackup(
+      { labels: ["General"], goalMinutes: 60, sessions: [] },
+      validation
+    );
+    expect(merged.sequenceSteps).toEqual(customSteps);
+    expect(merged.timerMode).toBe("sequence");
+    expect(merged.countdownMinutes).toBe(90);
+    expect(merged.lastStudyMode).toBe("practice");
+    expect(merged.audioPrefs).toEqual({ mode: "rain", volume: 0.7, autoPause: false });
+    expect(merged.soundEnabled).toBe(false);
+    expect(merged.keepAwake).toBe(false);
+    expect(merged.theme).toBe("light");
+
+    // Persist through IndexedDB importData() and verify reopen
+    const idb = new IDBFactory();
+    const ls = createMemoryLocalStorage();
+    const c1 = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    await c1.init();
+    await c1.importData(merged);
+    c1.close();
+
+    const c2 = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    const reopened = await c2.init();
+    expect(reopened.data.sequenceSteps).toEqual(customSteps);
+    expect(reopened.data.timerMode).toBe("sequence");
+    expect(reopened.data.countdownMinutes).toBe(90);
+    expect(reopened.data.lastStudyMode).toBe("practice");
+    expect(reopened.data.audioPrefs).toEqual({ mode: "rain", volume: 0.7, autoPause: false });
+    expect(reopened.data.soundEnabled).toBe(false);
+    expect(reopened.data.keepAwake).toBe(false);
+    expect(reopened.data.theme).toBe("light");
+    expect(ls.getItem(core.STORAGE_KEYS.THEME)).toBe("light");
+    c2.close();
+
+    // Importing an older v4 backup that omits all 8 fields preserves current local settings
+    const olderV4 = {
+      version: 4,
+      exportedAt: "2026-12-20T09:00:00.000Z",
+      goalMinutes: 180,
+      labels: ["Algorithms"],
+      sessions: [
+        { id: "old-s1", date: "2026-12-19", label: "Algorithms", durationSeconds: 1800, createdAt: 50 },
+      ],
+      exam: null,
+      labelTargets: {},
+      mockTests: [],
+      revisionQueue: [],
+    };
+    const oldValidation = core.validateAndMigrateBackup(olderV4);
+    expect(oldValidation.valid).toBe(true);
+    expect(oldValidation.hasSequenceSteps).toBe(false);
+    expect(oldValidation.hasTimerMode).toBe(false);
+    expect(oldValidation.hasAudioPrefs).toBe(false);
+    expect(oldValidation.hasTheme).toBe(false);
+
+    const preserved = core.mergeImportedBackup(reopened.data, oldValidation);
+    expect(preserved.sessions).toHaveLength(2);
+    expect(preserved.sequenceSteps).toEqual(customSteps);
+    expect(preserved.timerMode).toBe("sequence");
+    expect(preserved.countdownMinutes).toBe(90);
+    expect(preserved.lastStudyMode).toBe("practice");
+    expect(preserved.audioPrefs).toEqual({ mode: "rain", volume: 0.7, autoPause: false });
+    expect(preserved.soundEnabled).toBe(false);
+    expect(preserved.keepAwake).toBe(false);
+    expect(preserved.theme).toBe("light");
+  });
+
+  it("preserves a session written to storage after initial load when merging backup import against fresh storage", async () => {
+    const idb = new IDBFactory();
+    const ls = createMemoryLocalStorage();
+    const tab1 = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    const tab2 = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
+    await tab1.init();
+    await tab2.init();
+
+    const initialSession = {
+      id: "tab1-initial",
+      date: "2026-12-24",
+      label: "Math",
+      durationSeconds: 1800,
+      createdAt: 100,
+    };
+    await tab1.saveLabels(["Math"]);
+    await tab1.putSession(initialSession);
+
+    // Tab 2 saves a newer session AFTER Tab 1 loaded initial state.
+    const concurrentSession = {
+      id: "tab2-concurrent",
+      date: "2026-12-25",
+      label: "Math",
+      durationSeconds: 2400,
+      createdAt: 200,
+    };
+    await tab2.putSession(concurrentSession);
+
+    const incomingBackup = core.validateAndMigrateBackup({
+      version: 4,
+      goalMinutes: 120,
+      labels: ["Math", "OS"],
+      sessions: [
+        { id: "backup-s1", date: "2026-12-23", label: "OS", durationSeconds: 3000, createdAt: 50 },
+      ],
+    });
+    expect(incomingBackup.valid).toBe(true);
+
+    // Re-read fresh storage state right before merging (matching app.js onConfirm).
+    const freshSessions = await tab1.getSessions();
+    const freshLabels = await tab1.getLabels();
+    const freshSettings = await tab1.getSettings();
+    const merged = core.mergeImportedBackup(
+      {
+        sessions: freshSessions,
+        labels: freshLabels,
+        ...freshSettings,
+      },
+      incomingBackup
+    );
+    await tab1.importData(merged);
+
+    const finalSessions = await tab1.getSessions();
+    const ids = finalSessions.map((s) => s.id).sort();
+    expect(ids).toEqual(["backup-s1", "tab1-initial", "tab2-concurrent"]);
+    tab1.close();
+    tab2.close();
   });
 });
