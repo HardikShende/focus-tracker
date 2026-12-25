@@ -554,27 +554,27 @@ test("post-session confidence rating persists across reload and offline modal su
   await page.locator("#finish-timer-button").click();
 
   await expect(page.locator("#block-complete-panel")).toBeVisible();
-  await expect(page.locator("#stamp-confidence-label")).toHaveText("Rate your confidence");
-  await expect(page.locator('[data-confidence="low"]')).toHaveText("Low");
-  await expect(page.locator('[data-confidence="moderate"]')).toHaveText("Moderate");
-  await expect(page.locator('[data-confidence="high"]')).toHaveText("High");
+  await expect(page.locator("#stamp-confidence-label")).toHaveText("Clarity");
+  await expect(page.locator('[data-confidence="low"]')).toHaveText("Unclear");
+  await expect(page.locator('[data-confidence="moderate"]')).toHaveText("Partial");
+  await expect(page.locator('[data-confidence="high"]')).toHaveText("Clear");
 
-  // Toggle Moderate on
+  // Toggle Partial on
   await page.locator('[data-confidence="moderate"]').click();
   await expect(page.locator('[data-confidence="moderate"]')).toHaveAttribute("aria-pressed", "true");
   await page.locator("#block-complete-done-button").click();
 
-  // Reload and confirm Moderate persisted in Study Log and timed session stays delete-only
+  // Reload and confirm Partial persisted in Study Log and timed session stays delete-only
   await page.reload();
   await dismissOnboardingIfVisible(page);
   await page.locator('[data-nav="insights"]').first().click();
   await page.locator('[data-insights-tab="log"]').click();
   const timedRow = page.locator("#study-log-groups .session-row").first();
-  await expect(timedRow).toContainText("Moderate");
+  await expect(timedRow).toContainText("Partial");
   await expect(timedRow.locator(".session-action-btn")).toHaveCount(0);
   await expect(timedRow.locator(".session-delete-btn")).toHaveCount(1);
 
-  // Log an offline session with High confidence and verify edit can switch it to Low
+  // Log an offline session with Clear clarity and verify edit can switch it to Unclear
   await page.locator("#log-session-button").click();
   await page.locator("#manual-session-minutes").fill("30");
   await page.locator("#manual-session-note").fill("Confidence offline test");
@@ -583,10 +583,94 @@ test("post-session confidence rating persists across reload and offline modal su
   await page.locator("#manual-session-save-button").click();
 
   const offlineRow = page.locator("#study-log-groups .session-row", { hasText: "Confidence offline test" });
-  await expect(offlineRow).toContainText("High");
+  await expect(offlineRow).toContainText("Clear");
   await offlineRow.locator(".session-action-btn").click();
   await expect(page.locator('[data-manual-confidence="high"]')).toHaveAttribute("aria-pressed", "true");
   await page.locator('[data-manual-confidence="low"]').click();
   await page.locator("#manual-session-save-button").click();
-  await expect(offlineRow).toContainText("Low");
+  await expect(offlineRow).toContainText("Unclear");
+});
+
+test("nav tabs show Today/Syllabus/Progress/Profile and Syllabus tracker persists add, status, reorder, and hide/unhide", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await dismissOnboardingIfVisible(page);
+
+  // Desktop nav shows 4 tabs in exact order with zero overflow
+  const desktopNavLabels = await page.locator(".top-nav-links .nav-item").allTextContents();
+  expect(desktopNavLabels).toEqual(["Today", "Syllabus", "Progress", "Profile"]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  // Switch to Syllabus tab
+  await page.locator('.top-nav-links [data-nav="syllabus"]').click();
+  await expect(page.locator("#syllabus-heading")).toHaveText("Syllabus");
+  await expect(page.locator("#syllabus-coverage-summary")).toHaveText("0 / 0 covered · 0%");
+
+  // Add two topics under General
+  await page.locator("#syllabus-topic-input").fill("Linear Algebra");
+  await page.locator("#syllabus-add-btn").click();
+  await page.locator("#syllabus-topic-input").fill("Probability");
+  await page.locator("#syllabus-add-btn").click();
+  await expect(page.locator("#syllabus-coverage-summary")).toHaveText("0 / 2 covered · 0%");
+
+  // Change Linear Algebra status: Covered -> Proficient
+  const laRow = page.locator(".syllabus-topic-row", { hasText: "Linear Algebra" });
+  await laRow.locator('[data-topic-status="covered"]').click();
+  await expect(laRow.locator('[data-topic-status="covered"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#syllabus-coverage-summary")).toHaveText("1 / 2 covered · 50%");
+  await laRow.locator('[data-topic-status="proficient"]').click();
+  await expect(laRow.locator('[data-topic-status="proficient"]')).toHaveAttribute("aria-pressed", "true");
+
+  // Reorder Probability up above Linear Algebra
+  const probRow = page.locator(".syllabus-topic-row", { hasText: "Probability" });
+  await probRow.locator('button:has-text("↑")').click();
+  const namesAfterReorder = await page.locator(".syllabus-topic-name").allTextContents();
+  expect(namesAfterReorder).toEqual(["Probability", "Linear Algebra"]);
+
+  // Hide Probability and wait for IndexedDB commit before reloading
+  await page.locator(".syllabus-topic-row", { hasText: "Probability" }).locator(".syllabus-hide-btn").click();
+  await expect(page.locator(".syllabus-topic-row")).toHaveCount(1);
+  await expect(page.locator("#syllabus-show-hidden-btn")).toHaveText("Show hidden (1)");
+  await expect(page.locator("#syllabus-coverage-summary")).toHaveText("1 / 1 covered · 100%");
+  await expect
+    .poll(() => page.evaluate(() => new Promise((resolve) => {
+      const openRequest = indexedDB.open("dft_db");
+      openRequest.onerror = () => resolve(false);
+      openRequest.onsuccess = () => {
+        const database = openRequest.result;
+        const request = database.transaction("topics", "readonly").objectStore("topics").getAll();
+        request.onsuccess = () => {
+          database.close();
+          const prob = (request.result || []).find((t) => t.name === "Probability");
+          resolve(Boolean(prob && prob.hidden === true));
+        };
+        request.onerror = () => {
+          database.close();
+          resolve(false);
+        };
+      };
+    })))
+    .toBe(true);
+
+  // Reload and confirm order, status, and hidden count persisted
+  await page.reload();
+  await dismissOnboardingIfVisible(page);
+  await page.locator('.top-nav-links [data-nav="syllabus"]').click();
+  await expect(page.locator("#syllabus-show-hidden-btn")).toHaveText("Show hidden (1)");
+  await expect(page.locator(".syllabus-topic-row", { hasText: "Linear Algebra" }).locator('[data-topic-status="proficient"]')).toHaveAttribute("aria-pressed", "true");
+
+  // Show hidden and unhide Probability
+  await page.locator("#syllabus-show-hidden-btn").click();
+  await expect(page.locator(".syllabus-topic-row")).toHaveCount(2);
+  await page.locator(".syllabus-topic-row", { hasText: "Probability" }).locator(".syllabus-hide-btn").click();
+  await expect(page.locator("#syllabus-show-hidden-btn")).toHaveCount(0);
+  const namesAfterUnhide = await page.locator(".syllabus-topic-name").allTextContents();
+  expect(namesAfterUnhide).toEqual(["Probability", "Linear Algebra"]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  // Mobile 390x844: 4 bottom tabs and Syllabus view have zero horizontal overflow
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobileNavLabels = await page.locator(".tab-bar .tab-item span").allTextContents();
+  expect(mobileNavLabels).toEqual(["Today", "Syllabus", "Progress", "Profile"]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

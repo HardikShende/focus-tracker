@@ -59,11 +59,16 @@
 
   const VALID_TOPIC_STATUSES = ["not_covered", "covered", "proficient"];
   const DEFAULT_TOPIC_STATUS = "not_covered";
+  const TOPIC_STATUS_LABELS = {
+    not_covered: "Not Covered",
+    covered: "Covered",
+    proficient: "Proficient",
+  };
   const VALID_CONFIDENCE_LEVELS = ["low", "moderate", "high"];
   const CONFIDENCE_LABELS = {
-    low: "Low",
-    moderate: "Moderate",
-    high: "High",
+    low: "Unclear",
+    moderate: "Partial",
+    high: "Clear",
   };
   const VALID_PLANNED_ITEM_STATUSES = ["planned", "done", "moved"];
   const DEFAULT_PLANNED_ITEM_STATUS = "planned";
@@ -3504,7 +3509,7 @@
   }
 
   function sessionsToCsv(sessions) {
-    const header = "date,start_time,end_time,subject,mode,source,duration_minutes,note,Confidence";
+    const header = "date,start_time,end_time,subject,mode,source,duration_minutes,note,Clarity";
     const rows = [header];
     const list = Array.isArray(sessions) ? sessions.slice() : [];
 
@@ -4960,6 +4965,252 @@
     return DEFAULT_TOPIC_STATUS;
   }
 
+  function formatTopicStatus(status) {
+    const clean = normalizeTopicStatus(status);
+    return TOPIC_STATUS_LABELS[clean] || TOPIC_STATUS_LABELS[DEFAULT_TOPIC_STATUS];
+  }
+
+  function createTopicRecord(existingTopics, input, nowMs) {
+    const list = Array.isArray(existingTopics) ? existingTopics : [];
+    const data = input && typeof input === "object" ? input : {};
+    const subject = typeof data.subject === "string" ? data.subject.trim() : "";
+    if (subject.length === 0) {
+      return { ok: false, error: "Choose a subject." };
+    }
+    if (subject.length > LIMITS.MAX_SUBJECT_LENGTH) {
+      return {
+        ok: false,
+        error: "Subject name must be " + LIMITS.MAX_SUBJECT_LENGTH + " characters or fewer.",
+      };
+    }
+    const name = typeof data.name === "string" ? data.name.trim() : "";
+    if (name.length === 0) {
+      return { ok: false, error: "Enter a topic name." };
+    }
+    if (name.length > LIMITS.MAX_TOPIC_NAME_LENGTH) {
+      return {
+        ok: false,
+        error: "Topic name must be " + LIMITS.MAX_TOPIC_NAME_LENGTH + " characters or fewer.",
+      };
+    }
+    if (list.length >= LIMITS.MAX_TOPICS) {
+      return { ok: false, error: "Maximum of " + LIMITS.MAX_TOPICS + " topics reached." };
+    }
+
+    const subjectKey = subject.toLowerCase();
+    const nameKey = name.toLowerCase();
+    let maxOrder = -1;
+    for (let i = 0; i < list.length; i += 1) {
+      const item = list[i];
+      if (!item || typeof item.subject !== "string") {
+        continue;
+      }
+      if (item.subject.trim().toLowerCase() !== subjectKey) {
+        continue;
+      }
+      if (typeof item.order === "number" && Number.isFinite(item.order) && item.order > maxOrder) {
+        maxOrder = Math.floor(item.order);
+      }
+      if (!item.hidden && String(item.name || "").trim().toLowerCase() === nameKey) {
+        return { ok: false, error: "That topic already exists in " + subject + "." };
+      }
+    }
+
+    const ts =
+      typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs >= 0
+        ? nowMs
+        : Date.now();
+    let weightage = 3;
+    if (typeof data.weightage === "number" && Number.isFinite(data.weightage)) {
+      weightage = Math.max(1, Math.min(5, Math.round(data.weightage)));
+    }
+
+    const topic = {
+      id: createUuid(),
+      subject: subject,
+      name: name,
+      status: DEFAULT_TOPIC_STATUS,
+      weightage: weightage,
+      order: maxOrder + 1,
+      hidden: false,
+      packTopicKey: null,
+      lastRevisedAt: null,
+      lastConfidence: null,
+      createdAt: ts,
+      updatedAt: ts,
+    };
+
+    return {
+      ok: true,
+      topic: topic,
+      topics: list.concat([topic]),
+    };
+  }
+
+  function setTopicStatus(topics, topicId, status, nowMs) {
+    const list = Array.isArray(topics) ? topics : [];
+    const normalizedStatus = typeof status === "string" ? status.trim().toLowerCase() : "";
+    if (VALID_TOPIC_STATUSES.indexOf(normalizedStatus) === -1) {
+      return { ok: false, error: "Invalid topic status.", topics: list, topic: null };
+    }
+    const ts =
+      typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs >= 0
+        ? nowMs
+        : Date.now();
+    let updatedTopic = null;
+    const nextTopics = list.map(function (item) {
+      if (item && item.id === topicId) {
+        updatedTopic = Object.assign({}, item, {
+          status: normalizedStatus,
+          updatedAt: ts,
+        });
+        return updatedTopic;
+      }
+      return item;
+    });
+    if (!updatedTopic) {
+      return { ok: false, error: "Topic not found.", topics: list, topic: null };
+    }
+    return { ok: true, topics: nextTopics, topic: updatedTopic };
+  }
+
+  function toggleTopicHidden(topics, topicId, nowMs) {
+    const list = Array.isArray(topics) ? topics : [];
+    const ts =
+      typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs >= 0
+        ? nowMs
+        : Date.now();
+    let updatedTopic = null;
+    const nextTopics = list.map(function (item) {
+      if (item && item.id === topicId) {
+        updatedTopic = Object.assign({}, item, {
+          hidden: !item.hidden,
+          updatedAt: ts,
+        });
+        return updatedTopic;
+      }
+      return item;
+    });
+    if (!updatedTopic) {
+      return { ok: false, error: "Topic not found.", topics: list, topic: null };
+    }
+    return { ok: true, topics: nextTopics, topic: updatedTopic };
+  }
+
+  function reorderTopicWithinSubject(topics, topicId, direction, nowMs) {
+    const list = Array.isArray(topics) ? topics : [];
+    if (direction !== "up" && direction !== "down") {
+      return { ok: false, error: "Direction must be up or down.", changed: false, topics: list, updatedTopics: [] };
+    }
+    let target = null;
+    for (let i = 0; i < list.length; i += 1) {
+      if (list[i] && list[i].id === topicId) {
+        target = list[i];
+        break;
+      }
+    }
+    if (!target || target.hidden) {
+      return { ok: true, changed: false, topics: list, updatedTopics: [] };
+    }
+
+    const subjectKey = String(target.subject || "").trim().toLowerCase();
+    const visible = list
+      .filter(function (item) {
+        return item && !item.hidden && String(item.subject || "").trim().toLowerCase() === subjectKey;
+      })
+      .sort(function (a, b) {
+        if (a.order !== b.order) {
+          return a.order - b.order;
+        }
+        if (a.createdAt !== b.createdAt) {
+          return a.createdAt - b.createdAt;
+        }
+        return String(a.id).localeCompare(String(b.id));
+      });
+
+    const idx = visible.findIndex(function (item) {
+      return item.id === topicId;
+    });
+    const swapIdx = direction === "up" ? idx - 1 : idx + 1;
+    if (idx === -1 || swapIdx < 0 || swapIdx >= visible.length) {
+      return { ok: true, changed: false, topics: list, updatedTopics: [] };
+    }
+
+    const reordered = visible.slice();
+    const moved = reordered[idx];
+    reordered[idx] = reordered[swapIdx];
+    reordered[swapIdx] = moved;
+
+    const ts =
+      typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs >= 0
+        ? nowMs
+        : Date.now();
+    const updatesById = Object.create(null);
+    const updatedTopics = [];
+    for (let i = 0; i < reordered.length; i += 1) {
+      if (reordered[i].order !== i) {
+        const cloned = Object.assign({}, reordered[i], { order: i, updatedAt: ts });
+        updatesById[cloned.id] = cloned;
+        updatedTopics.push(cloned);
+      }
+    }
+
+    const nextTopics = list.map(function (item) {
+      if (item && updatesById[item.id]) {
+        return updatesById[item.id];
+      }
+      return item;
+    });
+
+    return {
+      ok: true,
+      changed: updatedTopics.length > 0,
+      topics: nextTopics,
+      updatedTopics: updatedTopics,
+    };
+  }
+
+  function getSyllabusCoverageStats(topics) {
+    const list = Array.isArray(topics) ? topics : [];
+    let total = 0;
+    let notCovered = 0;
+    let covered = 0;
+    let proficient = 0;
+    let hiddenCount = 0;
+
+    for (let i = 0; i < list.length; i += 1) {
+      const item = list[i];
+      if (!item || typeof item !== "object") {
+        continue;
+      }
+      if (item.hidden) {
+        hiddenCount += 1;
+        continue;
+      }
+      total += 1;
+      const status = normalizeTopicStatus(item.status);
+      if (status === "proficient") {
+        proficient += 1;
+      } else if (status === "covered") {
+        covered += 1;
+      } else {
+        notCovered += 1;
+      }
+    }
+
+    const percentCovered =
+      total === 0 ? 0 : Math.round(((covered + proficient) / total) * 100);
+
+    return {
+      total: total,
+      notCovered: notCovered,
+      covered: covered,
+      proficient: proficient,
+      hiddenCount: hiddenCount,
+      percentCovered: percentCovered,
+    };
+  }
+
   function normalizeConfidenceLevel(rawConfidence) {
     if (typeof rawConfidence === "string") {
       const trimmed = rawConfidence.trim().toLowerCase();
@@ -5256,6 +5507,7 @@
     BACKUP_VERSION: BACKUP_VERSION,
     VALID_TOPIC_STATUSES: VALID_TOPIC_STATUSES,
     DEFAULT_TOPIC_STATUS: DEFAULT_TOPIC_STATUS,
+    TOPIC_STATUS_LABELS: TOPIC_STATUS_LABELS,
     VALID_CONFIDENCE_LEVELS: VALID_CONFIDENCE_LEVELS,
     CONFIDENCE_LABELS: CONFIDENCE_LABELS,
     VALID_PLANNED_ITEM_STATUSES: VALID_PLANNED_ITEM_STATUSES,
@@ -5396,6 +5648,12 @@
     mergeByUpdatedAt: mergeByUpdatedAt,
     mergeImportedBackup: mergeImportedBackup,
     normalizeTopicStatus: normalizeTopicStatus,
+    formatTopicStatus: formatTopicStatus,
+    createTopicRecord: createTopicRecord,
+    setTopicStatus: setTopicStatus,
+    toggleTopicHidden: toggleTopicHidden,
+    reorderTopicWithinSubject: reorderTopicWithinSubject,
+    getSyllabusCoverageStats: getSyllabusCoverageStats,
     normalizeConfidenceLevel: normalizeConfidenceLevel,
     formatConfidenceLabel: formatConfidenceLabel,
     syncTopicConfidenceFromSession: syncTopicConfidenceFromSession,

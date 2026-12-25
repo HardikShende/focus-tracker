@@ -41,6 +41,7 @@
   <link rel="stylesheet" href="style.css">
   <script src="core.js" defer></script>
   <script src="storage.js" defer></script>
+  <script src="syllabus.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body data-view="focus" data-hydrated="pending">
@@ -52,13 +53,14 @@
           <span class="top-nav-brand">
             <span class="brand-name">cadence</span>
           </span>
-          <span class="top-nav-mobile-title">Focus</span>
+          <span class="top-nav-mobile-title">Today</span>
         </div>
 
         <nav class="top-nav-links" aria-label="Views">
-          <button type="button" class="nav-item is-active" data-nav="focus" aria-current="page">Focus</button>
-          <button type="button" class="nav-item" data-nav="insights">Insights</button>
-          <button type="button" class="nav-item" data-nav="settings">Settings</button>
+          <button type="button" class="nav-item is-active" data-nav="focus" aria-current="page">Today</button>
+          <button type="button" class="nav-item" data-nav="syllabus">Syllabus</button>
+          <button type="button" class="nav-item" data-nav="insights">Progress</button>
+          <button type="button" class="nav-item" data-nav="settings">Profile</button>
         </nav>
 
         <div class="top-nav-status">
@@ -197,7 +199,7 @@
            ================================================================ -->
       <section id="view-focus" class="view view-focus" aria-labelledby="focus-heading">
         <div class="view-inner view-inner-focus">
-          <h1 id="focus-heading" class="visually-hidden">Focus</h1>
+          <h1 id="focus-heading" class="visually-hidden">Today</h1>
           <button type="button" id="zen-exit-pill" class="zen-exit-pill" aria-label="Exit Zen Mode">
             Exit Zen · Esc
           </button>
@@ -416,11 +418,11 @@
                 <div class="stamp-divider" aria-hidden="true"></div>
 
                 <div class="stamp-confidence-group" role="group" aria-labelledby="stamp-confidence-label">
-                  <span id="stamp-confidence-label" class="stamp-confidence-label">Rate your confidence</span>
+                  <span id="stamp-confidence-label" class="stamp-confidence-label">Clarity</span>
                   <div class="stamp-confidence-row">
-                    <button type="button" class="stamp-confidence-btn" data-confidence="low" aria-pressed="false">Low</button>
-                    <button type="button" class="stamp-confidence-btn" data-confidence="moderate" aria-pressed="false">Moderate</button>
-                    <button type="button" class="stamp-confidence-btn" data-confidence="high" aria-pressed="false">High</button>
+                    <button type="button" class="stamp-confidence-btn" data-confidence="low" aria-pressed="false">Unclear</button>
+                    <button type="button" class="stamp-confidence-btn" data-confidence="moderate" aria-pressed="false">Partial</button>
+                    <button type="button" class="stamp-confidence-btn" data-confidence="high" aria-pressed="false">Clear</button>
                   </div>
                 </div>
 
@@ -475,13 +477,22 @@
       </section>
 
       <!-- ================================================================
-           VIEW: INSIGHTS
+           VIEW: SYLLABUS
+           ================================================================ -->
+      <section id="view-syllabus" class="view view-syllabus" aria-labelledby="syllabus-heading" hidden>
+        <div id="syllabus-root" class="view-inner view-inner-wide">
+          <!-- Populated by syllabus.js -->
+        </div>
+      </section>
+
+      <!-- ================================================================
+           VIEW: INSIGHTS (Progress)
            ================================================================ -->
       <section id="view-insights" class="view view-insights" aria-labelledby="insights-heading" hidden>
         <div class="view-inner view-inner-wide">
           <header class="view-header insights-view-header">
             <div class="insights-title-cluster">
-              <h1 id="insights-heading" class="view-title">Insights</h1>
+              <h1 id="insights-heading" class="view-title">Progress</h1>
               <button
                 type="button"
                 id="insights-exam-countdown"
@@ -775,12 +786,12 @@
       </section>
 
       <!-- ================================================================
-           VIEW: SETTINGS
+           VIEW: SETTINGS (Profile)
            ================================================================ -->
       <section id="view-settings" class="view view-settings" aria-labelledby="settings-heading" hidden>
         <div class="view-inner view-inner-narrow">
           <header class="view-header">
-            <h1 id="settings-heading" class="view-title">Settings</h1>
+            <h1 id="settings-heading" class="view-title">Profile</h1>
           </header>
 
           <!-- General -->
@@ -1101,7 +1112,18 @@
         <circle cx="12" cy="12" r="9"></circle>
         <polyline points="12 7 12 12 15.5 14"></polyline>
       </svg>
-      <span>Focus</span>
+      <span>Today</span>
+    </button>
+    <button type="button" class="tab-item" data-nav="syllabus">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="8" y1="6" x2="21" y2="6"></line>
+        <line x1="8" y1="12" x2="21" y2="12"></line>
+        <line x1="8" y1="18" x2="21" y2="18"></line>
+        <circle cx="4" cy="6" r="1"></circle>
+        <circle cx="4" cy="12" r="1"></circle>
+        <circle cx="4" cy="18" r="1"></circle>
+      </svg>
+      <span>Syllabus</span>
     </button>
     <button type="button" class="tab-item" data-nav="insights">
       <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1109,7 +1131,7 @@
         <line x1="12" y1="20" x2="12" y2="8"></line>
         <line x1="18" y1="20" x2="18" y2="4"></line>
       </svg>
-      <span>Insights</span>
+      <span>Progress</span>
     </button>
     <button type="button" class="tab-item" data-nav="settings">
       <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1120,7 +1142,7 @@
         <line x1="4" y1="18" x2="20" y2="18"></line>
         <circle cx="11" cy="18" r="2"></circle>
       </svg>
-      <span>Settings</span>
+      <span>Profile</span>
     </button>
   </nav>
 
@@ -1335,11 +1357,11 @@
         </div>
 
         <div class="custom-field">
-          <span class="custom-field-label" id="manual-confidence-label">Confidence (optional)</span>
+          <span class="custom-field-label" id="manual-confidence-label">Clarity (optional)</span>
           <div id="manual-confidence-selector" class="mode-selector manual-confidence-selector" role="group" aria-labelledby="manual-confidence-label">
-            <button type="button" class="mode-btn" data-manual-confidence="low" aria-pressed="false">Low</button>
-            <button type="button" class="mode-btn" data-manual-confidence="moderate" aria-pressed="false">Moderate</button>
-            <button type="button" class="mode-btn" data-manual-confidence="high" aria-pressed="false">High</button>
+            <button type="button" class="mode-btn" data-manual-confidence="low" aria-pressed="false">Unclear</button>
+            <button type="button" class="mode-btn" data-manual-confidence="moderate" aria-pressed="false">Partial</button>
+            <button type="button" class="mode-btn" data-manual-confidence="high" aria-pressed="false">Clear</button>
           </div>
         </div>
 

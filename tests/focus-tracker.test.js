@@ -2345,9 +2345,9 @@ describe("Pass 2: Mock tests, Revision queue, CSV export, audio prefs & v3->v4 b
 
     const csv = core.sessionsToCsv(sessions);
     const lines = csv.split("\n");
-    expect(lines[0]).toBe("date,start_time,end_time,subject,mode,source,duration_minutes,note,Confidence");
+    expect(lines[0]).toBe("date,start_time,end_time,subject,mode,source,duration_minutes,note,Clarity");
     expect(csv).toContain('2026-12-23,09:05,09:50,Polity,revise,timed,45,"Chapters ""1, 2""\nReview",');
-    expect(csv).toContain("2026-12-23,,,\'=SUM(A1),practice,offline,30,'+cmd|'/C calc'!A0,Moderate");
+    expect(csv).toContain("2026-12-23,,,\'=SUM(A1),practice,offline,30,'+cmd|'/C calc'!A0,Partial");
     expect(csv).toContain("2026-12-23,,,'@math,,offline,15,'-negative note,");
   });
 
@@ -4363,7 +4363,7 @@ describe("Release 1 data layer: IDB v1 -> v2 upgrade, topics, weeklyReviews, ses
     expect(core.updateSessionRecord(timed, { confidence: "high" }).valid).toBe(false);
   });
 
-  it("exports Low/Moderate/High or empty string in CSV Confidence column", () => {
+  it("exports Unclear/Partial/Clear or empty string in CSV Clarity column", () => {
     const csv = core.sessionsToCsv([
       { id: "r1", date: "2026-12-25", label: "OS", durationSeconds: 1800, createdAt: 1, confidence: "low" },
       { id: "r2", date: "2026-12-25", label: "OS", durationSeconds: 1800, createdAt: 2, confidence: "moderate" },
@@ -4371,10 +4371,10 @@ describe("Release 1 data layer: IDB v1 -> v2 upgrade, topics, weeklyReviews, ses
       { id: "r4", date: "2026-12-25", label: "OS", durationSeconds: 1800, createdAt: 4 },
     ]);
     const lines = csv.split("\n");
-    expect(lines[0]).toBe("date,start_time,end_time,subject,mode,source,duration_minutes,note,Confidence");
-    expect(lines[1].endsWith(",Low")).toBe(true);
-    expect(lines[2].endsWith(",Moderate")).toBe(true);
-    expect(lines[3].endsWith(",High")).toBe(true);
+    expect(lines[0]).toBe("date,start_time,end_time,subject,mode,source,duration_minutes,note,Clarity");
+    expect(lines[1].endsWith(",Unclear")).toBe(true);
+    expect(lines[2].endsWith(",Partial")).toBe(true);
+    expect(lines[3].endsWith(",Clear")).toBe(true);
     expect(lines[4].endsWith(",,")).toBe(true);
   });
 
@@ -4414,5 +4414,119 @@ describe("Release 1 data layer: IDB v1 -> v2 upgrade, topics, weeklyReviews, ses
     expect(synced.updatedTopic.updatedAt).toBe(900);
     expect(synced.topics[1].lastConfidence).toBeNull();
     expect(baseTopics[0].lastConfidence).toBeNull();
+  });
+});
+
+describe("Syllabus pure helpers & Clarity label mapping", () => {
+  it("maps internal confidence values to plain Clarity display labels", () => {
+    expect(core.CONFIDENCE_LABELS).toEqual({
+      low: "Unclear",
+      moderate: "Partial",
+      high: "Clear",
+    });
+    expect(core.formatConfidenceLabel("low")).toBe("Unclear");
+    expect(core.formatConfidenceLabel("moderate")).toBe("Partial");
+    expect(core.formatConfidenceLabel("high")).toBe("Clear");
+    expect(core.formatConfidenceLabel(null)).toBe("");
+    expect(core.formatTopicStatus("not_covered")).toBe("Not Covered");
+    expect(core.formatTopicStatus("covered")).toBe("Covered");
+    expect(core.formatTopicStatus("proficient")).toBe("Proficient");
+  });
+
+  it("creates topic records immutably, rejects duplicates in same subject, and enforces length/max limits", () => {
+    const first = core.createTopicRecord([], { subject: "OS", name: "  Processes  ", weightage: 5 }, 100);
+    expect(first.ok).toBe(true);
+    expect(first.topic.name).toBe("Processes");
+    expect(first.topic.status).toBe("not_covered");
+    expect(first.topic.weightage).toBe(5);
+    expect(first.topic.order).toBe(0);
+    expect(first.topic.hidden).toBe(false);
+    expect(first.topic.createdAt).toBe(100);
+    expect(first.topic.updatedAt).toBe(100);
+
+    // Case-insensitive duplicate rejected within same subject
+    const dup = core.createTopicRecord(first.topics, { subject: "os", name: "processes" }, 200);
+    expect(dup.ok).toBe(false);
+    expect(dup.error).toMatch(/already exists/i);
+
+    // Same name allowed in a different subject
+    const otherSubject = core.createTopicRecord(first.topics, { subject: "DBMS", name: "Processes" }, 200);
+    expect(otherSubject.ok).toBe(true);
+    expect(otherSubject.topic.order).toBe(0);
+
+    // Second topic in OS gets next sequential order
+    const second = core.createTopicRecord(otherSubject.topics, { subject: "OS", name: "Deadlocks" }, 300);
+    expect(second.ok).toBe(true);
+    expect(second.topic.order).toBe(1);
+
+    // Empty name & too-long name rejected
+    expect(core.createTopicRecord([], { subject: "OS", name: "   " }).ok).toBe(false);
+    expect(core.createTopicRecord([], { subject: "OS", name: "x".repeat(121) }).ok).toBe(false);
+
+    // Max topics limit enforced
+    const maxList = Array.from({ length: core.LIMITS.MAX_TOPICS }, (_, i) => ({
+      id: "t-" + i,
+      subject: "OS",
+      name: "Topic " + i,
+      status: "not_covered",
+      order: i,
+      hidden: false,
+    }));
+    expect(core.createTopicRecord(maxList, { subject: "OS", name: "One too many" }).ok).toBe(false);
+  });
+
+  it("updates status, toggles hidden, reorders within subject (with boundary no-ops), and computes coverage stats", () => {
+    const a = core.createTopicRecord([], { subject: "OS", name: "Scheduling" }, 100);
+    const b = core.createTopicRecord(a.topics, { subject: "OS", name: "Memory" }, 200);
+    const c = core.createTopicRecord(b.topics, { subject: "DBMS", name: "Joins" }, 300);
+
+    // Status update
+    expect(core.setTopicStatus(c.topics, a.topic.id, "invalid", 400).ok).toBe(false);
+    const st1 = core.setTopicStatus(c.topics, a.topic.id, "covered", 400);
+    expect(st1.ok).toBe(true);
+    expect(st1.topic.status).toBe("covered");
+    expect(st1.topic.updatedAt).toBe(400);
+
+    const st2 = core.setTopicStatus(st1.topics, b.topic.id, "proficient", 500);
+    expect(st2.ok).toBe(true);
+
+    // Reorder boundary no-ops
+    expect(core.reorderTopicWithinSubject(st2.topics, a.topic.id, "up", 600).changed).toBe(false);
+    expect(core.reorderTopicWithinSubject(st2.topics, b.topic.id, "down", 600).changed).toBe(false);
+
+    // Move Memory up -> [Memory (0), Scheduling (1)]
+    const moved = core.reorderTopicWithinSubject(st2.topics, b.topic.id, "up", 600);
+    expect(moved.ok).toBe(true);
+    expect(moved.changed).toBe(true);
+    const osOrder = moved.topics
+      .filter((t) => t.subject === "OS")
+      .sort((x, y) => x.order - y.order)
+      .map((t) => t.name);
+    expect(osOrder).toEqual(["Memory", "Scheduling"]);
+
+    // Hide Joins -> excluded from total, counted in hiddenCount
+    const hidden = core.toggleTopicHidden(moved.topics, c.topic.id, 700);
+    expect(hidden.ok).toBe(true);
+    expect(hidden.topic.hidden).toBe(true);
+    expect(core.getSyllabusCoverageStats(hidden.topics)).toEqual({
+      total: 2,
+      notCovered: 0,
+      covered: 1,
+      proficient: 1,
+      hiddenCount: 1,
+      percentCovered: 100,
+    });
+
+    // Unhide Joins -> back in total as not_covered (2/3 = 67%)
+    const unhidden = core.toggleTopicHidden(hidden.topics, c.topic.id, 800);
+    expect(unhidden.topic.hidden).toBe(false);
+    expect(core.getSyllabusCoverageStats(unhidden.topics)).toEqual({
+      total: 3,
+      notCovered: 1,
+      covered: 1,
+      proficient: 1,
+      hiddenCount: 0,
+      percentCovered: 67,
+    });
   });
 });

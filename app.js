@@ -28,9 +28,11 @@ const elements = {
   navButtons: document.querySelectorAll("[data-nav]"),
   views: {
     focus: document.getElementById("view-focus"),
+    syllabus: document.getElementById("view-syllabus"),
     insights: document.getElementById("view-insights"),
     settings: document.getElementById("view-settings"),
   },
+  syllabusRoot: document.getElementById("syllabus-root"),
 
   // Top Navigation Bar
   topNavStreak: document.getElementById("top-nav-streak"),
@@ -4463,7 +4465,7 @@ function switchView(viewName, options) {
   state.currentView = viewName;
   document.body.setAttribute("data-view", viewName);
 
-  const viewKeys = ["focus", "insights", "settings"];
+  const viewKeys = ["focus", "syllabus", "insights", "settings"];
   for (let i = 0; i < viewKeys.length; i += 1) {
     const key = viewKeys[i];
     elements.views[key].hidden = key !== viewName;
@@ -4480,7 +4482,10 @@ function switchView(viewName, options) {
     }
   }
 
-  if (viewName === "insights") {
+  if (viewName === "syllabus") {
+    renderSyllabusView();
+    window.scrollTo(0, 0);
+  } else if (viewName === "insights") {
     if (opts.insightsTab && elements.insightsTabPanels[opts.insightsTab]) {
       state.insightsTab = opts.insightsTab;
     } else if (opts.scrollToStudyLog) {
@@ -7386,6 +7391,77 @@ function renderInsights() {
   renderSessionModes();
 }
 
+function renderSyllabusView() {
+  if (!elements.syllabusRoot || !window.DFTSyllabus || typeof window.DFTSyllabus.render !== "function") {
+    return;
+  }
+  window.DFTSyllabus.render(elements.syllabusRoot, {
+    labels: state.labels,
+    topics: state.topics,
+    revisionQueue: state.revisionQueue,
+    getSubjectInk: function (subjectName) {
+      return Core.getSubjectInk(subjectName, state.labels);
+    },
+    onAddTopic: function (input) {
+      const result = Core.createTopicRecord(state.topics, input, Date.now());
+      if (!result.ok) {
+        return result;
+      }
+      state.topics = result.topics;
+      persistPromise(
+        storageClient.saveTopic(result.topic).then(function (ok) {
+          if (ok) broadcastSync("topics");
+          return ok;
+        })
+      );
+      renderSyllabusView();
+      return { ok: true };
+    },
+    onSetStatus: function (topicId, nextStatus) {
+      const result = Core.setTopicStatus(state.topics, topicId, nextStatus, Date.now());
+      if (!result.ok) {
+        return;
+      }
+      state.topics = result.topics;
+      persistPromise(
+        storageClient.saveTopic(result.topic).then(function (ok) {
+          if (ok) broadcastSync("topics");
+          return ok;
+        })
+      );
+      renderSyllabusView();
+    },
+    onReorder: function (topicId, direction) {
+      const result = Core.reorderTopicWithinSubject(state.topics, topicId, direction, Date.now());
+      if (!result.ok || !result.changed) {
+        return;
+      }
+      state.topics = result.topics;
+      persistPromise(
+        storageClient.saveTopics(result.topics).then(function (ok) {
+          if (ok) broadcastSync("topics");
+          return ok;
+        })
+      );
+      renderSyllabusView();
+    },
+    onToggleHidden: function (topicId) {
+      const result = Core.toggleTopicHidden(state.topics, topicId, Date.now());
+      if (!result.ok) {
+        return;
+      }
+      state.topics = result.topics;
+      persistPromise(
+        storageClient.saveTopic(result.topic).then(function (ok) {
+          if (ok) broadcastSync("topics");
+          return ok;
+        })
+      );
+      renderSyllabusView();
+    },
+  });
+}
+
 function renderAll() {
   ensureValidSelectedLabel();
   renderExamCountdown();
@@ -7398,6 +7474,9 @@ function renderAll() {
   renderTodayAndStreak();
   renderAmbientControls();
   syncAmbientAudioPlayback();
+  if (state.currentView === "syllabus") {
+    renderSyllabusView();
+  }
   if (state.currentView === "insights") {
     renderInsights();
   }
