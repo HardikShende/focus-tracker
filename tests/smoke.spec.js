@@ -541,3 +541,52 @@ test.describe("Pass 1: Exam-Aware Focus Loop (desktop 1440x900 & mobile 390x844)
     expect(errors).toEqual([]);
   });
 });
+
+test("post-session confidence rating persists across reload and offline modal supports optional confidence", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await dismissOnboardingIfVisible(page);
+
+  // Complete a timed session and rate confidence on the Study Stamp
+  await page.locator("#primary-timer-button").click();
+  await expect(page.locator("#finish-timer-button")).toBeVisible();
+  await page.waitForTimeout(10_200);
+  await page.locator("#finish-timer-button").click();
+
+  await expect(page.locator("#block-complete-panel")).toBeVisible();
+  await expect(page.locator("#stamp-confidence-label")).toHaveText("Rate your confidence");
+  await expect(page.locator('[data-confidence="low"]')).toHaveText("Low");
+  await expect(page.locator('[data-confidence="moderate"]')).toHaveText("Moderate");
+  await expect(page.locator('[data-confidence="high"]')).toHaveText("High");
+
+  // Toggle Moderate on
+  await page.locator('[data-confidence="moderate"]').click();
+  await expect(page.locator('[data-confidence="moderate"]')).toHaveAttribute("aria-pressed", "true");
+  await page.locator("#block-complete-done-button").click();
+
+  // Reload and confirm Moderate persisted in Study Log and timed session stays delete-only
+  await page.reload();
+  await dismissOnboardingIfVisible(page);
+  await page.locator('[data-nav="insights"]').first().click();
+  await page.locator('[data-insights-tab="log"]').click();
+  const timedRow = page.locator("#study-log-groups .session-row").first();
+  await expect(timedRow).toContainText("Moderate");
+  await expect(timedRow.locator(".session-action-btn")).toHaveCount(0);
+  await expect(timedRow.locator(".session-delete-btn")).toHaveCount(1);
+
+  // Log an offline session with High confidence and verify edit can switch it to Low
+  await page.locator("#log-session-button").click();
+  await page.locator("#manual-session-minutes").fill("30");
+  await page.locator("#manual-session-note").fill("Confidence offline test");
+  await page.locator('[data-manual-confidence="high"]').click();
+  await expect(page.locator('[data-manual-confidence="high"]')).toHaveAttribute("aria-pressed", "true");
+  await page.locator("#manual-session-save-button").click();
+
+  const offlineRow = page.locator("#study-log-groups .session-row", { hasText: "Confidence offline test" });
+  await expect(offlineRow).toContainText("High");
+  await offlineRow.locator(".session-action-btn").click();
+  await expect(page.locator('[data-manual-confidence="high"]')).toHaveAttribute("aria-pressed", "true");
+  await page.locator('[data-manual-confidence="low"]').click();
+  await page.locator("#manual-session-save-button").click();
+  await expect(offlineRow).toContainText("Low");
+});

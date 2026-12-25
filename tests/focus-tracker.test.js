@@ -2330,6 +2330,7 @@ describe("Pass 2: Mock tests, Revision queue, CSV export, audio prefs & v3->v4 b
         durationSeconds: 1800,
         createdAt: startDate.getTime() + 5000_000,
         note: "+cmd|'/C calc'!A0",
+        confidence: "moderate",
       },
       {
         id: "c3",
@@ -2344,10 +2345,10 @@ describe("Pass 2: Mock tests, Revision queue, CSV export, audio prefs & v3->v4 b
 
     const csv = core.sessionsToCsv(sessions);
     const lines = csv.split("\n");
-    expect(lines[0]).toBe("date,start_time,end_time,subject,mode,source,duration_minutes,note");
-    expect(csv).toContain('2026-12-23,09:05,09:50,Polity,revise,timed,45,"Chapters ""1, 2""\nReview"');
-    expect(csv).toContain("2026-12-23,,,\'=SUM(A1),practice,offline,30,'+cmd|'/C calc'!A0");
-    expect(csv).toContain("2026-12-23,,,'@math,,offline,15,'-negative note");
+    expect(lines[0]).toBe("date,start_time,end_time,subject,mode,source,duration_minutes,note,Confidence");
+    expect(csv).toContain('2026-12-23,09:05,09:50,Polity,revise,timed,45,"Chapters ""1, 2""\nReview",');
+    expect(csv).toContain("2026-12-23,,,\'=SUM(A1),practice,offline,30,'+cmd|'/C calc'!A0,Moderate");
+    expect(csv).toContain("2026-12-23,,,'@math,,offline,15,'-negative note,");
   });
 
   it("imports v3 backups without mockTests/revisionQueue while preserving local Pass 2 data and merges v4 backups duplicate-free", () => {
@@ -4304,5 +4305,114 @@ describe("Release 1 data layer: IDB v1 -> v2 upgrade, topics, weeklyReviews, ses
     expect(withoutNew.valid).toBe(true);
     expect(withoutNew.changedTopics).toBe(0);
     expect(withoutNew.changedWeeklyReviews).toBe(0);
+  });
+
+  it("supports optional confidence on offline session create/update while keeping timed sessions immutable", () => {
+    const createdRated = core.createManualSessionRecord(
+      {
+        label: "DBMS",
+        date: "2026-12-25",
+        durationMinutes: 45,
+        mode: "revise",
+        note: "Transactions",
+        confidence: "high",
+        topicId: "t-dbms-tx",
+      },
+      { nowMs: 1000 }
+    );
+    expect(createdRated.valid).toBe(true);
+    expect(createdRated.session.confidence).toBe("high");
+    expect(createdRated.session.topicId).toBe("t-dbms-tx");
+
+    const createdUnrated = core.createManualSessionRecord(
+      {
+        label: "DBMS",
+        date: "2026-12-25",
+        durationMinutes: 30,
+        confidence: null,
+      },
+      { nowMs: 2000 }
+    );
+    expect(createdUnrated.valid).toBe(true);
+    expect("confidence" in createdUnrated.session).toBe(false);
+
+    // Update offline confidence -> low, preserve topicId
+    const updatedLow = core.updateSessionRecord(createdRated.session, { confidence: "low" });
+    expect(updatedLow.valid).toBe(true);
+    expect(updatedLow.session.confidence).toBe("low");
+    expect(updatedLow.session.topicId).toBe("t-dbms-tx");
+
+    // Clear offline confidence -> omitted
+    const cleared = core.updateSessionRecord(updatedLow.session, { confidence: null });
+    expect(cleared.valid).toBe(true);
+    expect("confidence" in cleared.session).toBe(false);
+
+    // Omit confidence from patch -> preserved
+    const preserved = core.updateSessionRecord(updatedLow.session, { note: "Edited note" });
+    expect(preserved.valid).toBe(true);
+    expect(preserved.session.confidence).toBe("low");
+
+    // Timed sessions stay strictly immutable (Locked Decision #3)
+    const timed = {
+      id: "timed-immutable-1",
+      date: "2026-12-25",
+      label: "DBMS",
+      durationSeconds: 1800,
+      createdAt: 3000,
+    };
+    expect(core.updateSessionRecord(timed, { confidence: "high" }).valid).toBe(false);
+  });
+
+  it("exports Low/Moderate/High or empty string in CSV Confidence column", () => {
+    const csv = core.sessionsToCsv([
+      { id: "r1", date: "2026-12-25", label: "OS", durationSeconds: 1800, createdAt: 1, confidence: "low" },
+      { id: "r2", date: "2026-12-25", label: "OS", durationSeconds: 1800, createdAt: 2, confidence: "moderate" },
+      { id: "r3", date: "2026-12-25", label: "OS", durationSeconds: 1800, createdAt: 3, confidence: "high" },
+      { id: "r4", date: "2026-12-25", label: "OS", durationSeconds: 1800, createdAt: 4 },
+    ]);
+    const lines = csv.split("\n");
+    expect(lines[0]).toBe("date,start_time,end_time,subject,mode,source,duration_minutes,note,Confidence");
+    expect(lines[1].endsWith(",Low")).toBe(true);
+    expect(lines[2].endsWith(",Moderate")).toBe(true);
+    expect(lines[3].endsWith(",High")).toBe(true);
+    expect(lines[4].endsWith(",,")).toBe(true);
+  });
+
+  it("updates matching topic lastConfidence, lastRevisedAt, and updatedAt via syncTopicConfidenceFromSession()", () => {
+    const baseTopics = [
+      core.normalizeTopic({ id: "t-1", subject: "OS", name: "Paging", updatedAt: 100 }, 100),
+      core.normalizeTopic({ id: "t-2", subject: "OS", name: "Deadlocks", updatedAt: 100 }, 100),
+    ];
+
+    // No-op when confidence is null
+    const noConf = core.syncTopicConfidenceFromSession(
+      baseTopics,
+      { topicId: "t-1", confidence: null },
+      500
+    );
+    expect(noConf.changed).toBe(false);
+    expect(noConf.updatedTopic).toBeNull();
+
+    // No-op when topic is not found
+    const missingTopic = core.syncTopicConfidenceFromSession(
+      baseTopics,
+      { topicId: "t-missing", confidence: "high" },
+      500
+    );
+    expect(missingTopic.changed).toBe(false);
+    expect(missingTopic.updatedTopic).toBeNull();
+
+    // Updates only the matching topic immutably
+    const synced = core.syncTopicConfidenceFromSession(
+      baseTopics,
+      { topicId: "t-1", confidence: "moderate" },
+      900
+    );
+    expect(synced.changed).toBe(true);
+    expect(synced.updatedTopic.lastConfidence).toBe("moderate");
+    expect(synced.updatedTopic.lastRevisedAt).toBe(900);
+    expect(synced.updatedTopic.updatedAt).toBe(900);
+    expect(synced.topics[1].lastConfidence).toBeNull();
+    expect(baseTopics[0].lastConfidence).toBeNull();
   });
 });

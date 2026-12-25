@@ -60,6 +60,11 @@
   const VALID_TOPIC_STATUSES = ["not_covered", "covered", "proficient"];
   const DEFAULT_TOPIC_STATUS = "not_covered";
   const VALID_CONFIDENCE_LEVELS = ["low", "moderate", "high"];
+  const CONFIDENCE_LABELS = {
+    low: "Low",
+    moderate: "Moderate",
+    high: "High",
+  };
   const VALID_PLANNED_ITEM_STATUSES = ["planned", "done", "moved"];
   const DEFAULT_PLANNED_ITEM_STATUS = "planned";
   const VALID_SETUP_MODES = ["pack", "custom", "own_plan"];
@@ -2708,6 +2713,11 @@
 
     const mode = normalizeSessionMode(input.mode);
     const note = normalizeSessionNote(input.note).trim().slice(0, LIMITS.MAX_SESSION_NOTE_LENGTH);
+    const confidence = normalizeConfidenceLevel(input.confidence);
+    const topicId =
+      typeof input.topicId === "string" && input.topicId.trim().length > 0
+        ? input.topicId.trim()
+        : null;
 
     return {
       valid: true,
@@ -2718,6 +2728,8 @@
         durationSeconds: durationMinutes * 60,
         mode: mode,
         note: note,
+        confidence: confidence,
+        topicId: topicId,
       },
     };
   }
@@ -2731,19 +2743,27 @@
     const opts = options || {};
     const nowMs = typeof opts.nowMs === "number" ? opts.nowMs : Date.now();
     const val = validation.value;
+    const session = {
+      id: createUuid(opts.crypto),
+      date: val.date,
+      label: val.label,
+      durationSeconds: val.durationSeconds,
+      createdAt: nowMs,
+      mode: val.mode,
+      note: val.note,
+      source: "offline",
+    };
+
+    if (val.confidence !== null) {
+      session.confidence = val.confidence;
+    }
+    if (val.topicId !== null) {
+      session.topicId = val.topicId;
+    }
 
     return {
       valid: true,
-      session: {
-        id: createUuid(opts.crypto),
-        date: val.date,
-        label: val.label,
-        durationSeconds: val.durationSeconds,
-        createdAt: nowMs,
-        mode: val.mode,
-        note: val.note,
-        source: "offline",
-      },
+      session: session,
     };
   }
 
@@ -2792,6 +2812,9 @@
           : existingRoundedMinutes,
       mode: patch.mode !== undefined ? patch.mode : existingSession.mode,
       note: patch.note !== undefined ? patch.note : existingSession.note,
+      confidence:
+        patch.confidence !== undefined ? patch.confidence : existingSession.confidence,
+      topicId: patch.topicId !== undefined ? patch.topicId : existingSession.topicId,
     };
 
     const validation = validateManualSessionInput(mergedInput);
@@ -2810,6 +2833,13 @@
       note: val.note,
       source: "offline",
     };
+
+    if (val.confidence !== null) {
+      updated.confidence = val.confidence;
+    }
+    if (val.topicId !== null) {
+      updated.topicId = val.topicId;
+    }
 
     if (typeof patch.startTime === "string" && patch.startTime.trim().length > 0) {
       const parsedStartMs = parseLocalDateTimeMs(val.date, patch.startTime);
@@ -3435,8 +3465,46 @@
     return str;
   }
 
+  function formatConfidenceLabel(rawConfidence) {
+    const clean = normalizeConfidenceLevel(rawConfidence);
+    return clean ? CONFIDENCE_LABELS[clean] || "" : "";
+  }
+
+  function syncTopicConfidenceFromSession(topics, session, nowMs) {
+    const list = Array.isArray(topics) ? topics : [];
+    if (!session || typeof session !== "object") {
+      return { topics: list, updatedTopic: null, changed: false };
+    }
+    const topicId =
+      typeof session.topicId === "string" ? session.topicId.trim() : "";
+    const confidence = normalizeConfidenceLevel(session.confidence);
+    if (topicId.length === 0 || confidence === null) {
+      return { topics: list, updatedTopic: null, changed: false };
+    }
+    const ts =
+      typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs >= 0
+        ? nowMs
+        : Date.now();
+    let updatedTopic = null;
+    const nextTopics = list.map(function (topic) {
+      if (topic && topic.id === topicId) {
+        updatedTopic = Object.assign({}, topic, {
+          lastConfidence: confidence,
+          lastRevisedAt: ts,
+          updatedAt: ts,
+        });
+        return updatedTopic;
+      }
+      return topic;
+    });
+    if (!updatedTopic) {
+      return { topics: list, updatedTopic: null, changed: false };
+    }
+    return { topics: nextTopics, updatedTopic: updatedTopic, changed: true };
+  }
+
   function sessionsToCsv(sessions) {
-    const header = "date,start_time,end_time,subject,mode,source,duration_minutes,note";
+    const header = "date,start_time,end_time,subject,mode,source,duration_minutes,note,Confidence";
     const rows = [header];
     const list = Array.isArray(sessions) ? sessions.slice() : [];
 
@@ -3477,6 +3545,7 @@
         escapeCsvField(offline ? "offline" : "timed", { sanitizeFormula: true }),
         escapeCsvField(durationMinutes),
         escapeCsvField(normalizeSessionNote(s.note).trim(), { sanitizeFormula: true }),
+        escapeCsvField(formatConfidenceLabel(s.confidence), { sanitizeFormula: true }),
       ];
       rows.push(cols.join(","));
     }
@@ -5188,6 +5257,7 @@
     VALID_TOPIC_STATUSES: VALID_TOPIC_STATUSES,
     DEFAULT_TOPIC_STATUS: DEFAULT_TOPIC_STATUS,
     VALID_CONFIDENCE_LEVELS: VALID_CONFIDENCE_LEVELS,
+    CONFIDENCE_LABELS: CONFIDENCE_LABELS,
     VALID_PLANNED_ITEM_STATUSES: VALID_PLANNED_ITEM_STATUSES,
     VALID_SETUP_MODES: VALID_SETUP_MODES,
     VALID_SESSION_MODES: VALID_SESSION_MODES,
@@ -5327,6 +5397,8 @@
     mergeImportedBackup: mergeImportedBackup,
     normalizeTopicStatus: normalizeTopicStatus,
     normalizeConfidenceLevel: normalizeConfidenceLevel,
+    formatConfidenceLabel: formatConfidenceLabel,
+    syncTopicConfidenceFromSession: syncTopicConfidenceFromSession,
     normalizeTopic: normalizeTopic,
     normalizeTopics: normalizeTopics,
     normalizeWeeklyReview: normalizeWeeklyReview,

@@ -3812,6 +3812,26 @@ body[data-hydrated="pending"] #panel-today-total {
   opacity: 0.7;
 }
 
+.session-confidence-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background-color: transparent;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  opacity: 0.85;
+  line-height: 1;
+}
+
+.session-confidence-tag::before {
+  content: "·";
+  opacity: 0.7;
+}
+
 .session-time {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
@@ -5609,6 +5629,55 @@ body.is-zen .main-area {
 
 body.is-zen .view-inner-focus {
   min-height: calc(100dvh - 48px);
+}
+
+/* Study Stamp: Post-Session Confidence Rating */
+.stamp-confidence-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stamp-confidence-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.stamp-confidence-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.stamp-confidence-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  min-height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background-color: var(--bg);
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+
+.stamp-confidence-btn:hover {
+  color: var(--text);
+  border-color: var(--muted);
+}
+
+.stamp-confidence-btn[aria-pressed="true"] {
+  background-color: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
+  font-weight: 600;
 }
 
 /* Study Stamp: Spaced-Repetition Quick Schedule */

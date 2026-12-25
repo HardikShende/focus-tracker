@@ -415,6 +415,15 @@
 
                 <div class="stamp-divider" aria-hidden="true"></div>
 
+                <div class="stamp-confidence-group" role="group" aria-labelledby="stamp-confidence-label">
+                  <span id="stamp-confidence-label" class="stamp-confidence-label">Rate your confidence</span>
+                  <div class="stamp-confidence-row">
+                    <button type="button" class="stamp-confidence-btn" data-confidence="low" aria-pressed="false">Low</button>
+                    <button type="button" class="stamp-confidence-btn" data-confidence="moderate" aria-pressed="false">Moderate</button>
+                    <button type="button" class="stamp-confidence-btn" data-confidence="high" aria-pressed="false">High</button>
+                  </div>
+                </div>
+
                 <div class="stamp-break-group" role="group" aria-label="Start a break">
                   <span class="stamp-break-label">Start break</span>
                   <div class="stamp-break-row">
@@ -1322,6 +1331,15 @@
             <button type="button" class="mode-btn" data-manual-mode="learn" aria-pressed="false">Learn</button>
             <button type="button" class="mode-btn" data-manual-mode="revise" aria-pressed="false">Revise</button>
             <button type="button" class="mode-btn" data-manual-mode="practice" aria-pressed="false">Practice</button>
+          </div>
+        </div>
+
+        <div class="custom-field">
+          <span class="custom-field-label" id="manual-confidence-label">Confidence (optional)</span>
+          <div id="manual-confidence-selector" class="mode-selector manual-confidence-selector" role="group" aria-labelledby="manual-confidence-label">
+            <button type="button" class="mode-btn" data-manual-confidence="low" aria-pressed="false">Low</button>
+            <button type="button" class="mode-btn" data-manual-confidence="moderate" aria-pressed="false">Moderate</button>
+            <button type="button" class="mode-btn" data-manual-confidence="high" aria-pressed="false">High</button>
           </div>
         </div>
 

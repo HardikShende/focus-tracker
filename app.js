@@ -107,6 +107,7 @@ const elements = {
   stampModeBadge: document.getElementById("stamp-mode-badge"),
   stampModeButtons: document.querySelectorAll("[data-stamp-mode]"),
   stampNoteInput: document.getElementById("stamp-note-input"),
+  stampConfidenceButtons: document.querySelectorAll("[data-confidence]"),
   stampDuration: document.getElementById("stamp-duration"),
   stampGoalRatio: document.getElementById("stamp-goal-ratio"),
   stampGoalFill: document.getElementById("stamp-goal-fill"),
@@ -286,6 +287,7 @@ const elements = {
   manualDurationChips: document.querySelectorAll("[data-manual-duration]"),
   manualSessionLockNote: document.getElementById("manual-session-lock-note"),
   manualModeButtons: document.querySelectorAll("[data-manual-mode]"),
+  manualConfidenceButtons: document.querySelectorAll("[data-manual-confidence]"),
   manualSessionNote: document.getElementById("manual-session-note"),
   manualSessionFeedback: document.getElementById("manual-session-feedback"),
   manualSessionCancelButton: document.getElementById("manual-session-cancel-button"),
@@ -394,6 +396,7 @@ const state = {
   editingMockId: null,
   editingLabelName: null,
   manualSessionMode: Core.DEFAULT_STUDY_MODE,
+  manualSessionConfidence: null,
   manualSessionSource: "offline",
   stampNoteSaveTimeoutId: null,
   lastHeatmapBucket: "",
@@ -2179,9 +2182,30 @@ function applyBlockCompleteSessionPatch(patch) {
     updated.note = cleanNote;
     stamp.note = cleanNote;
   }
+  if (patch.confidence !== undefined) {
+    const cleanConfidence = Core.normalizeConfidenceLevel(patch.confidence);
+    if (cleanConfidence !== null) {
+      updated.confidence = cleanConfidence;
+    } else {
+      delete updated.confidence;
+    }
+    stamp.confidence = cleanConfidence;
+  }
 
   state.sessions[sessionIndex] = updated;
   persistSessionPut(updated);
+  if (patch.confidence !== undefined && updated.topicId && updated.confidence) {
+    const topicSync = Core.syncTopicConfidenceFromSession(state.topics, updated, Date.now());
+    if (topicSync.changed) {
+      state.topics = topicSync.topics;
+      persistPromise(
+        storageClient.saveTopic(topicSync.updatedTopic).then(function (ok) {
+          if (ok) broadcastSync("topics");
+          return ok;
+        })
+      );
+    }
+  }
   renderModeSelector();
   renderStampEditControls();
   renderTodayAndStreak();
@@ -2201,6 +2225,12 @@ function renderStampEditControls() {
     const btn = elements.stampModeButtons[i];
     const mode = btn.getAttribute("data-stamp-mode");
     btn.setAttribute("aria-pressed", mode === currentMode ? "true" : "false");
+  }
+  const currentConfidence = Core.normalizeConfidenceLevel(state.blockComplete.confidence);
+  for (let i = 0; i < elements.stampConfidenceButtons.length; i += 1) {
+    const btn = elements.stampConfidenceButtons[i];
+    const level = btn.getAttribute("data-confidence");
+    btn.setAttribute("aria-pressed", level === currentConfidence ? "true" : "false");
   }
   if (elements.stampNoteInput && document.activeElement !== elements.stampNoteInput) {
     elements.stampNoteInput.value = state.blockComplete.note || "";
@@ -2351,6 +2381,7 @@ function finishSession(options) {
         label: sessionLabel,
         mode: resolvedMode,
         note: savedSession.note || "",
+        confidence: Core.normalizeConfidenceLevel(savedSession.confidence),
         durationSeconds: durationSeconds,
         blockMinutes: blockMinutes,
         breakMinutes: Core.getRecommendedBreakMinutes(blockMinutes),
@@ -2375,6 +2406,7 @@ function finishSession(options) {
       label: sessionLabel,
       mode: resolvedBlockMode,
       note: savedSession.note || "",
+      confidence: Core.normalizeConfidenceLevel(savedSession.confidence),
       durationSeconds: durationSeconds,
       blockMinutes: blockMinutes,
       breakMinutes: Core.getRecommendedBreakMinutes(blockMinutes),
@@ -2413,6 +2445,7 @@ function finishSession(options) {
     label: sessionLabel,
     mode: resolvedSwMode,
     note: savedSession.note || "",
+    confidence: Core.normalizeConfidenceLevel(savedSession.confidence),
     durationSeconds: durationSeconds,
     blockMinutes: elapsedMinutes,
     breakMinutes: Core.getRecommendedBreakMinutes(elapsedMinutes),
@@ -3665,6 +3698,15 @@ function renderManualSessionMode() {
   }
 }
 
+function renderManualSessionConfidence() {
+  const current = Core.normalizeConfidenceLevel(state.manualSessionConfidence);
+  for (let i = 0; i < elements.manualConfidenceButtons.length; i += 1) {
+    const btn = elements.manualConfidenceButtons[i];
+    const level = btn.getAttribute("data-manual-confidence");
+    btn.setAttribute("aria-pressed", level === current ? "true" : "false");
+  }
+}
+
 function renderManualDurationChips() {
   const current = String(elements.manualSessionMinutes.value || "").trim();
   for (let i = 0; i < elements.manualDurationChips.length; i += 1) {
@@ -3735,6 +3777,7 @@ function openSessionDialog(sessionToEdit) {
     );
     state.manualSessionMode =
       Core.normalizeSessionMode(sessionToEdit.mode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
+    state.manualSessionConfidence = Core.normalizeConfidenceLevel(sessionToEdit.confidence);
     state.manualSessionSource = "offline";
     elements.manualSessionNote.value = Core.normalizeSessionNote(sessionToEdit.note);
   } else {
@@ -3752,6 +3795,7 @@ function openSessionDialog(sessionToEdit) {
     elements.manualSessionMinutes.value = "45";
     state.manualSessionMode =
       Core.normalizeSessionMode(state.selectedMode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
+    state.manualSessionConfidence = null;
     state.manualSessionSource = "offline";
     elements.manualSessionNote.value = "";
   }
@@ -3768,6 +3812,7 @@ function openSessionDialog(sessionToEdit) {
   }
 
   renderManualSessionMode();
+  renderManualSessionConfidence();
   renderManualSessionSource();
   renderManualDurationChips();
   elements.sessionDialogBackdrop.hidden = false;
@@ -3794,6 +3839,7 @@ function submitManualSessionForm(event) {
     date: elements.manualSessionDate.value,
     durationMinutes: elements.manualSessionMinutes.value,
     mode: state.manualSessionMode,
+    confidence: state.manualSessionConfidence,
     note: elements.manualSessionNote.value,
   };
 
@@ -3821,6 +3867,7 @@ function submitManualSessionForm(event) {
       startTime: elements.manualSessionTime ? elements.manualSessionTime.value : "",
       durationMinutes: payload.durationMinutes,
       mode: payload.mode,
+      confidence: payload.confidence,
       note: payload.note,
     };
     const updatedResult = Core.updateSessionRecord(existing, patch);
@@ -3832,6 +3879,22 @@ function submitManualSessionForm(event) {
     state.sessions[existingIndex] = updatedResult.session;
     invalidateTodayLoggedCache();
     persistSessionPut(updatedResult.session);
+    if (updatedResult.session.topicId && updatedResult.session.confidence) {
+      const topicSync = Core.syncTopicConfidenceFromSession(
+        state.topics,
+        updatedResult.session,
+        Date.now()
+      );
+      if (topicSync.changed) {
+        state.topics = topicSync.topics;
+        persistPromise(
+          storageClient.saveTopic(topicSync.updatedTopic).then(function (ok) {
+            if (ok) broadcastSync("topics");
+            return ok;
+          })
+        );
+      }
+    }
     closeSessionDialog();
     renderAll();
     showToast(
@@ -5470,6 +5533,14 @@ function createSessionRowElement(session) {
     offlineTag.className = "session-offline-tag";
     offlineTag.textContent = "Offline";
     titleRow.appendChild(offlineTag);
+  }
+
+  const confidenceLabel = Core.formatConfidenceLabel(session.confidence);
+  if (confidenceLabel) {
+    const confidenceTag = document.createElement("span");
+    confidenceTag.className = "session-confidence-tag";
+    confidenceTag.textContent = confidenceLabel;
+    titleRow.appendChild(confidenceTag);
   }
 
   const timeEl = document.createElement("span");
@@ -7606,6 +7677,18 @@ function setupEventListeners() {
       });
     });
   }
+  for (let i = 0; i < elements.stampConfidenceButtons.length; i += 1) {
+    elements.stampConfidenceButtons[i].addEventListener("click", function () {
+      if (!state.blockComplete) {
+        return;
+      }
+      const clicked = Core.normalizeConfidenceLevel(this.getAttribute("data-confidence"));
+      const current = Core.normalizeConfidenceLevel(state.blockComplete.confidence);
+      applyBlockCompleteSessionPatch({
+        confidence: clicked === current ? null : clicked,
+      });
+    });
+  }
   if (elements.stampNoteInput) {
     elements.stampNoteInput.addEventListener("input", function () {
       if (!state.blockComplete) {
@@ -7954,6 +8037,14 @@ function setupEventListeners() {
       const choice = Core.normalizeSessionMode(this.getAttribute("data-manual-mode")) || Core.DEFAULT_STUDY_MODE;
       state.manualSessionMode = choice;
       renderManualSessionMode();
+    });
+  }
+  for (let i = 0; i < elements.manualConfidenceButtons.length; i += 1) {
+    elements.manualConfidenceButtons[i].addEventListener("click", function () {
+      const clicked = Core.normalizeConfidenceLevel(this.getAttribute("data-manual-confidence"));
+      const current = Core.normalizeConfidenceLevel(state.manualSessionConfidence);
+      state.manualSessionConfidence = clicked === current ? null : clicked;
+      renderManualSessionConfidence();
     });
   }
 
