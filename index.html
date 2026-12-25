@@ -50,11 +50,6 @@
       <div class="top-nav-inner">
         <div class="top-nav-left">
           <span class="top-nav-brand">
-            <svg class="cadence-mark" width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
-              <line x1="2.5" y1="5.5" x2="2.5" y2="11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></line>
-              <line x1="7" y1="2.25" x2="7" y2="11.75" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></line>
-              <line x1="11.5" y1="4.25" x2="11.5" y2="10.75" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></line>
-            </svg>
             <span class="brand-name">cadence</span>
           </span>
           <span class="top-nav-mobile-title">Focus</span>
@@ -944,51 +939,6 @@
             <p id="settings-label-feedback" class="feedback-line setting-feedback" aria-live="polite"></p>
           </div>
 
-          <!-- Install App Row (kept available in Settings when not installed) -->
-          <div id="install-section" class="settings-group install-group" hidden>
-            <div class="setting-row" id="install-prompt-row" hidden>
-              <div class="setting-copy">
-                <span class="setting-label">Install app</span>
-              </div>
-              <div class="install-actions">
-                <button type="button" id="install-app-button" class="btn btn-secondary btn-compact">Install</button>
-                <button type="button" id="dismiss-install-button" class="icon-btn" aria-label="Dismiss install prompt">
-                  <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <line x1="18" y1="6" x2="6" y2="18"></line>
-                    <line x1="6" y1="6" x2="18" y2="18"></line>
-                  </svg>
-                </button>
-              </div>
-            </div>
-            <div class="setting-row" id="ios-install-hint" hidden>
-              <div class="setting-copy">
-                <span class="setting-label">Install on iPhone or iPad</span>
-                <span class="setting-hint">Share → Add to Home Screen</span>
-              </div>
-              <button type="button" id="dismiss-ios-hint-button" class="icon-btn" aria-label="Dismiss install hint">
-                <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <line x1="18" y1="6" x2="6" y2="18"></line>
-                  <line x1="6" y1="6" x2="18" y2="18"></line>
-                </svg>
-              </button>
-            </div>
-            <div class="setting-row setting-row-stack" id="install-manual-row" hidden>
-              <div class="setting-row-inline-inner">
-                <div class="setting-copy">
-                  <span class="setting-label">Install app</span>
-                </div>
-                <button
-                  type="button"
-                  id="install-manual-button"
-                  class="btn btn-secondary btn-compact"
-                  aria-expanded="false"
-                  aria-controls="install-manual-guide"
-                >How to install</button>
-              </div>
-              <div id="install-manual-guide" class="install-banner-guide install-settings-guide" role="note" hidden></div>
-            </div>
-          </div>
-
           <!-- Data & Shortcuts -->
           <div class="settings-section-header">
             <span class="settings-section-heading">
@@ -1210,129 +1160,6 @@
         <button type="submit" class="btn btn-primary btn-compact custom-duration-submit">Set</button>
       </form>
       <p id="custom-duration-feedback" class="feedback-line duration-feedback" aria-live="polite"></p>
-    </div>
-  </div>
-
-  <!-- First-Time Onboarding Overlay (2 steps) -->
-  <div id="onboarding-backdrop" class="onboarding-backdrop" hidden>
-    <div
-      id="onboarding-card"
-      class="onboarding-card"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="onboarding-heading"
-    >
-      <div class="onboarding-topbar">
-        <div id="onboarding-progress" class="onboarding-progress" aria-label="Setup progress">
-          <span class="onboarding-segment is-active" data-ob-seg="1"></span>
-          <span class="onboarding-segment" data-ob-seg="2"></span>
-        </div>
-        <button type="button" id="onboarding-skip-button" class="onboarding-skip-btn">Skip</button>
-      </div>
-
-      <!-- Step 1: Target Exam -->
-      <div id="ob-step-1" class="ob-step">
-        <h2 id="onboarding-heading" class="ob-title">What are you preparing for?</h2>
-        <div id="ob-exam-grid" class="ob-exam-grid" role="group" aria-label="Target exam presets">
-          <!-- Populated by app.js -->
-        </div>
-        <div id="ob-custom-exam-wrap" class="ob-field" hidden>
-          <label for="ob-custom-exam-input" class="ob-field-label">Exam name</label>
-          <input
-            type="text"
-            id="ob-custom-exam-input"
-            class="text-input ob-input"
-            placeholder="e.g. GATE CS"
-            maxlength="50"
-            autocomplete="off"
-          >
-        </div>
-        <div class="ob-field">
-          <label for="ob-exam-date-input" class="ob-field-label">Exam date (optional)</label>
-          <input
-            type="date"
-            id="ob-exam-date-input"
-            class="text-input ob-input tabular-nums"
-            min="2020-01-01"
-            max="2040-12-31"
-          >
-        </div>
-        <p id="ob-step-1-feedback" class="feedback-line" aria-live="polite"></p>
-        <div class="ob-actions ob-actions-end">
-          <button type="button" id="ob-step-1-next" class="btn btn-primary ob-btn">Continue</button>
-        </div>
-      </div>
-
-      <!-- Step 2: Subjects & Daily Goal -->
-      <div id="ob-step-2" class="ob-step" hidden>
-        <h2 class="ob-title">Your subjects &amp; daily goal</h2>
-        <div class="ob-section">
-          <span class="ob-field-label">Subjects</span>
-          <div id="ob-subjects-list" class="ob-subjects-list" role="group" aria-label="Select subjects">
-            <!-- Populated by app.js -->
-          </div>
-          <form id="ob-add-subject-form" class="ob-add-subject-form" novalidate>
-            <label for="ob-subject-input" class="visually-hidden">Add subject</label>
-            <input
-              type="text"
-              id="ob-subject-input"
-              class="text-input ob-input"
-              placeholder="Add subject"
-              maxlength="40"
-              autocomplete="off"
-            >
-            <button type="submit" class="btn btn-secondary btn-compact ob-btn">Add</button>
-          </form>
-        </div>
-        <div class="ob-section">
-          <span class="ob-field-label">Daily goal</span>
-          <div id="ob-goal-pills" class="ob-goal-pills" role="group" aria-label="Daily goal presets">
-            <button type="button" class="ob-goal-pill tabular-nums" data-ob-goal="120" aria-pressed="false">2h</button>
-            <button type="button" class="ob-goal-pill tabular-nums" data-ob-goal="240" aria-pressed="true">4h</button>
-            <button type="button" class="ob-goal-pill tabular-nums" data-ob-goal="360" aria-pressed="false">6h</button>
-            <button type="button" class="ob-goal-pill tabular-nums" data-ob-goal="480" aria-pressed="false">8h</button>
-            <button type="button" class="ob-goal-pill" data-ob-goal="custom" aria-pressed="false">Custom</button>
-          </div>
-          <div id="ob-custom-goal-wrap" class="ob-custom-goal-wrap" hidden>
-            <div class="duration-picker" role="group" aria-label="Custom daily goal">
-              <label class="duration-segment">
-                <input
-                  type="number"
-                  id="ob-goal-hours"
-                  class="duration-input tabular-nums"
-                  min="0"
-                  max="16"
-                  step="1"
-                  inputmode="numeric"
-                  aria-label="Custom daily goal hours"
-                  value="04"
-                >
-                <span class="duration-unit">h</span>
-              </label>
-              <span class="duration-colon" aria-hidden="true">:</span>
-              <label class="duration-segment">
-                <input
-                  type="number"
-                  id="ob-goal-minutes"
-                  class="duration-input tabular-nums"
-                  min="0"
-                  max="59"
-                  step="1"
-                  inputmode="numeric"
-                  aria-label="Custom daily goal minutes"
-                  value="00"
-                >
-                <span class="duration-unit">m</span>
-              </label>
-            </div>
-          </div>
-        </div>
-        <p id="ob-step-2-feedback" class="feedback-line" aria-live="polite"></p>
-        <div class="ob-actions">
-          <button type="button" id="ob-step-2-back" class="btn btn-quiet ob-btn">Back</button>
-          <button type="button" id="ob-finish-button" class="btn btn-primary ob-btn">Start Studying</button>
-        </div>
-      </div>
     </div>
   </div>
 

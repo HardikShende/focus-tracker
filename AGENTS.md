@@ -25,3 +25,11 @@ The app is intended to be hosted at the site root over HTTP(S). Service workers 
 
 ## Tests
 Run unit and storage tests with `npm test` (Vitest only). Run browser smoke tests with `npm run test:e2e`; the Playwright config starts the local HTTP server automatically. Install the browser once with `npx playwright install chromium`. Add core logic and storage tests in `tests/focus-tracker.test.js`, and browser flow tests in `tests/smoke.spec.js`.
+
+## Locked Product Decisions
+1. **Logo / Brand:** Strictly lowercase `cadence` wordmark ONLY. Zero icons or geometric SVG marks.
+2. **Study Consistency Heatmap:** Spaced circular dots ONLY (Cadence's visual signature). Never use GitHub-style rounded squares. Maintain locked month/column alignment, desktop 34-week proportions, and distinct 4-step contrast (`Rest`, `Light`, `Partial`, `Goal`).
+3. **Timed vs. Offline Session Integrity:** Zero Edit (`✎`) buttons on timed sessions (delete only; timed entries are verified focus proof). Only offline sessions get an Edit (`✎`) button, and offline entries can never be converted to `Timed`.
+4. **Zero First-Visit Onboarding Wizard:** Fresh installs must land directly on the Focus timer in Dark mode with no onboarding modal or overlay. Playwright Test 1 must enforce zero onboarding overlay.
+5. **No Settings "Install App" Card:** Never place an "Install app / How to install" card inside Settings; keep only the deferred post-session install banner.
+6. **Visual & Brand Discipline:** Dark mode default (Light mode supported), zero serif fonts, zero AI-slop gradients/badges, non-monetary Tally feedback link (`https://tally.so/r/2jkqp9`) with zero Pro/paid pricing copy.

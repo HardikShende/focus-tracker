@@ -455,18 +455,8 @@
     return rawValue === true;
   }
 
-  function shouldShowOnboarding(options) {
-    const opts = options || {};
-    if (opts.onboardingCompleted === true) {
-      return false;
-    }
-    if (opts.hasLegacyData === true) {
-      return false;
-    }
-    if (Array.isArray(opts.sessions) && opts.sessions.length > 0) {
-      return false;
-    }
-    return true;
+  function shouldShowOnboarding() {
+    return false;
   }
 
   function detectInstallPlatform(userAgent, maxTouchPoints) {
@@ -503,7 +493,7 @@
   }
 
   function getOnboardingStepCount() {
-    return 2;
+    return 0;
   }
 
   function getInstallUiState(options) {
@@ -511,7 +501,7 @@
     if (opts.isInstalled === true) {
       return {
         showOnboardingInstallStep: false,
-        onboardingStepCount: 2,
+        onboardingStepCount: 0,
         showInstallBanner: false,
         installBannerMode: "hidden",
         showSettingsSection: false,
@@ -530,20 +520,15 @@
           ? "ios"
           : "manual";
 
-    const showSettingsPromptRow = Boolean(opts.hasDeferredPrompt) && !opts.installDismissed;
-    const showSettingsIosRow =
-      !showSettingsPromptRow && Boolean(opts.isIosSafari) && !opts.iosHintDismissed;
-    const showSettingsManualRow = !showSettingsPromptRow && !showSettingsIosRow;
-
     return {
       showOnboardingInstallStep: false,
-      onboardingStepCount: 2,
+      onboardingStepCount: 0,
       showInstallBanner: showInstallBanner,
       installBannerMode: installBannerMode,
-      showSettingsSection: showSettingsPromptRow || showSettingsIosRow || showSettingsManualRow,
-      showSettingsPromptRow: showSettingsPromptRow,
-      showSettingsIosRow: showSettingsIosRow,
-      showSettingsManualRow: showSettingsManualRow,
+      showSettingsSection: false,
+      showSettingsPromptRow: false,
+      showSettingsIosRow: false,
+      showSettingsManualRow: false,
     };
   }
 
@@ -2717,49 +2702,10 @@
     const offline = isOfflineSession(existingSession);
 
     if (!offline) {
-      // Timed sessions strictly lock duration, date, startTime, createdAt,
-      // startedAtOriginal, and source. Only subject, mode, and note are editable.
-      const label =
-        patch.label !== undefined && typeof patch.label === "string"
-          ? patch.label.trim()
-          : existingSession.label;
-      if (label.length === 0) {
-        return { valid: false, error: "Choose a subject." };
-      }
-      if (label.length > 40) {
-        return { valid: false, error: "Subject name must be 40 characters or fewer." };
-      }
-
-      const mode =
-        patch.mode !== undefined
-          ? normalizeSessionMode(patch.mode)
-          : normalizeSessionMode(existingSession.mode);
-      const note =
-        patch.note !== undefined
-          ? normalizeSessionNote(patch.note).trim().slice(0, LIMITS.MAX_SESSION_NOTE_LENGTH)
-          : normalizeSessionNote(existingSession.note).trim().slice(0, LIMITS.MAX_SESSION_NOTE_LENGTH);
-
-      const updated = {
-        id: existingSession.id,
-        date: existingSession.date,
-        label: label,
-        durationSeconds: existingSession.durationSeconds,
-        createdAt: existingSession.createdAt,
-        mode: mode,
-        note: note,
-      };
-
-      if (
-        typeof existingSession.startedAtOriginal === "number" &&
-        Number.isFinite(existingSession.startedAtOriginal) &&
-        existingSession.startedAtOriginal >= 0
-      ) {
-        updated.startedAtOriginal = existingSession.startedAtOriginal;
-      }
-
+      // Timed sessions are verified focus proof and cannot be edited (delete only).
       return {
-        valid: true,
-        session: updated,
+        valid: false,
+        error: "Timed sessions cannot be edited.",
       };
     }
 

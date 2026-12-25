@@ -232,15 +232,6 @@ const elements = {
   installBannerButton: document.getElementById("install-banner-button"),
   installBannerDismiss: document.getElementById("install-banner-dismiss"),
   installBannerGuide: document.getElementById("install-banner-guide"),
-  installSection: document.getElementById("install-section"),
-  installPromptRow: document.getElementById("install-prompt-row"),
-  installAppButton: document.getElementById("install-app-button"),
-  dismissInstallButton: document.getElementById("dismiss-install-button"),
-  iosInstallHint: document.getElementById("ios-install-hint"),
-  dismissIosHintButton: document.getElementById("dismiss-ios-hint-button"),
-  installManualRow: document.getElementById("install-manual-row"),
-  installManualButton: document.getElementById("install-manual-button"),
-  installManualGuide: document.getElementById("install-manual-guide"),
 
   // Backup
   exportButton: document.getElementById("export-button"),
@@ -262,31 +253,6 @@ const elements = {
   customDurationForm: document.getElementById("custom-duration-form"),
   customBlockMinutes: document.getElementById("custom-block-minutes"),
   customDurationFeedback: document.getElementById("custom-duration-feedback"),
-
-  // First-time onboarding (2 steps)
-  onboardingBackdrop: document.getElementById("onboarding-backdrop"),
-  onboardingSkipButton: document.getElementById("onboarding-skip-button"),
-  onboardingSegments: document.querySelectorAll("[data-ob-seg]"),
-  obSteps: {
-    1: document.getElementById("ob-step-1"),
-    2: document.getElementById("ob-step-2"),
-  },
-  obExamGrid: document.getElementById("ob-exam-grid"),
-  obCustomExamWrap: document.getElementById("ob-custom-exam-wrap"),
-  obCustomExamInput: document.getElementById("ob-custom-exam-input"),
-  obExamDateInput: document.getElementById("ob-exam-date-input"),
-  obStep1Feedback: document.getElementById("ob-step-1-feedback"),
-  obStep1Next: document.getElementById("ob-step-1-next"),
-  obSubjectsList: document.getElementById("ob-subjects-list"),
-  obAddSubjectForm: document.getElementById("ob-add-subject-form"),
-  obSubjectInput: document.getElementById("ob-subject-input"),
-  obGoalButtons: document.querySelectorAll("[data-ob-goal]"),
-  obCustomGoalWrap: document.getElementById("ob-custom-goal-wrap"),
-  obGoalHours: document.getElementById("ob-goal-hours"),
-  obGoalMinutes: document.getElementById("ob-goal-minutes"),
-  obStep2Feedback: document.getElementById("ob-step-2-feedback"),
-  obStep2Back: document.getElementById("ob-step-2-back"),
-  obFinishButton: document.getElementById("ob-finish-button"),
 
   // Exam Presets dialog
   presetsBackdrop: document.getElementById("presets-backdrop"),
@@ -413,19 +379,6 @@ const state = {
   breakCompleteCueTimeoutId: null,
   lastCompletedBlockSessionId: null,
   audioContext: null,
-  onboardingCompleted: false,
-  onboarding: {
-    step: 1,
-    examPresetId: null, // preset id | "custom" | null
-    customExamName: "",
-    examDate: "",
-    subjects: [],
-    selectedSubjects: [],
-    subjectsCustomized: false,
-    goalChoice: "240", // "120" | "240" | "360" | "480" | "custom"
-    customGoalHours: 4,
-    customGoalMinutes: 0,
-  },
   logFilterSubject: "all",
   logFilterDate: "",
   logVisibleLimit: LOG_INITIAL_LIMIT,
@@ -474,12 +427,9 @@ const state = {
   toastOnUndo: null,
   immersiveTimeoutId: null,
   deferredInstallPrompt: null,
-  installDismissed: false,
   installBannerDismissed: false,
   memoryBannerDismissed: false,
   installBannerGuideOpen: false,
-  installManualGuideOpen: false,
-  iosHintDismissed: false,
   dialogOnConfirm: null,
   dialogLastFocus: null,
   resizeTimerId: null,
@@ -1157,10 +1107,6 @@ function saveLabelTargets(labelTargets) {
     if (ok) broadcastSync("settings");
     return ok;
   }));
-}
-
-function saveOnboardingCompleted(completed) {
-  return persistPromise(storageClient.saveSetting("onboardingCompleted", Boolean(completed)));
 }
 
 function saveInstallBannerDismissed(dismissed) {
@@ -3126,7 +3072,6 @@ function handleImportFileChange(event) {
         state.labelTargets = merged.labelTargets;
         state.mockTests = merged.mockTests;
         state.revisionQueue = merged.revisionQueue;
-        state.onboardingCompleted = true;
 
         if (state.activeSession === null) {
           ensureValidSelectedLabel();
@@ -3255,7 +3200,6 @@ function getActiveOpenDialog() {
     elements.durationBackdrop,
     elements.presetsBackdrop,
     elements.shortcutsBackdrop,
-    elements.onboardingBackdrop,
   ];
   for (let i = 0; i < stack.length; i += 1) {
     const backdrop = stack[i];
@@ -3348,147 +3292,6 @@ function closeDurationDialog() {
   state.dialogLastFocus = null;
 }
 
-// ==========================================================================
-// 7b. First-Time Onboarding Flow
-// ==========================================================================
-function getSelectedOnboardingPreset() {
-  const id = state.onboarding.examPresetId;
-  if (!id || id === "custom") {
-    return null;
-  }
-  for (let i = 0; i < Core.EXAM_PRESETS.length; i += 1) {
-    if (Core.EXAM_PRESETS[i].id === id) {
-      return Core.EXAM_PRESETS[i];
-    }
-  }
-  return null;
-}
-
-function syncOnboardingSubjectsFromPreset() {
-  const preset = getSelectedOnboardingPreset();
-  if (preset) {
-    state.onboarding.subjects = preset.subjects.slice();
-    state.onboarding.selectedSubjects = preset.subjects.slice();
-    if ([120, 240, 360, 480].indexOf(preset.goalMinutes) !== -1) {
-      state.onboarding.goalChoice = String(preset.goalMinutes);
-    } else {
-      const hm = Core.minutesToHoursMinutes(preset.goalMinutes);
-      state.onboarding.goalChoice = "custom";
-      state.onboarding.customGoalHours = hm.hours;
-      state.onboarding.customGoalMinutes = hm.minutes;
-    }
-  } else {
-    state.onboarding.subjects = ["General"];
-    state.onboarding.selectedSubjects = ["General"];
-    state.onboarding.goalChoice = "240";
-    state.onboarding.customGoalHours = 4;
-    state.onboarding.customGoalMinutes = 0;
-  }
-  state.onboarding.subjectsCustomized = false;
-}
-
-function renderOnboardingExamGrid() {
-  elements.obExamGrid.textContent = "";
-
-  for (let i = 0; i < Core.EXAM_PRESETS.length; i += 1) {
-    const preset = Core.EXAM_PRESETS[i];
-    const card = document.createElement("button");
-    card.type = "button";
-    card.className = "ob-exam-card";
-    card.setAttribute("data-ob-exam", preset.id);
-    card.setAttribute("aria-pressed", state.onboarding.examPresetId === preset.id ? "true" : "false");
-
-    const title = document.createElement("span");
-    title.className = "ob-exam-short";
-    title.textContent = preset.shortName;
-
-    const sub = document.createElement("span");
-    sub.className = "ob-exam-sub";
-    sub.textContent = preset.name;
-
-    card.appendChild(title);
-    card.appendChild(sub);
-    card.addEventListener("click", function () {
-      state.onboarding.examPresetId = preset.id;
-      syncOnboardingSubjectsFromPreset();
-      setFeedback(elements.obStep1Feedback, "", "");
-      renderOnboardingExamGrid();
-    });
-    elements.obExamGrid.appendChild(card);
-  }
-
-  const customCard = document.createElement("button");
-  customCard.type = "button";
-  customCard.className = "ob-exam-card ob-exam-card-custom";
-  customCard.setAttribute("data-ob-exam", "custom");
-  customCard.setAttribute("aria-pressed", state.onboarding.examPresetId === "custom" ? "true" : "false");
-
-  const cTitle = document.createElement("span");
-  cTitle.className = "ob-exam-short";
-  cTitle.textContent = "Custom";
-
-  const cSub = document.createElement("span");
-  cSub.className = "ob-exam-sub";
-  cSub.textContent = "Own exam";
-
-  customCard.appendChild(cTitle);
-  customCard.appendChild(cSub);
-  customCard.addEventListener("click", function () {
-    state.onboarding.examPresetId = "custom";
-    syncOnboardingSubjectsFromPreset();
-    setFeedback(elements.obStep1Feedback, "", "");
-    renderOnboardingExamGrid();
-    elements.obCustomExamInput.focus();
-  });
-  elements.obExamGrid.appendChild(customCard);
-
-  elements.obCustomExamWrap.hidden = state.onboarding.examPresetId !== "custom";
-}
-
-function renderOnboardingSubjects() {
-  elements.obSubjectsList.textContent = "";
-  for (let i = 0; i < state.onboarding.subjects.length; i += 1) {
-    const subjectName = state.onboarding.subjects[i];
-    const isSelected = state.onboarding.selectedSubjects.indexOf(subjectName) !== -1;
-
-    const pill = document.createElement("button");
-    pill.type = "button";
-    pill.className = "ob-subject-pill";
-    pill.textContent = subjectName;
-    pill.setAttribute("aria-pressed", isSelected ? "true" : "false");
-    pill.addEventListener("click", function () {
-      const idx = state.onboarding.selectedSubjects.indexOf(subjectName);
-      if (idx !== -1) {
-        if (state.onboarding.selectedSubjects.length <= 1) {
-          setFeedback(elements.obStep2Feedback, "Keep at least one subject selected.", "error");
-          return;
-        }
-        state.onboarding.selectedSubjects.splice(idx, 1);
-      } else {
-        state.onboarding.selectedSubjects.push(subjectName);
-      }
-      state.onboarding.subjectsCustomized = true;
-      setFeedback(elements.obStep2Feedback, "", "");
-      renderOnboardingSubjects();
-    });
-    elements.obSubjectsList.appendChild(pill);
-  }
-}
-
-function renderOnboardingGoalControls() {
-  for (let i = 0; i < elements.obGoalButtons.length; i += 1) {
-    const btn = elements.obGoalButtons[i];
-    const val = btn.getAttribute("data-ob-goal");
-    btn.setAttribute("aria-pressed", val === state.onboarding.goalChoice ? "true" : "false");
-  }
-  const isCustom = state.onboarding.goalChoice === "custom";
-  elements.obCustomGoalWrap.hidden = !isCustom;
-  if (isCustom) {
-    elements.obGoalHours.value = Core.padTwoDigits(state.onboarding.customGoalHours);
-    elements.obGoalMinutes.value = Core.padTwoDigits(state.onboarding.customGoalMinutes);
-  }
-}
-
 function getInstallGuideSteps(platform) {
   if (platform === "ios") {
     return [
@@ -3545,139 +3348,6 @@ function populateInstallGuide(container) {
     row.appendChild(copy);
     container.appendChild(row);
   }
-}
-
-function setOnboardingStep(stepNumber) {
-  const stepCount = Core.getOnboardingStepCount();
-  const clampedStep = Math.min(stepCount, Math.max(1, stepNumber));
-  state.onboarding.step = clampedStep;
-
-  for (let i = 1; i <= stepCount; i += 1) {
-    elements.obSteps[i].hidden = i !== clampedStep;
-  }
-  for (let i = 0; i < elements.onboardingSegments.length; i += 1) {
-    const segNum = Number(elements.onboardingSegments[i].getAttribute("data-ob-seg"));
-    elements.onboardingSegments[i].hidden = segNum > stepCount;
-    elements.onboardingSegments[i].classList.toggle("is-active", segNum <= clampedStep);
-  }
-
-  if (clampedStep === 1) {
-    renderOnboardingExamGrid();
-    elements.obCustomExamInput.value = state.onboarding.customExamName;
-    elements.obExamDateInput.value = state.onboarding.examDate;
-  } else if (clampedStep === 2) {
-    renderOnboardingSubjects();
-    renderOnboardingGoalControls();
-    if (state.onboarding.examPresetId === "custom") {
-      elements.obSubjectInput.focus();
-    }
-  }
-  elements.onboardingBackdrop.scrollTop = 0;
-}
-
-function openOnboarding() {
-  state.onboarding.step = 1;
-  state.onboarding.examPresetId = null;
-  state.onboarding.customExamName = "";
-  state.onboarding.examDate = "";
-  state.onboarding.subjects = ["General"];
-  state.onboarding.selectedSubjects = ["General"];
-  state.onboarding.subjectsCustomized = false;
-  state.onboarding.goalChoice = "240";
-  state.onboarding.customGoalHours = 4;
-  state.onboarding.customGoalMinutes = 0;
-
-  document.body.classList.add("is-onboarding");
-  elements.onboardingBackdrop.hidden = false;
-  setOnboardingStep(1);
-}
-
-function closeOnboarding() {
-  elements.onboardingBackdrop.hidden = true;
-  document.body.classList.remove("is-onboarding");
-}
-
-function skipOnboarding() {
-  state.onboardingCompleted = true;
-  saveOnboardingCompleted(true);
-  if (state.labels.length === 0) {
-    state.labels = ["General"];
-    saveLabels(state.labels);
-  }
-  state.selectedLabel = state.labels[0];
-  closeOnboarding();
-  renderAll();
-  maybeRequestPersistentStorage();
-}
-
-function saveOnboardingPreferences() {
-  const chosenSubjects = state.onboarding.selectedSubjects.slice();
-  if (chosenSubjects.length === 0) {
-    setFeedback(elements.obStep2Feedback, "Select at least one subject.", "error");
-    return false;
-  }
-
-  let nextGoalMinutes = 240;
-  if (state.onboarding.goalChoice === "custom") {
-    const parsedGoal = Core.hoursMinutesToMinutes(
-      elements.obGoalHours.value,
-      elements.obGoalMinutes.value
-    );
-    if (!parsedGoal.valid) {
-      setFeedback(elements.obStep2Feedback, parsedGoal.error, "error");
-      return false;
-    }
-    nextGoalMinutes = parsedGoal.totalMinutes;
-  } else {
-    nextGoalMinutes = Number(state.onboarding.goalChoice) || 240;
-  }
-
-  const preset = getSelectedOnboardingPreset();
-  const examName = preset
-    ? preset.name
-    : state.onboarding.examPresetId === "custom"
-      ? state.onboarding.customExamName.trim()
-      : "";
-  const examDate = state.onboarding.examDate.trim();
-  const nextExam =
-    examName.length > 0
-      ? { name: examName, date: Core.isValidDateString(examDate) ? examDate : "" }
-      : null;
-
-  state.labels = chosenSubjects;
-  state.selectedLabel = chosenSubjects[0];
-  state.goalMinutes = nextGoalMinutes;
-  state.exam = nextExam;
-  state.labelTargets = preset
-    ? Core.normalizeLabelTargets(preset.labelTargets, chosenSubjects)
-    : {};
-
-  saveLabels(state.labels);
-  saveGoalMinutes(state.goalMinutes);
-  saveExam(state.exam);
-  saveLabelTargets(state.labelTargets);
-
-  elements.examNameInput.value = state.exam ? state.exam.name : "";
-  elements.examDateInput.value = state.exam ? state.exam.date : "";
-  syncGoalPickerInputs();
-  renderAll();
-  return true;
-}
-
-function completeOnboardingToFocus() {
-  state.onboardingCompleted = true;
-  saveOnboardingCompleted(true);
-  closeOnboarding();
-  switchView("focus");
-  renderAll();
-  maybeRequestPersistentStorage();
-}
-
-function finishOnboarding() {
-  if (!saveOnboardingPreferences()) {
-    return;
-  }
-  completeOnboardingToFocus();
 }
 
 function renderPresetsGrid() {
@@ -3868,15 +3538,18 @@ function formatSessionTimeInputValue(session) {
 }
 
 function openSessionDialog(sessionToEdit) {
+  const isEditing = Boolean(sessionToEdit && sessionToEdit.id);
+  // Timed sessions are immutable verified focus proof (delete only; never editable).
+  if (isEditing && !Core.isOfflineSession(sessionToEdit)) {
+    return;
+  }
+
   state.dialogLastFocus = document.activeElement;
   setFeedback(elements.manualSessionFeedback, "", "");
 
-  const isEditing = Boolean(sessionToEdit && sessionToEdit.id);
-  const isEditingTimed = isEditing && !Core.isOfflineSession(sessionToEdit);
-
   if (isEditing) {
     state.editingSessionId = sessionToEdit.id;
-    elements.sessionDialogTitle.textContent = "Edit session";
+    elements.sessionDialogTitle.textContent = "Edit offline session";
     elements.manualSessionSaveButton.textContent = "Save changes";
     populateManualSubjectOptions(sessionToEdit.label);
     elements.manualSessionDate.value = sessionToEdit.date;
@@ -3888,7 +3561,7 @@ function openSessionDialog(sessionToEdit) {
     );
     state.manualSessionMode =
       Core.normalizeSessionMode(sessionToEdit.mode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
-    state.manualSessionSource = isEditingTimed ? "timed" : "offline";
+    state.manualSessionSource = "offline";
     elements.manualSessionNote.value = Core.normalizeSessionNote(sessionToEdit.note);
   } else {
     state.editingSessionId = null;
@@ -3909,13 +3582,13 @@ function openSessionDialog(sessionToEdit) {
     elements.manualSessionNote.value = "";
   }
 
-  elements.manualSessionDate.disabled = isEditingTimed;
-  elements.manualSessionMinutes.disabled = isEditingTimed;
+  elements.manualSessionDate.disabled = false;
+  elements.manualSessionMinutes.disabled = false;
   if (elements.manualSessionTime) {
-    elements.manualSessionTime.disabled = isEditingTimed;
+    elements.manualSessionTime.disabled = false;
   }
-  elements.manualDurationChipsWrap.hidden = isEditingTimed;
-  elements.manualSessionLockNote.hidden = !isEditingTimed;
+  elements.manualDurationChipsWrap.hidden = false;
+  elements.manualSessionLockNote.hidden = true;
   if (elements.manualSourceField) {
     elements.manualSourceField.hidden = !isEditing;
   }
@@ -3924,12 +3597,8 @@ function openSessionDialog(sessionToEdit) {
   renderManualSessionSource();
   renderManualDurationChips();
   elements.sessionDialogBackdrop.hidden = false;
-  if (isEditingTimed) {
-    elements.manualSessionSubject.focus();
-  } else {
-    elements.manualSessionMinutes.focus();
-    elements.manualSessionMinutes.select();
-  }
+  elements.manualSessionMinutes.focus();
+  elements.manualSessionMinutes.select();
 }
 
 function closeSessionDialog() {
@@ -3968,20 +3637,18 @@ function submitManualSessionForm(event) {
     }
 
     const existing = state.sessions[existingIndex];
-    const patch = Core.isOfflineSession(existing)
-      ? {
-          label: payload.label,
-          date: payload.date,
-          startTime: elements.manualSessionTime ? elements.manualSessionTime.value : "",
-          durationMinutes: payload.durationMinutes,
-          mode: payload.mode,
-          note: payload.note,
-        }
-      : {
-          label: payload.label,
-          mode: payload.mode,
-          note: payload.note,
-        };
+    if (!Core.isOfflineSession(existing)) {
+      setFeedback(elements.manualSessionFeedback, "Timed sessions cannot be edited.", "error");
+      return;
+    }
+    const patch = {
+      label: payload.label,
+      date: payload.date,
+      startTime: elements.manualSessionTime ? elements.manualSessionTime.value : "",
+      durationMinutes: payload.durationMinutes,
+      mode: payload.mode,
+      note: payload.note,
+    };
     const updatedResult = Core.updateSessionRecord(existing, patch);
     if (!updatedResult.valid) {
       setFeedback(elements.manualSessionFeedback, updatedResult.error, "error");
@@ -4618,9 +4285,7 @@ function renderInstallSection() {
     sessionCount: state.sessions.length,
     bannerDismissed: state.installBannerDismissed,
     hasDeferredPrompt: state.deferredInstallPrompt !== null,
-    installDismissed: state.installDismissed,
     isIosSafari: isIosSafari(),
-    iosHintDismissed: state.iosHintDismissed,
   });
 
   if (elements.installBanner) {
@@ -4648,25 +4313,6 @@ function renderInstallSection() {
       }
     }
   }
-
-  elements.installPromptRow.hidden = !ui.showSettingsPromptRow;
-  elements.iosInstallHint.hidden = !ui.showSettingsIosRow;
-  if (elements.installManualRow) {
-    elements.installManualRow.hidden = !ui.showSettingsManualRow;
-    if (!ui.showSettingsManualRow) {
-      state.installManualGuideOpen = false;
-      elements.installManualGuide.hidden = true;
-      elements.installManualButton.setAttribute("aria-expanded", "false");
-    } else if (state.installManualGuideOpen) {
-      populateInstallGuide(elements.installManualGuide);
-      elements.installManualGuide.hidden = false;
-      elements.installManualButton.setAttribute("aria-expanded", "true");
-    } else {
-      elements.installManualGuide.hidden = true;
-      elements.installManualButton.setAttribute("aria-expanded", "false");
-    }
-  }
-  elements.installSection.hidden = !ui.showSettingsSection;
 }
 
 function renderExamCountdown() {
@@ -5672,18 +5318,6 @@ function createSessionRowElement(session) {
   durationEl.className = "session-duration tabular-nums";
   durationEl.textContent = Core.fmtSessionDur(session.durationSeconds);
 
-  const editBtn = document.createElement("button");
-  editBtn.type = "button";
-  editBtn.className = "icon-btn icon-btn-sm session-action-btn";
-  editBtn.setAttribute(
-    "aria-label",
-    "Edit " + session.label + " session (" + durationEl.textContent + ")"
-  );
-  editBtn.appendChild(createPencilIcon());
-  editBtn.addEventListener("click", function () {
-    openSessionDialog(session);
-  });
-
   const deleteBtn = document.createElement("button");
   deleteBtn.type = "button";
   deleteBtn.className = "icon-btn icon-btn-sm icon-btn-delete session-delete-btn";
@@ -5697,7 +5331,21 @@ function createSessionRowElement(session) {
   });
 
   right.appendChild(durationEl);
-  right.appendChild(editBtn);
+  // Only offline sessions get an Edit button; timed sessions are immutable (delete only).
+  if (Core.isOfflineSession(session)) {
+    const editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.className = "icon-btn icon-btn-sm session-action-btn";
+    editBtn.setAttribute(
+      "aria-label",
+      "Edit " + session.label + " session (" + durationEl.textContent + ")"
+    );
+    editBtn.appendChild(createPencilIcon());
+    editBtn.addEventListener("click", function () {
+      openSessionDialog(session);
+    });
+    right.appendChild(editBtn);
+  }
   right.appendChild(deleteBtn);
 
   row.appendChild(main);
@@ -7764,61 +7412,6 @@ function setupEventListeners() {
     setCountdownPreset(parsed.minutes);
   });
 
-  // First-time onboarding events (2 steps)
-  elements.onboardingSkipButton.addEventListener("click", skipOnboarding);
-  elements.obCustomExamInput.addEventListener("input", function () {
-    state.onboarding.customExamName = elements.obCustomExamInput.value;
-    setFeedback(elements.obStep1Feedback, "", "");
-  });
-  elements.obExamDateInput.addEventListener("change", function () {
-    state.onboarding.examDate = elements.obExamDateInput.value;
-    setFeedback(elements.obStep1Feedback, "", "");
-  });
-  elements.obStep1Next.addEventListener("click", function () {
-    if (
-      state.onboarding.examPresetId === "custom" &&
-      state.onboarding.customExamName.trim().length === 0
-    ) {
-      setFeedback(elements.obStep1Feedback, "Enter an exam name or pick a preset.", "error");
-      return;
-    }
-    setFeedback(elements.obStep1Feedback, "", "");
-    setOnboardingStep(2);
-  });
-  elements.obAddSubjectForm.addEventListener("submit", function (event) {
-    event.preventDefault();
-    const trimmed = elements.obSubjectInput.value.trim();
-    if (trimmed.length === 0) {
-      setFeedback(elements.obStep2Feedback, "Enter a subject name.", "error");
-      return;
-    }
-    if (Core.hasLabelCaseInsensitive(state.onboarding.subjects, trimmed)) {
-      setFeedback(elements.obStep2Feedback, "That subject is already listed.", "error");
-      return;
-    }
-    state.onboarding.subjects.push(trimmed);
-    state.onboarding.selectedSubjects.push(trimmed);
-    state.onboarding.subjectsCustomized = true;
-    elements.obSubjectInput.value = "";
-    setFeedback(elements.obStep2Feedback, "", "");
-    renderOnboardingSubjects();
-  });
-  for (let i = 0; i < elements.obGoalButtons.length; i += 1) {
-    elements.obGoalButtons[i].addEventListener("click", function () {
-      const choice = this.getAttribute("data-ob-goal");
-      state.onboarding.goalChoice = choice;
-      setFeedback(elements.obStep2Feedback, "", "");
-      renderOnboardingGoalControls();
-      if (choice === "custom") {
-        elements.obGoalHours.focus();
-      }
-    });
-  }
-  elements.obStep2Back.addEventListener("click", function () {
-    setOnboardingStep(1);
-  });
-  elements.obFinishButton.addEventListener("click", finishOnboarding);
-
   // Primary, Finish, and Discard timer controls
   elements.primaryTimerButton.addEventListener("click", toggleStartPauseResume);
   elements.finishTimerButton.addEventListener("click", function () {
@@ -8076,41 +7669,6 @@ function setupEventListeners() {
     });
   }
 
-  // Settings install button & dismiss controls
-  elements.installAppButton.addEventListener("click", function () {
-    if (!state.deferredInstallPrompt) {
-      return;
-    }
-    const promptEvent = state.deferredInstallPrompt;
-    state.deferredInstallPrompt = null;
-    promptEvent.prompt();
-    Promise.resolve(promptEvent.userChoice)
-      .then(function (choiceResult) {
-        if (choiceResult && choiceResult.outcome === "accepted") {
-          markAppInstalled();
-        }
-      })
-      .catch(function () {})
-      .finally(renderInstallSection);
-  });
-
-  elements.dismissInstallButton.addEventListener("click", function () {
-    state.installDismissed = true;
-    renderInstallSection();
-  });
-
-  elements.dismissIosHintButton.addEventListener("click", function () {
-    state.iosHintDismissed = true;
-    renderInstallSection();
-  });
-
-  if (elements.installManualButton) {
-    elements.installManualButton.addEventListener("click", function () {
-      state.installManualGuideOpen = !state.installManualGuideOpen;
-      renderInstallSection();
-    });
-  }
-
   // Backup export/import
   elements.exportButton.addEventListener("click", exportBackupJson);
   elements.exportCsvButton.addEventListener("click", exportSessionsCsv);
@@ -8306,9 +7864,6 @@ function setupEventListeners() {
     }
 
     if (event.key === "Escape") {
-      if (!elements.onboardingBackdrop.hidden) {
-        return;
-      }
       if (!elements.confirmBackdrop.hidden) {
         event.preventDefault();
         closeConfirmDialog();
@@ -8504,7 +8059,6 @@ async function init() {
         countdownMinutes: DEFAULT_COUNTDOWN_MINUTES,
   sequenceSteps: Core.buildSequencePreset("50-10-2", "General"),
         breakSession: null,
-        onboardingCompleted: false,
         installBannerDismissed: false,
   memoryBannerDismissed: false,
         meta: {},
@@ -8547,7 +8101,6 @@ async function init() {
   invalidateTodayLoggedCache();
   state.lastKnownDateKey = getLocalDateString(new Date());
   state.activeSession = hydrated.data.activeSession;
-  state.onboardingCompleted = Boolean(hydrated.data.onboardingCompleted);
   state.installBannerDismissed = Core.normalizeInstallBannerDismissed(
     hydrated.data.installBannerDismissed
   );
@@ -8568,12 +8121,6 @@ async function init() {
       saveBreakSession(null);
     }
   }
-
-  const showOnboarding = Core.shouldShowOnboarding({
-    onboardingCompleted: state.onboardingCompleted,
-    sessions: state.sessions,
-    hasLegacyData: Boolean(hydrated.data.hasLegacyData),
-  });
 
   if (state.activeSession !== null) {
     state.selectedLabel = state.activeSession.label;
@@ -8612,10 +8159,6 @@ async function init() {
 
   registerServiceWorker();
   scheduleMidnightRefresh();
-
-  if (showOnboarding) {
-    openOnboarding();
-  }
 
   const isRunningStudy = state.activeSession !== null && state.activeSession.status === "running";
   const isRunningBreak = state.breakSession !== null;

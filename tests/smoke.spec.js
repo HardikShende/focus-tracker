@@ -40,16 +40,20 @@ async function startAndSaveSession(page) {
   await expect(page.locator("#study-log-count")).toContainText("1 session");
 }
 
-test("first visit opens onboarding in Dark mode and skipping lands on the Focus timer", async ({ page }) => {
+test("first visit opens directly on the Focus timer in Dark mode with zero onboarding overlay and wordmark-only brand", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await expect(page.locator("body")).toHaveAttribute("data-hydrated", "ready");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(page.locator("#onboarding-backdrop")).toBeVisible();
-  await page.locator("#onboarding-skip-button").click();
-  await expect(page.locator("#onboarding-backdrop")).toBeHidden();
+  await expect(page.locator("#onboarding-backdrop")).toHaveCount(0);
+  await expect(page.locator(".cadence-mark")).toHaveCount(0);
+  await expect(page.locator(".top-nav-brand svg")).toHaveCount(0);
+  await expect(page.locator(".top-nav-brand")).toHaveText("cadence");
   await expect(page.locator("#focus-heading")).toBeVisible();
   await expect(page.locator("#primary-timer-button")).toBeEnabled();
   await expect(page.locator("#subject-selector-label")).toHaveText("General");
+  await page.locator('[data-nav="settings"]').first().click();
+  await expect(page.locator("#install-section")).toHaveCount(0);
 });
 
 test("install banner dismissal persists across reloads after first logged session", async ({ page }) => {
@@ -255,25 +259,14 @@ test.describe("v3-local stabilization smoke tests (desktop 1440x900 & mobile 390
     await expect(page.locator("#session-modes-legend")).toContainText("Revise");
     await expect(page.locator("#stat-best-streak")).toContainText("≥15m/day");
 
-    // Verify Study Log timed session edit locks date, time, duration, and source (Timed)
-    // while allowing subject, mode, and note edits
+    // Timed sessions are strictly immutable in Study Log: NO Edit button, Delete only
     await page.locator('[data-insights-tab="log"]').click();
-    const editTimedBtn = page.locator("#study-log-groups .session-action-btn").first();
-    await expect(editTimedBtn).toBeVisible();
-    await editTimedBtn.click();
-    await expect(page.locator("#session-dialog-backdrop")).toBeVisible();
-    await expect(page.locator("#manual-session-date")).toBeDisabled();
-    await expect(page.locator("#manual-session-time")).toBeDisabled();
-    await expect(page.locator("#manual-session-minutes")).toBeDisabled();
-    await expect(page.locator('[data-manual-source="timed"]')).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator('[data-manual-source="timed"]')).toBeDisabled();
-    await expect(page.locator('[data-manual-source="offline"]')).toBeDisabled();
-    await expect(page.locator("#manual-session-lock-note")).toBeVisible();
-    await page.locator("#manual-session-note").fill("Updated in modal");
-    await page.locator("#manual-session-save-button").click();
-    await expect(page.locator("#study-log-groups")).toContainText("Updated in modal");
+    const timedRow = page.locator("#study-log-groups .session-row", { hasText: "Edited post-session note" });
+    await expect(timedRow).toBeVisible();
+    await expect(timedRow.locator(".session-action-btn")).toHaveCount(0);
+    await expect(timedRow.locator(".session-delete-btn")).toHaveCount(1);
 
-    // Verify offline session allows editing duration/date/time/note while keeping source locked to Offline
+    // Offline sessions allow editing duration/date/time/note while keeping source locked to Offline
     await page.locator("#log-session-button").click();
     await page.locator("#manual-session-minutes").fill("25");
     await page.locator("#manual-session-note").fill("Offline draft");
@@ -307,8 +300,9 @@ test.describe("v3-local stabilization smoke tests (desktop 1440x900 & mobile 390
     await page.locator("#mock-save-button").click();
     await expect(page.locator("#mock-tests-list")).toContainText("Mock A Edited");
 
-    // Verify Settings storage status row & unambiguous date trigger
+    // Verify Settings storage status row, no Install App card & unambiguous date trigger
     await page.locator('[data-nav="settings"]').first().click();
+    await expect(page.locator("#install-section")).toHaveCount(0);
     await expect(page.locator("#storage-backup-status")).toContainText("Storage: IndexedDB");
     await expect(page.locator("#storage-backup-status")).toContainText("Last JSON backup:");
     await expect(page.locator("#exam-date-display")).toHaveText("Set date");
@@ -318,7 +312,8 @@ test.describe("v3-local stabilization smoke tests (desktop 1440x900 & mobile 390
     await skipOnboardingIfVisible(page);
     await page.locator('[data-nav="insights"]').first().click();
     await page.locator('[data-insights-tab="log"]').click();
-    await expect(page.locator("#study-log-groups")).toContainText("Updated in modal");
+    await expect(page.locator("#study-log-groups")).toContainText("Offline edited");
+    await expect(page.locator("#study-log-groups")).toContainText("Edited post-session note");
     await page.locator('[data-insights-tab="revisions"]').click();
     await expect(page.locator("#mock-tests-list")).toContainText("Mock A Edited");
 
@@ -355,10 +350,12 @@ test.describe("v3-local stabilization smoke tests (desktop 1440x900 & mobile 390
     const focusOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
     expect(focusOverflow).toBe(true);
 
-    // Insights Overview: explicitly select Overview sub-tab (Insights remembers last-visited sub-tab)
+    // Insights Overview: explicitly select Overview sub-tab & verify circular heatmap dots
     await page.locator('[data-nav="insights"]').last().click();
     await page.locator('[data-insights-tab="overview"]').click();
     await expect(page.locator("#heatmap-panel")).toBeVisible();
+    const isCircularDot = await page.locator(".heat-cell").first().evaluate((el) => getComputedStyle(el).borderRadius === "50%");
+    expect(isCircularDot).toBe(true);
     await expect(page.locator("#weekly-chart-container svg")).toContainText("10h30");
     const insightsOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
     expect(insightsOverflow).toBe(true);

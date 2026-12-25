@@ -995,15 +995,15 @@ describe("Onboarding, General default labels & Study Block custom duration", () 
         sessions: res.data.sessions,
         hasLegacyData: res.data.hasLegacyData,
       })
-    ).toBe(true);
+    ).toBe(false);
     client.close();
   });
 
-  it("gates onboarding off for returning users, legacy migrations, and backup imports", async () => {
+  it("gates onboarding off unconditionally while preserving legacy migration & import compatibility", async () => {
     expect(core.shouldShowOnboarding({ onboardingCompleted: true, sessions: [], hasLegacyData: false })).toBe(false);
     expect(core.shouldShowOnboarding({ onboardingCompleted: false, sessions: [{ id: "1" }], hasLegacyData: false })).toBe(false);
     expect(core.shouldShowOnboarding({ onboardingCompleted: false, sessions: [], hasLegacyData: true })).toBe(false);
-    expect(core.shouldShowOnboarding({ onboardingCompleted: false, sessions: [], hasLegacyData: false })).toBe(true);
+    expect(core.shouldShowOnboarding({ onboardingCompleted: false, sessions: [], hasLegacyData: false })).toBe(false);
 
     // Legacy localStorage migration marks onboardingCompleted = true and preserves legacy labels
     const idbLegacy = new IDBFactory();
@@ -1045,10 +1045,10 @@ describe("Onboarding, General default labels & Study Block custom duration", () 
     expect(core.normalizeStudyBlockMinutes("abc").valid).toBe(false);
   });
 
-  it("uses a 2-step onboarding flow and gates deferred install banner on sessions, install mode, and dismissal", () => {
-    // Onboarding is strictly 2 steps regardless of installed state
-    expect(core.getOnboardingStepCount(true)).toBe(2);
-    expect(core.getOnboardingStepCount(false)).toBe(2);
+  it("keeps onboarding and Settings install card disabled while gating deferred install banner on sessions, install mode, and dismissal", () => {
+    // Zero onboarding wizard (locked product decision)
+    expect(core.getOnboardingStepCount(true)).toBe(0);
+    expect(core.getOnboardingStepCount(false)).toBe(0);
 
     // 0 sessions -> banner strictly hidden even with deferred prompt or iOS Safari
     expect(
@@ -1070,16 +1070,16 @@ describe("Onboarding, General default labels & Study Block custom duration", () 
       })
     ).toEqual({
       showOnboardingInstallStep: false,
-      onboardingStepCount: 2,
+      onboardingStepCount: 0,
       showInstallBanner: false,
       installBannerMode: "hidden",
-      showSettingsSection: true,
-      showSettingsPromptRow: true,
+      showSettingsSection: false,
+      showSettingsPromptRow: false,
       showSettingsIosRow: false,
       showSettingsManualRow: false,
     });
 
-    // >= 1 session in Chromium with beforeinstallprompt -> banner shown in prompt mode
+    // >= 1 session in Chromium with beforeinstallprompt -> banner shown in prompt mode (Settings card never shown)
     expect(
       core.shouldShowInstallBanner({
         sessionCount: 1,
@@ -1099,11 +1099,11 @@ describe("Onboarding, General default labels & Study Block custom duration", () 
       })
     ).toEqual({
       showOnboardingInstallStep: false,
-      onboardingStepCount: 2,
+      onboardingStepCount: 0,
       showInstallBanner: true,
       installBannerMode: "prompt",
-      showSettingsSection: true,
-      showSettingsPromptRow: true,
+      showSettingsSection: false,
+      showSettingsPromptRow: false,
       showSettingsIosRow: false,
       showSettingsManualRow: false,
     });
@@ -1121,16 +1121,16 @@ describe("Onboarding, General default labels & Study Block custom duration", () 
       })
     ).toEqual({
       showOnboardingInstallStep: false,
-      onboardingStepCount: 2,
+      onboardingStepCount: 0,
       showInstallBanner: true,
       installBannerMode: "ios",
-      showSettingsSection: true,
+      showSettingsSection: false,
       showSettingsPromptRow: false,
-      showSettingsIosRow: true,
+      showSettingsIosRow: false,
       showSettingsManualRow: false,
     });
 
-    // >= 1 session on browser without beforeinstallprompt -> banner shown in manual guide mode and Settings keeps manual option
+    // >= 1 session on browser without beforeinstallprompt -> banner shown in manual guide mode
     expect(
       core.getInstallUiState({
         isInstalled: false,
@@ -1143,16 +1143,16 @@ describe("Onboarding, General default labels & Study Block custom duration", () 
       })
     ).toEqual({
       showOnboardingInstallStep: false,
-      onboardingStepCount: 2,
+      onboardingStepCount: 0,
       showInstallBanner: true,
       installBannerMode: "manual",
-      showSettingsSection: true,
+      showSettingsSection: false,
       showSettingsPromptRow: false,
       showSettingsIosRow: false,
-      showSettingsManualRow: true,
+      showSettingsManualRow: false,
     });
 
-    // Dismissed banner -> hidden, while Settings keeps manual Install option available
+    // Dismissed banner -> hidden, Settings install card remains disabled
     expect(
       core.getInstallUiState({
         isInstalled: false,
@@ -1165,11 +1165,11 @@ describe("Onboarding, General default labels & Study Block custom duration", () 
       })
     ).toEqual({
       showOnboardingInstallStep: false,
-      onboardingStepCount: 2,
+      onboardingStepCount: 0,
       showInstallBanner: false,
       installBannerMode: "hidden",
-      showSettingsSection: true,
-      showSettingsPromptRow: true,
+      showSettingsSection: false,
+      showSettingsPromptRow: false,
       showSettingsIosRow: false,
       showSettingsManualRow: false,
     });
@@ -1187,7 +1187,7 @@ describe("Onboarding, General default labels & Study Block custom duration", () 
       })
     ).toEqual({
       showOnboardingInstallStep: false,
-      onboardingStepCount: 2,
+      onboardingStepCount: 0,
       showInstallBanner: false,
       installBannerMode: "hidden",
       showSettingsSection: false,
@@ -2483,13 +2483,13 @@ describe("Pass 3: Cross-tab sync guards", () => {
   });
 });
 
-describe("Final polish: locked timed-session edits and Study Log date filter/pagination", () => {
-  it("locks durationSeconds and date when editing timed sessions while allowing label/mode/note edits", () => {
+describe("Final polish: immutable timed sessions and Study Log date filter/pagination", () => {
+  it("rejects edits on timed sessions completely to preserve verified focus proof", () => {
     const timed = {
       id: "timed-lock-1",
       date: "2026-12-20",
       label: "DBMS",
-      durationSeconds: 45, // intentionally < 60s to prove exact preservation
+      durationSeconds: 45,
       createdAt: 1_700_000_045_000,
       startedAtOriginal: 1_700_000_000_000,
       mode: "learn",
@@ -2503,18 +2503,9 @@ describe("Final polish: locked timed-session edits and Study Log date filter/pag
       durationMinutes: 120,
       date: "2026-12-25",
     });
-    expect(edited.valid).toBe(true);
-    expect(edited.session.label).toBe("Operating Systems");
-    expect(edited.session.mode).toBe("revise");
-    expect(edited.session.note).toBe("Paging notes");
-    expect(edited.session.durationSeconds).toBe(45);
-    expect(edited.session.date).toBe("2026-12-20");
-    expect(edited.session.createdAt).toBe(1_700_000_045_000);
-    expect(edited.session.startedAtOriginal).toBe(1_700_000_000_000);
-    expect(core.isOfflineSession(edited.session)).toBe(false);
-
-    // Rejects empty subject on timed session edit
-    expect(core.updateSessionRecord(timed, { label: "   " }).valid).toBe(false);
+    expect(edited.valid).toBe(false);
+    expect(edited.error).toBe("Timed sessions cannot be edited.");
+    expect(core.isOfflineSession(timed)).toBe(false);
   });
 
   it("still updates durationSeconds and date normally when editing offline sessions", () => {
@@ -2988,7 +2979,7 @@ describe("v3-local stabilization: streak >=15m rule, ticket scaling, rename casc
     expect(core.fmtCompactHours(6 * 3600 + 45 * 60)).toBe("6h45");
     expect(core.fmtCompactHours(10 * 3600 + 30 * 60)).toBe("10h30");
 
-    // Timed sessions lock duration, date, startTime, and source even if caller attempts to override them
+    // Timed sessions are completely immutable and cannot be edited (delete only)
     const timedStart = new Date(2026, 11, 20, 9, 0, 0, 0).getTime();
     const timed = {
       id: "timed-lock-2",
@@ -3009,14 +3000,9 @@ describe("v3-local stabilization: streak >=15m rule, ticket scaling, rename casc
       mode: "practice",
       note: "Scheduling",
     });
-    expect(timedEdited.valid).toBe(true);
-    expect(timedEdited.session.label).toBe("OS");
-    expect(timedEdited.session.mode).toBe("practice");
-    expect(timedEdited.session.note).toBe("Scheduling");
-    expect(timedEdited.session.date).toBe("2026-12-20");
-    expect(timedEdited.session.durationSeconds).toBe(3600);
-    expect(timedEdited.session.startedAtOriginal).toBe(timedStart);
-    expect(core.isOfflineSession(timedEdited.session)).toBe(false);
+    expect(timedEdited.valid).toBe(false);
+    expect(timedEdited.error).toBe("Timed sessions cannot be edited.");
+    expect(core.isOfflineSession(timed)).toBe(false);
 
     // Offline sessions allow full edit (subject, date, startTime, duration, mode, note)
     // and can never be converted to a timed session
