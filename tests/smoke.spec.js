@@ -398,7 +398,7 @@ test.describe("Pass 1: Exam-Aware Focus Loop (desktop 1440x900 & mobile 390x844)
     await expect(page.locator("#focus-next-up")).toContainText("Algorithms & DS");
     await expect(page.locator("#focus-next-up")).toContainText("7h left");
 
-    // Log a Mock Test with collapsible "Queue weak topic (+1d)" filled
+    // Log a mock test
     const tomorrowLocal = await page.evaluate(() => {
       const today = window.DFTCore.getLocalDateString(new Date());
       return window.DFTCore.addLocalDays(today, 1);
@@ -412,14 +412,11 @@ test.describe("Pass 1: Exam-Aware Focus Loop (desktop 1440x900 & mobile 390x844)
     await page.locator("#mock-score-input").fill("58");
     await page.locator("#mock-max-input").fill("100");
     await page.locator("#mock-note-input").fill("Deadlocks and Bankers algorithm");
-    await page.locator(".mock-queue-summary").click();
-    await page.locator("#mock-queue-topic-input").fill("Paging vs Segmentation");
-    await page.locator("#mock-queue-subject-select").selectOption("Operating Systems");
+    // With a syllabus, wrong topics come from the topic list instead of a typed one.
+    await expect(page.locator("#mock-weak-field")).toBeVisible();
+    await expect(page.locator(".mock-queue-summary")).toBeHidden();
     await page.locator("#mock-save-button").click();
-
-    await expect(page.locator("#toast-message")).toHaveText("Mock saved · Added topic to Revision Queue");
-    await expect(page.locator("#revision-queue-list")).toContainText("Paging vs Segmentation");
-    await expect(page.locator("#revision-queue-counts")).toContainText("0 due · 1 upcoming");
+    await expect(page.locator("#toast-message")).toHaveText("Logged GATE Mock 1");
 
     // Click "+ Queue" on the Mock Test row -> modal pre-fills mock note & +1d due date
     await page.locator("#mock-tests-list .mock-queue-btn").first().click();
@@ -430,7 +427,7 @@ test.describe("Pass 1: Exam-Aware Focus Loop (desktop 1440x900 & mobile 390x844)
     await page.locator("#revision-subject-select").selectOption("Operating Systems");
     await page.locator("#revision-due-input").fill(todayLocal);
     await page.locator("#revision-form button[type='submit']").click();
-    await expect(page.locator("#revision-queue-counts")).toContainText("1 due · 1 upcoming");
+    await expect(page.locator("#revision-queue-counts")).toContainText("1 due · 0 upcoming");
 
     // Back to Focus: Due for Revision shows the due-today revision, so Next Up skips duplicating it
     // and surfaces the top weekly target deficit (Algorithms & DS · 7h left)
@@ -484,7 +481,14 @@ test.describe("Pass 1: Exam-Aware Focus Loop (desktop 1440x900 & mobile 390x844)
     await page.locator("#mock-title-input").fill("Sectional Mock");
     await page.locator("#mock-score-input").fill("40");
     await page.locator("#mock-max-input").fill("50");
+    // Without a syllabus there are no topics to pick, so a weak topic can be typed.
+    await expect(page.locator("#mock-weak-field")).toBeHidden();
+    await page.locator(".mock-queue-summary").click();
+    await page.locator("#mock-queue-topic-input").fill("Paging vs Segmentation");
     await page.locator("#mock-save-button").click();
+    await expect(page.locator("#toast-message")).toHaveText("Mock saved · Added topic to Revision Queue");
+    await expect(page.locator("#revision-queue-list")).toContainText("Paging vs Segmentation");
+    await expect(page.locator("#revision-queue-counts")).toContainText("0 due · 1 upcoming");
 
     // Empty note falls back to mock title in "+ Queue"
     await expect(page.locator("#mock-tests-list .mock-queue-btn").first()).toBeVisible();
@@ -934,6 +938,47 @@ for (const width of [1280, 360]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.locator("#syllabus-back-btn").click();
     await expect(page.locator("body")).toHaveAttribute("data-view", "map");
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const width of [1280, 360]) {
+  test(`mocks and sharing (${width}px): wrong topics dim on the map, and the map can be shared`, async ({ page }) => {
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.setViewportSize({ width, height: 740 });
+    await page.goto("/");
+    await page.locator("#map-begin").click();
+    await page.locator(".map-tile", { hasText: "Courts & Writs" }).click();
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+
+    await page.locator('[data-nav="insights"]:visible').click();
+    await page.locator('[data-insights-tab="revisions"]').click();
+    await page.locator("#log-mock-button").click();
+    await page.locator("#mock-title-input").fill("Full mock 1");
+    await page.locator("#mock-score-input").fill("84");
+    await page.locator("#mock-weak-select").selectOption({ label: "Ancient India" });
+    await page.locator("#mock-weak-select").selectOption({ label: "Courts & Writs" });
+    await page.getByRole("button", { name: "Remove Ancient India" }).click();
+    await expect(page.locator(".mock-weak-topic")).toHaveText(["Courts & Writs"]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.locator("#mock-save-button").click();
+    await expect(page.locator("#toast-message")).toHaveText("Mock saved. 1 topic needs another look.");
+    await expect(page.locator("#mock-tests-list")).toContainText("Wrong: Courts & Writs");
+    await page.waitForTimeout(200);
+
+    await page.reload();
+    await expect(page.locator(".map-next-btn").first()).toContainText("Courts & Writs");
+    await expect(page.locator(".map-next-btn").first()).toContainText("Wrong in a mock, study it again");
+
+    await page.locator(".map-links").getByRole("button", { name: "Share", exact: true }).click();
+    const image = page.locator("#ticket-preview-img");
+    await expect(image).toHaveAttribute("alt", "Syllabus map: 1 of 50 topics started");
+    await expect.poll(() => image.evaluate((img) => [img.naturalWidth, img.naturalHeight])).toEqual([1080, 1350]);
+    await expect(page.locator("#ticket-scope-group")).toBeHidden();
+    const download = page.waitForEvent("download");
+    await page.locator("#ticket-download-button").click();
+    expect((await download).suggestedFilename()).toMatch(/^cadence-\d{4}-\d{2}-\d{2}\.png$/);
     expect(errors).toEqual([]);
   });
 }

@@ -581,6 +581,9 @@
   }
 
   function describeMemory(memory) {
+    if (memory.missed) {
+      return "Wrong in a mock, " + (memory.state === "new" ? "not studied yet" : "study it again");
+    }
     if (memory.state === "new") {
       return "Not started";
     }
@@ -616,7 +619,7 @@
         ? null
         : Math.round((new Date(ctx.exam.date + "T00:00:00") - today) / 86400000);
     const canProject = !ctx.isPreview && daysLeft !== null && daysLeft > 0;
-    const map = DFTCore.buildSyllabusMap(ctx.topics, ctx.sessions, now);
+    const map = DFTCore.buildSyllabusMap(ctx.topics, ctx.sessions, now, ctx.mockTests);
     const marking = mapState.marking && !ctx.isPreview;
 
     let selected = null;
@@ -681,7 +684,12 @@
       range.value = "0";
       range.addEventListener("input", function () {
         const days = Number(range.value);
-        const later = DFTCore.buildSyllabusMap(ctx.topics, ctx.sessions, now + days * 86400000);
+        const later = DFTCore.buildSyllabusMap(
+          ctx.topics,
+          ctx.sessions,
+          now + days * 86400000,
+          ctx.mockTests
+        );
         later.groups.forEach(function (group) {
           group.tiles.forEach(paintTile);
         });
@@ -892,6 +900,9 @@
         })
       );
       links.appendChild(mapButton("map-link", "Edit topics", ctx.onEditTopics));
+      if (map.started > 0) {
+        links.appendChild(mapButton("map-link", "Share", ctx.onShare));
+      }
       more.appendChild(links);
     }
   }

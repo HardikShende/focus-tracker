@@ -2906,6 +2906,9 @@
     };
   }
 
+  // Printed on shared images. Change it here when the app moves to its new address.
+  const SHARE_ADDRESS = "cadencelog.vercel.app";
+
   function buildStudyTicketData(options) {
     const opts = options || {};
     const sessionList = Array.isArray(opts.sessions) ? opts.sessions : [];
@@ -3016,13 +3019,25 @@
       examBadgeText: examCountdown ? formatCountdownPillText(examCountdown).toUpperCase() : "",
       topSubjects: subjectRows,
       sessionCount: scopeSessions.length,
-      footerText: "cadencelog.vercel.app",
+      footerText: SHARE_ADDRESS,
     };
   }
 
   // ========================================================================
   // 5c. Mock Test Score Tracker & Trend Helpers
   // ========================================================================
+  // Topics answered wrong in a mock. Older mocks have none.
+  function normalizeTopicIdList(rawIds) {
+    const ids = (Array.isArray(rawIds) ? rawIds : [])
+      .filter(function (id) {
+        return typeof id === "string" && id.trim().length > 0;
+      })
+      .map(function (id) {
+        return id.trim();
+      });
+    return Array.from(new Set(ids)).slice(0, 200);
+  }
+
   function validateMockTestInput(rawInput) {
     const input = rawInput && typeof rawInput === "object" ? rawInput : {};
     const title = typeof input.title === "string" ? input.title.trim() : "";
@@ -3095,6 +3110,7 @@
         accuracy: accuracy,
         cutoff: cutoff,
         note: note,
+        weakTopicIds: normalizeTopicIdList(input.weakTopicIds),
       },
     };
   }
@@ -3129,6 +3145,7 @@
         accuracy: validation.value.accuracy,
         cutoff: validation.value.cutoff,
         note: validation.value.note,
+        weakTopicIds: validation.value.weakTopicIds,
         createdAt: cleanCreatedAt,
       },
     };
@@ -3153,6 +3170,7 @@
         accuracy: v.accuracy,
         cutoff: v.cutoff,
         note: v.note,
+        weakTopicIds: v.weakTopicIds,
         createdAt: nowMs,
       },
     };
@@ -3178,6 +3196,7 @@
         accuracy: v.accuracy,
         cutoff: v.cutoff,
         note: v.note,
+        weakTopicIds: v.weakTopicIds,
         createdAt: existingMock.createdAt,
       },
     };
@@ -5321,8 +5340,26 @@
     return session.createdAt;
   }
 
-  function getTopicMemory(topic, topicSessions, nowMs) {
+  // Topic id -> the times it was answered wrong in a mock, up to nowMs.
+  function getMissedTimes(mockTests, nowMs) {
+    const missed = Object.create(null);
+    (Array.isArray(mockTests) ? mockTests : []).forEach(function (mock) {
+      const loggedSameDay = getLocalDateString(new Date(mock.createdAt)) === mock.date;
+      const ms = loggedSameDay ? mock.createdAt : getLocalNoonTimestamp(mock.date);
+      if (ms <= nowMs) {
+        (mock.weakTopicIds || []).forEach(function (id) {
+          (missed[id] = missed[id] || []).push(ms);
+        });
+      }
+    });
+    return missed;
+  }
+
+  // A wrong answer dims the topic until it is studied again, and each one costs a
+  // step of the spacing, so the topic also fades sooner afterwards.
+  function getTopicMemory(topic, topicSessions, nowMs, missedTimes) {
     const list = Array.isArray(topicSessions) ? topicSessions : [];
+    const misses = missedTimes || [];
     const days = Object.create(null);
     let lastMs = null;
     let lastSession = null;
@@ -5341,10 +5378,20 @@
       visits = Math.max(visits, topic.status === "proficient" ? 3 : 1);
     }
     if (visits === 0 || lastMs === null) {
-      return { state: "new", strength: 0, daysSince: null, visits: 0, freshDays: 0, urgency: 0 };
+      return {
+        state: "new",
+        strength: 0,
+        daysSince: null,
+        visits: 0,
+        freshDays: 0,
+        urgency: 0,
+        missed: misses.length > 0,
+      };
     }
 
-    let freshDays = FRESH_DAYS[Math.min(visits, FRESH_DAYS.length) - 1];
+    const missed = misses.length > 0 && Math.max.apply(null, misses) > lastMs;
+    const level = Math.max(1, Math.min(visits, FRESH_DAYS.length) - misses.length);
+    let freshDays = FRESH_DAYS[level - 1];
     const clarity = lastSession ? normalizeConfidenceLevel(lastSession.confidence) : null;
     if (clarity === "low") {
       freshDays = freshDays / 2;
@@ -5353,16 +5400,18 @@
     }
     const elapsedDays = Math.max(0, (nowMs - lastMs) / MS_PER_DAY);
     return {
-      state: elapsedDays >= freshDays ? "fading" : "fresh",
-      strength: Math.pow(2, -elapsedDays / freshDays),
+      state: missed || elapsedDays >= freshDays ? "fading" : "fresh",
+      strength: Math.pow(2, -elapsedDays / freshDays) * (missed ? 0.3 : 1),
       daysSince: Math.floor(elapsedDays),
       visits: visits,
       freshDays: freshDays,
-      urgency: (elapsedDays / freshDays) * topic.weightage,
+      urgency: (elapsedDays / freshDays + (missed ? 2 : 0)) * topic.weightage,
+      missed: missed,
     };
   }
 
-  function buildSyllabusMap(topics, sessions, nowMs) {
+  function buildSyllabusMap(topics, sessions, nowMs, mockTests) {
+    const missedTimes = getMissedTimes(mockTests, nowMs);
     const byTopic = Object.create(null);
     (Array.isArray(sessions) ? sessions : []).forEach(function (session) {
       if (session && typeof session.topicId === "string") {
@@ -5381,7 +5430,7 @@
         return a.order - b.order;
       })
       .forEach(function (topic) {
-        const memory = getTopicMemory(topic, byTopic[topic.id], nowMs);
+        const memory = getTopicMemory(topic, byTopic[topic.id], nowMs, missedTimes[topic.id]);
         if (!groupBySubject[topic.subject]) {
           groupBySubject[topic.subject] = { subject: topic.subject, tiles: [] };
           groups.push(groupBySubject[topic.subject]);
@@ -5434,7 +5483,11 @@
         return item.tile.memory.state === "new";
       })
       .sort(function (a, b) {
-        return a.share - b.share || b.tile.topic.weightage - a.tile.topic.weightage;
+        return (
+          Number(b.tile.memory.missed) - Number(a.tile.memory.missed) ||
+          a.share - b.share ||
+          b.tile.topic.weightage - a.tile.topic.weightage
+        );
       })
       .forEach(function (item) {
         if (picks.length < max && !usedSubjects[item.tile.topic.subject]) {
@@ -5993,6 +6046,7 @@
     removeSequenceStep: removeSequenceStep,
     findNeighbourRound: findNeighbourRound,
     getTopicMemory: getTopicMemory,
+    getMissedTimes: getMissedTimes,
     buildSyllabusMap: buildSyllabusMap,
     pickNextTopics: pickNextTopics,
     getSyllabusPace: getSyllabusPace,
@@ -6069,6 +6123,7 @@
     sessionsToCsv: sessionsToCsv,
     resolveCrossTabActiveSession: resolveCrossTabActiveSession,
     isCrossTabSyncMessage: isCrossTabSyncMessage,
+    SHARE_ADDRESS: SHARE_ADDRESS,
     buildStudyTicketData: buildStudyTicketData,
     buildBackupPayload: buildBackupPayload,
     validateAndMigrateBackup: validateAndMigrateBackup,

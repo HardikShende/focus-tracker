@@ -23,6 +23,8 @@ The app is being rebuilt for UPSC Prelims aspirants. The home screen is the syll
 - The timer has two modes: Stopwatch and Pomodoro. A countdown is a Pomodoro with one round. Pomodoro is stored as `sequence` in code and saved data; keep that key.
 - Rounds are blocks with no buttons on them. Tapping one makes the clock and pickers edit it; with nothing selected they edit every round.
 - Progress opens with `getCoverageForecast` in `core.js`: topics started, and whether the current pace finishes before the revision weeks. Charts use one colour; subject colours appear only beside the subject's name.
+- Mocks store the topics answered wrong in `weakTopicIds`. `getTopicMemory` dims those topics until they are studied again.
+- The share image is the map, drawn by `renderMapShareCanvas` in `app.js`. Its printed address is `SHARE_ADDRESS` in `core.js`.
 - Topic history comes from sessions that carry a `topicId`. Do not store a second copy of it.
 - `officialExamDate` in `exam-packs.js` may only hold a date the exam body has announced.
 - `/?view=focus` (or `syllabus`, `insights`, `settings`) opens a view directly.

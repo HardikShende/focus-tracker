@@ -4763,3 +4763,60 @@ describe("Coverage forecast", () => {
     expect(forecast(list.map((topic) => ({ ...topic, status: "covered" })), []).status).toBe("done");
   });
 });
+
+describe("Mocks on the syllabus map", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const now = new Date(2027, 0, 20, 18).getTime();
+  const topics = core.applyExamPackTopics([], examPacks.getExamPackById("upsc"), now).topics;
+  const at = (daysAgo) => ({
+    createdAt: now - daysAgo * DAY,
+    date: core.getLocalDateString(new Date(now - daysAgo * DAY)),
+  });
+  const study = (topic, daysAgo) => ({ topicId: topic.id, ...at(daysAgo) });
+  const mock = (ids, daysAgo) => ({ weakTopicIds: ids, ...at(daysAgo) });
+  const memoryOf = (topic, sessions, mocks, time = now) =>
+    core
+      .buildSyllabusMap(topics, sessions, time, mocks)
+      .groups.flatMap((group) => group.tiles)
+      .find((tile) => tile.topic.id === topic.id).memory;
+
+  it("dims a topic answered wrong until it is studied again", () => {
+    const topic = topics[0];
+    const before = memoryOf(topic, [study(topic, 2)], []);
+    const wrong = memoryOf(topic, [study(topic, 2)], [mock([topic.id], 1)]);
+    expect(before).toMatchObject({ state: "fresh", missed: false });
+    expect(wrong).toMatchObject({ state: "fading", missed: true });
+    expect(wrong.strength).toBeLessThan(before.strength);
+    expect(memoryOf(topic, [study(topic, 2), study(topic, 0)], [mock([topic.id], 1)])).toMatchObject({
+      state: "fresh",
+      missed: false,
+    });
+    expect(memoryOf(topics[1], [study(topics[1], 2)], [mock([topic.id], 1)]).missed).toBe(false);
+  });
+
+  it("makes a missed topic fade sooner after it is studied again", () => {
+    const topic = topics[0];
+    const sessions = [study(topic, 10), study(topic, 5), study(topic, 0)];
+    expect(memoryOf(topic, sessions, []).freshDays).toBe(16);
+    expect(memoryOf(topic, sessions, [mock([topic.id], 1)]).freshDays).toBe(7);
+  });
+
+  it("suggests wrong topics first, studied or not, and ignores later mocks", () => {
+    const missedNew = topics[topics.length - 1];
+    const map = core.buildSyllabusMap(topics, [study(topics[0], 1)], now, [mock([topics[0].id, missedNew.id], 0)]);
+    const picks = core.pickNextTopics(map, 3).map((tile) => tile.topic.id);
+    expect(picks.slice(0, 2)).toEqual([topics[0].id, missedNew.id]);
+    expect(memoryOf(missedNew, [], [mock([missedNew.id], 0)]).state).toBe("new");
+    expect(memoryOf(topics[0], [study(topics[0], 2)], [mock([topics[0].id], 0)], now - DAY).missed).toBe(false);
+  });
+
+  it("keeps wrong topics when a mock is saved, edited and restored", () => {
+    const input = { title: "Mock", date: "2027-01-20", score: 90, maxScore: 200, weakTopicIds: ["a", "a", " b ", 4, ""] };
+    const created = core.createMockTestRecord(input, { nowMs: now }).mockTest;
+    expect(created.weakTopicIds).toEqual(["a", "b"]);
+    expect(core.updateMockTestRecord(created, { ...input, weakTopicIds: ["c"] }).mockTest.weakTopicIds).toEqual(["c"]);
+    expect(core.normalizeMockTestRecord(JSON.parse(JSON.stringify(created))).mockTest).toEqual(created);
+    const { weakTopicIds, ...old } = created;
+    expect(core.normalizeMockTestRecord(old).mockTest.weakTopicIds).toEqual([]);
+  });
+});

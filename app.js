@@ -310,6 +310,7 @@ const elements = {
   ticketBackdrop: document.getElementById("ticket-backdrop"),
   ticketCloseButton: document.getElementById("ticket-close-button"),
   ticketThemeButtons: document.querySelectorAll("[data-ticket-theme]"),
+  ticketScopeGroup: document.getElementById("ticket-scope-group"),
   ticketScopeButtons: document.querySelectorAll("[data-ticket-scope]"),
   ticketPreviewImg: document.getElementById("ticket-preview-img"),
   ticketFeedback: document.getElementById("ticket-feedback"),
@@ -335,6 +336,10 @@ const elements = {
   mockCutoffInput: document.getElementById("mock-cutoff-input"),
   mockAccuracyInput: document.getElementById("mock-accuracy-input"),
   mockNoteInput: document.getElementById("mock-note-input"),
+  mockWeakField: document.getElementById("mock-weak-field"),
+  mockWeakSelect: document.getElementById("mock-weak-select"),
+  mockWeakList: document.getElementById("mock-weak-list"),
+  mockWeakHint: document.getElementById("mock-weak-hint"),
   mockQueueDetails: document.getElementById("mock-queue-details"),
   mockQueueTopicInput: document.getElementById("mock-queue-topic-input"),
   mockQueueSubjectSelect: document.getElementById("mock-queue-subject-select"),
@@ -419,6 +424,7 @@ const state = {
   ticketTheme: "dark",
   ticketScope: "today",
   ticketData: null,
+  mockWeakIds: [],
   ticketBlob: null,
   ticketObjectUrl: "",
   heatmapDefaultReadout: "",
@@ -4451,20 +4457,106 @@ function renderStudyTicketCanvas(ticketData, themeMode) {
   return canvas;
 }
 
-function renderTicketThemeButtons() {
-  for (let i = 0; i < elements.ticketScopeButtons.length; i += 1) {
-    elements.ticketScopeButtons[i].addEventListener("click", function () {
-      const nextScope = this.getAttribute("data-ticket-scope") === "week" ? "week" : "today";
-      if (nextScope === state.ticketScope) {
-        return;
-      }
-      setFeedback(elements.ticketFeedback, "", "");
-      rebuildTicketDataForScope(nextScope);
-      generateAndPreviewTicket().catch(function () {
-        setFeedback(elements.ticketFeedback, "Could not render ticket preview.", "error");
-      });
-    });
+// The share image is the syllabus map itself: 4:5, so it fits a chat or a feed.
+function renderMapShareCanvas(map, themeMode) {
+  const isLight = themeMode === "light";
+  const palette = isLight
+    ? { bg: "#F6F6F4", idle: "#E2E3DF", text: "#0B0C0E", muted: "#5C6068" }
+    : { bg: "#0A0B0D", idle: "#1B1E25", text: "#F4F5F7", muted: "#9BA1AC" };
+  const font = window.getComputedStyle(document.body).fontFamily;
+  const width = 1080;
+  const height = 1350;
+  const margin = 72;
+  const innerWidth = width - margin * 2;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  const write = function (text, x, y, size, color, weight, align) {
+    ctx.font = (weight || "400") + " " + size + "px " + font;
+    ctx.fillStyle = color;
+    ctx.textAlign = align || "left";
+    ctx.fillText(text, x, y);
+  };
+
+  ctx.fillStyle = palette.bg;
+  ctx.fillRect(0, 0, width, height);
+  if ("letterSpacing" in ctx) {
+    ctx.letterSpacing = "-6px";
   }
+  write(map.started + " of " + map.total, margin - 6, 196, 168, palette.text, "600");
+  if ("letterSpacing" in ctx) {
+    ctx.letterSpacing = "0px";
+  }
+  write("topics started, " + map.fresh + " still fresh", margin, 256, 38, palette.text);
+  const countdown = Core.getExamCountdown(state.exam);
+  if (countdown && countdown.daysRemaining > 0) {
+    const days = countdown.daysRemaining + (countdown.daysRemaining === 1 ? " day" : " days");
+    ctx.font = "400 38px " + font;
+    write(truncateCanvasText(ctx, days + " to " + state.exam.name, innerWidth), margin, 308, 38, palette.muted);
+  }
+
+  const groups = map.groups.slice(0, 14);
+  const top = 372;
+  const bottom = height - 128;
+  const rowHeight = Math.min(150, (bottom - top) / groups.length);
+  const labelSize = Math.min(28, rowHeight * 0.28);
+  const swatch = document.createElement("span");
+  swatch.hidden = true;
+  document.body.appendChild(swatch);
+  groups.forEach(function (group, index) {
+    const y = top + index * rowHeight;
+    const tileTop = y + labelSize + 12;
+    const tileHeight = rowHeight - labelSize - 34;
+    ctx.font = "500 " + labelSize + "px " + font;
+    write(truncateCanvasText(ctx, group.subject, innerWidth - 140), margin, y + labelSize, labelSize, palette.text, "500");
+    const started = group.tiles.filter(function (tile) {
+      return tile.memory.state !== "new";
+    }).length;
+    write(started + "/" + group.tiles.length, width - margin, y + labelSize, labelSize, palette.muted, "400", "right");
+
+    swatch.setAttribute("data-ink", Core.getSubjectInk(group.subject, state.labels).id);
+    const tileColor = window.getComputedStyle(swatch).getPropertyValue("--tile").trim();
+    const gap = 6;
+    const totalWeight = group.tiles.reduce(function (sum, tile) {
+      return sum + tile.topic.weightage + 3;
+    }, 0);
+    const unit = (innerWidth - gap * (group.tiles.length - 1)) / totalWeight;
+    let x = margin;
+    group.tiles.forEach(function (tile) {
+      const tileWidth = unit * (tile.topic.weightage + 3);
+      ctx.fillStyle = palette.idle;
+      ctx.fillRect(x, tileTop, tileWidth, tileHeight);
+      if (tile.memory.state !== "new") {
+        ctx.globalAlpha = 0.2 + tile.memory.strength * 0.8;
+        ctx.fillStyle = tileColor;
+        ctx.fillRect(x, tileTop, tileWidth, tileHeight);
+        ctx.globalAlpha = 1;
+      }
+      x += tileWidth + gap;
+    });
+  });
+  swatch.remove();
+
+  write("cadence", margin, height - 60, 34, palette.text, "600");
+  write(Core.SHARE_ADDRESS, width - margin, height - 60, 28, palette.muted, "400", "right");
+  return canvas;
+}
+
+// Phones can hand the image straight to WhatsApp and friends.
+function getShareableFile() {
+  if (!state.ticketBlob || typeof navigator.canShare !== "function") {
+    return null;
+  }
+  const file = new File([state.ticketBlob], getShareFileName(), { type: "image/png" });
+  return navigator.canShare({ files: [file] }) ? file : null;
+}
+
+function getShareFileName() {
+  return "cadence-" + getLocalDateString(new Date()) + ".png";
+}
+
+function renderTicketThemeButtons() {
   for (let i = 0; i < elements.ticketThemeButtons.length; i += 1) {
     const btn = elements.ticketThemeButtons[i];
     const theme = btn.getAttribute("data-ticket-theme");
@@ -4513,7 +4605,16 @@ async function generateAndPreviewTicket() {
     }
   }
 
-  const canvas = renderStudyTicketCanvas(state.ticketData, state.ticketTheme);
+  // Without a syllabus there is no map to show, so the image falls back to hours.
+  const map = getSyllabusMapNow();
+  const isMap = map.started > 0;
+  elements.ticketScopeGroup.hidden = isMap;
+  elements.ticketPreviewImg.alt = isMap
+    ? "Syllabus map: " + map.started + " of " + map.total + " topics started"
+    : "Study hours by subject";
+  const canvas = isMap
+    ? renderMapShareCanvas(map, state.ticketTheme)
+    : renderStudyTicketCanvas(state.ticketData, state.ticketTheme);
   revokeTicketObjectUrl();
   state.ticketBlob = null;
 
@@ -4533,6 +4634,7 @@ async function generateAndPreviewTicket() {
   } else {
     elements.ticketPreviewImg.src = canvas.toDataURL("image/png");
   }
+  elements.ticketCopyButton.textContent = getShareableFile() ? "Send" : "Copy image";
 }
 
 function openStudyTicketDialog() {
@@ -4553,7 +4655,7 @@ function openStudyTicketDialog() {
   elements.ticketBackdrop.hidden = false;
   elements.ticketDownloadButton.focus();
   generateAndPreviewTicket().catch(function () {
-    setFeedback(elements.ticketFeedback, "Could not render ticket preview.", "error");
+    setFeedback(elements.ticketFeedback, "Could not make the image.", "error");
   });
 }
 
@@ -4575,17 +4677,27 @@ function downloadStudyTicket() {
   if (!src) {
     return;
   }
-  const dateKey = (state.ticketData && state.ticketData.dateKey) || getLocalDateString(new Date());
   const link = document.createElement("a");
   link.href = src;
-  link.download = "cadence-ticket-" + dateKey + ".png";
+  link.download = getShareFileName();
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  setFeedback(elements.ticketFeedback, "Downloaded PNG.", "success");
+  setFeedback(elements.ticketFeedback, "Image saved.", "success");
 }
 
 async function copyStudyTicketImage() {
+  const file = getShareableFile();
+  if (file) {
+    try {
+      await navigator.share({ files: [file] });
+    } catch (err) {
+      if (err.name !== "AbortError") {
+        setFeedback(elements.ticketFeedback, "Could not open sharing. Please use Save image instead.", "error");
+      }
+    }
+    return;
+  }
   if (
     !state.ticketBlob ||
     typeof ClipboardItem === "undefined" ||
@@ -4594,7 +4706,7 @@ async function copyStudyTicketImage() {
   ) {
     setFeedback(
       elements.ticketFeedback,
-      "Copy isn't supported in this browser — use Download PNG instead.",
+      "Copy isn't supported in this browser. Please use Save image instead.",
       "error"
     );
     return;
@@ -4607,7 +4719,7 @@ async function copyStudyTicketImage() {
   } catch (err) {
     setFeedback(
       elements.ticketFeedback,
-      "Copy was blocked — use Download PNG instead.",
+      "Copy was blocked. Please use Save image instead.",
       "error"
     );
   }
@@ -5473,7 +5585,7 @@ function getPlanTopic(plan) {
   if (plan.note && plan.note.trim().length > 0) {
     return null;
   }
-  const map = Core.buildSyllabusMap(getSubjectTopics(plan.label), state.sessions, Date.now());
+  const map = Core.buildSyllabusMap(getSubjectTopics(plan.label), state.sessions, Date.now(), state.mockTests);
   const pick = Core.pickNextTopics(map, 1)[0];
   return pick ? pick.topic : null;
 }
@@ -6271,7 +6383,7 @@ function renderSubjectBreakdown() {
     }
   }
 
-  const map = Core.buildSyllabusMap(state.topics, state.sessions, Date.now());
+  const map = getSyllabusMapNow();
   elements.subjectBreakdownList.textContent = "";
   for (let i = 0; i < rows.length; i += 1) {
     const entry = rows[i];
@@ -6773,7 +6885,7 @@ function renderCoverage() {
   if (forecast.total === 0) {
     return;
   }
-  const lit = Core.buildSyllabusMap(state.topics, state.sessions, now).fresh;
+  const lit = getSyllabusMapNow().fresh;
   elements.coverageHeading.textContent = forecast.started + " of " + forecast.total;
   elements.coverageLine.textContent = "topics started, " + lit + " still fresh";
   elements.coverageVerdict.textContent = getCoverageVerdict(forecast);
@@ -6961,6 +7073,16 @@ function renderMockTests() {
 
     main.appendChild(titleEl);
     main.appendChild(metaEl);
+
+    const wrongNames = mock.weakTopicIds.map(getTopicById).filter(Boolean).map(function (topic) {
+      return topic.name;
+    });
+    if (wrongNames.length > 0) {
+      const wrongEl = document.createElement("p");
+      wrongEl.className = "mock-test-note";
+      wrongEl.textContent = "Wrong: " + wrongNames.join(", ");
+      main.appendChild(wrongEl);
+    }
 
     if (mock.note && mock.note.trim().length > 0) {
       const noteEl = document.createElement("p");
@@ -7246,6 +7368,53 @@ function renderMockTrendChart(stats) {
   elements.mockChartContainer.appendChild(svg);
 }
 
+// Pick wrong topics from a list; tap a picked one to take it out again.
+function renderMockWeakTopics() {
+  const select = elements.mockWeakSelect;
+  select.textContent = "";
+  select.appendChild(new Option("Add a topic", ""));
+  Core.buildSyllabusMap(state.topics, [], Date.now()).groups.forEach(function (group) {
+    const options = document.createElement("optgroup");
+    options.label = group.subject;
+    group.tiles.forEach(function (tile) {
+      if (!state.mockWeakIds.includes(tile.topic.id)) {
+        options.appendChild(new Option(tile.topic.name, tile.topic.id));
+      }
+    });
+    select.appendChild(options);
+  });
+
+  elements.mockWeakList.textContent = "";
+  const picked = state.mockWeakIds.map(getTopicById).filter(Boolean);
+  picked.forEach(function (topic) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "mock-weak-topic";
+    button.setAttribute("data-ink", Core.getSubjectInk(topic.subject, state.labels).id);
+    button.setAttribute("aria-label", "Remove " + topic.name);
+    button.textContent = topic.name;
+    button.addEventListener("click", function () {
+      state.mockWeakIds = state.mockWeakIds.filter(function (id) {
+        return id !== topic.id;
+      });
+      renderMockWeakTopics();
+      select.focus();
+    });
+    elements.mockWeakList.appendChild(button);
+  });
+  elements.mockWeakHint.textContent =
+    picked.length > 0
+      ? "These dim on your map until you study them again. Tap one to remove it."
+      : "They dim on your map until you study them again.";
+}
+
+function getMockSavedMessage(mock) {
+  const count = mock.weakTopicIds.length;
+  return count === 0
+    ? "Logged " + mock.title
+    : "Mock saved. " + count + (count === 1 ? " topic needs" : " topics need") + " another look.";
+}
+
 function openMockDialog(mockToEdit) {
   state.dialogLastFocus = document.activeElement;
   const isEditing = Boolean(mockToEdit && mockToEdit.id);
@@ -7291,7 +7460,11 @@ function openMockDialog(mockToEdit) {
   }
   if (elements.mockQueueDetails) {
     elements.mockQueueDetails.open = false;
+    elements.mockQueueDetails.hidden = state.topics.length > 0;
   }
+  state.mockWeakIds = isEditing ? mockToEdit.weakTopicIds.slice() : [];
+  elements.mockWeakField.hidden = state.topics.length === 0;
+  renderMockWeakTopics();
   setFeedback(elements.mockFormFeedback, "", "");
   elements.mockDialogBackdrop.hidden = false;
   elements.mockTitleInput.focus();
@@ -7319,6 +7492,7 @@ function submitMockForm(event) {
     cutoff: elements.mockCutoffInput.value,
     accuracy: elements.mockAccuracyInput.value,
     note: elements.mockNoteInput.value,
+    weakTopicIds: state.mockWeakIds,
   };
 
   const queueTopic = elements.mockQueueTopicInput
@@ -7407,7 +7581,7 @@ function submitMockForm(event) {
   closeMockDialog();
   renderTodayAndStreak();
   if (state.currentView === "insights") {
-    renderMockTests();
+    renderInsights();
     if (queuedCreate.item) {
       renderRevisionQueue();
     }
@@ -7415,7 +7589,7 @@ function submitMockForm(event) {
   showToast(
     queuedCreate.item
       ? "Mock saved · Added topic to Revision Queue"
-      : "Logged " + created.mockTest.title,
+      : getMockSavedMessage(created.mockTest),
     { durationMs: TOAST_INFO_DURATION_MS }
   );
 }
@@ -7667,7 +7841,7 @@ function renderInsights() {
   renderExamCountdown();
   const hasSessions = state.sessions.length > 0;
 
-  elements.insightsShareTicketButton.hidden = !hasSessions;
+  elements.insightsShareTicketButton.hidden = !hasSessions && getSyllabusMapNow().started === 0;
   elements.insightsEmptyCard.hidden = hasSessions;
   elements.insightsKpiGrid.hidden = !hasSessions;
   elements.heatmapPanel.hidden = !hasSessions;
@@ -7714,7 +7888,12 @@ function getTopicMemoryNow(topic) {
   const sessions = state.sessions.filter(function (session) {
     return session.topicId === topic.id;
   });
-  return Core.getTopicMemory(topic, sessions, Date.now());
+  const now = Date.now();
+  return Core.getTopicMemory(topic, sessions, now, Core.getMissedTimes(state.mockTests, now)[topic.id]);
+}
+
+function getSyllabusMapNow() {
+  return Core.buildSyllabusMap(state.topics, state.sessions, Date.now(), state.mockTests);
 }
 
 function getSubjectTopics(subject) {
@@ -7859,6 +8038,7 @@ function renderMapView() {
   window.DFTSyllabus.renderMap(elements.mapRoot, {
     topics: topics,
     sessions: state.sessions,
+    mockTests: state.mockTests,
     isPreview: isPreview,
     exam: { name: isPreview ? pack.shortName : state.exam ? state.exam.name : "", date: examDate },
     litTopicId: state.litTopicId,
@@ -7871,6 +8051,7 @@ function renderMapView() {
       switchView("syllabus");
     },
     onStudy: startTopicSession,
+    onShare: openStudyTicketDialog,
     onSetKnown: function (topicId, known) {
       setTopicKnown(topicId, known);
       renderMapView();
@@ -8507,6 +8688,13 @@ function setupEventListeners() {
       closeMockDialog();
     }
   });
+  elements.mockWeakSelect.addEventListener("change", function () {
+    if (elements.mockWeakSelect.value) {
+      state.mockWeakIds.push(elements.mockWeakSelect.value);
+      renderMockWeakTopics();
+      elements.mockWeakSelect.focus();
+    }
+  });
   elements.mockTestForm.addEventListener("submit", submitMockForm);
 
   // Revision Queue dialog & triggers
@@ -8649,7 +8837,7 @@ function setupEventListeners() {
       setFeedback(elements.ticketFeedback, "", "");
       rebuildTicketDataForScope(nextScope);
       generateAndPreviewTicket().catch(function () {
-        setFeedback(elements.ticketFeedback, "Could not render ticket preview.", "error");
+        setFeedback(elements.ticketFeedback, "Could not make the image.", "error");
       });
     });
   }
@@ -8658,7 +8846,7 @@ function setupEventListeners() {
       state.ticketTheme = this.getAttribute("data-ticket-theme") === "light" ? "light" : "dark";
       setFeedback(elements.ticketFeedback, "", "");
       generateAndPreviewTicket().catch(function () {
-        setFeedback(elements.ticketFeedback, "Could not render ticket preview.", "error");
+        setFeedback(elements.ticketFeedback, "Could not make the image.", "error");
       });
     });
   }

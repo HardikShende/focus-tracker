@@ -1371,17 +1371,17 @@
       aria-labelledby="ticket-dialog-title"
     >
       <div class="dialog-header">
-        <h2 id="ticket-dialog-title" class="dialog-title">Study Ticket</h2>
+        <h2 id="ticket-dialog-title" class="dialog-title">Share</h2>
         <div class="ticket-header-controls">
-          <div class="segmented segmented-compact" role="group" aria-label="Ticket period">
+          <div class="segmented segmented-compact" id="ticket-scope-group" role="group" aria-label="Period">
             <button type="button" class="segmented-btn" data-ticket-scope="today" aria-pressed="true">Today</button>
             <button type="button" class="segmented-btn" data-ticket-scope="week" aria-pressed="false">7D</button>
           </div>
-          <div class="segmented segmented-compact" role="group" aria-label="Ticket theme">
-            <button type="button" class="segmented-btn" data-ticket-theme="dark" aria-pressed="true">Night</button>
-            <button type="button" class="segmented-btn" data-ticket-theme="light" aria-pressed="false">Paper</button>
+          <div class="segmented segmented-compact" role="group" aria-label="Image colours">
+            <button type="button" class="segmented-btn" data-ticket-theme="dark" aria-pressed="true">Dark</button>
+            <button type="button" class="segmented-btn" data-ticket-theme="light" aria-pressed="false">Light</button>
           </div>
-          <button type="button" id="ticket-close-button" class="icon-btn icon-btn-sm" aria-label="Close study ticket">
+          <button type="button" id="ticket-close-button" class="icon-btn icon-btn-sm" aria-label="Close share image">
             <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <line x1="18" y1="6" x2="6" y2="18"></line>
               <line x1="6" y1="6" x2="18" y2="18"></line>
@@ -1391,13 +1391,13 @@
       </div>
 
       <div class="ticket-preview-wrap">
-        <img id="ticket-preview-img" class="ticket-preview-img" alt="Daily Study Ticket receipt preview">
+        <img id="ticket-preview-img" class="ticket-preview-img" alt="">
       </div>
 
       <p id="ticket-feedback" class="feedback-line ticket-feedback" aria-live="polite"></p>
       <div class="dialog-actions ticket-actions">
-        <button type="button" id="ticket-copy-button" class="btn btn-secondary">Copy Image</button>
-        <button type="button" id="ticket-download-button" class="btn btn-primary">Download PNG</button>
+        <button type="button" id="ticket-copy-button" class="btn btn-secondary">Copy image</button>
+        <button type="button" id="ticket-download-button" class="btn btn-primary">Save image</button>
       </div>
     </div>
   </div>
@@ -1453,6 +1453,12 @@
           <span class="custom-field-label">Note (optional)</span>
           <input type="text" id="mock-note-input" class="text-input" placeholder="Weak areas or takeaways" maxlength="240" autocomplete="off">
         </label>
+        <div id="mock-weak-field" class="custom-field" hidden>
+          <label class="custom-field-label" for="mock-weak-select">Topics you got wrong (optional)</label>
+          <select id="mock-weak-select" class="text-input manual-session-select"></select>
+          <div id="mock-weak-list" class="mock-weak-list" role="group" aria-label="Topics you got wrong"></div>
+          <p id="mock-weak-hint" class="mock-weak-hint"></p>
+        </div>
         <details id="mock-queue-details" class="mock-queue-details">
           <summary class="mock-queue-summary">Queue weak topic (+1d)</summary>
           <div class="mock-queue-fields">
