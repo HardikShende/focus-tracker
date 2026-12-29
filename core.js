@@ -121,6 +121,7 @@
     MAX_PLANNED_MINUTES: 2400,
   };
   const SEQUENCE_PRESETS = [
+    { id: "50-0-1", label: "50 × 1", studyMinutes: 50, breakMinutes: 0, rounds: 1 },
     { id: "25-5-4", label: "25/5 × 4", studyMinutes: 25, breakMinutes: 5, rounds: 4 },
     { id: "50-10-2", label: "50/10 × 2", studyMinutes: 50, breakMinutes: 10, rounds: 2 },
     { id: "90-15-2", label: "90/15 × 2", studyMinutes: 90, breakMinutes: 15, rounds: 2 },
@@ -153,13 +154,15 @@
     "coa & digital": "terracotta",
     math: "teal",
     aptitude: "plum",
-    // UPSC Prelims (6 distinct inks)
+    // UPSC Prelims (8 distinct inks)
     polity: "terracotta",
     economy: "olive",
     history: "sage",
     geography: "cobalt",
     "current affairs": "plum",
     csat: "brick",
+    environment: "teal",
+    "science & tech": "ochre",
     // JEE / NEET
     physics: "sage",
     chemistry: "teal",
@@ -188,14 +191,25 @@
       shortName: "UPSC",
       name: "UPSC Prelims",
       goalMinutes: 480,
-      subjects: ["Polity", "Economy", "History", "Geography", "Current Affairs", "CSAT"],
+      subjects: [
+        "Polity",
+        "Economy",
+        "History",
+        "Geography",
+        "Environment",
+        "Science & Tech",
+        "Current Affairs",
+        "CSAT",
+      ],
       labelTargets: {
-        Polity: 720,
-        Economy: 600,
-        History: 600,
-        Geography: 480,
-        "Current Affairs": 540,
-        CSAT: 420,
+        Polity: 540,
+        Economy: 540,
+        History: 540,
+        Geography: 360,
+        Environment: 420,
+        "Science & Tech": 300,
+        "Current Affairs": 360,
+        CSAT: 300,
       },
     },
     {
@@ -1200,6 +1214,9 @@
     if (typeof rawSession.revisionId === "string" && rawSession.revisionId.trim().length > 0) {
       normalized.revisionId = rawSession.revisionId.trim();
     }
+    if (typeof rawSession.topicId === "string" && rawSession.topicId.trim().length > 0) {
+      normalized.topicId = rawSession.topicId.trim();
+    }
 
     return normalized;
   }
@@ -1679,6 +1696,9 @@
     if (typeof opts.revisionId === "string" && opts.revisionId.trim().length > 0) {
       session.revisionId = opts.revisionId.trim();
     }
+    if (typeof opts.topicId === "string" && opts.topicId.trim().length > 0) {
+      session.topicId = opts.topicId.trim();
+    }
 
     return session;
   }
@@ -1708,6 +1728,9 @@
     }
     if (source && typeof source.revisionId === "string" && source.revisionId.trim().length > 0) {
       target.revisionId = source.revisionId.trim();
+    }
+    if (source && typeof source.topicId === "string" && source.topicId.trim().length > 0) {
+      target.topicId = source.topicId.trim();
     }
     return target;
   }
@@ -1828,6 +1851,9 @@
       mode: previousActiveSession.mode,
       note: cleanNote,
     };
+    if (previousActiveSession.topicId) {
+      savedSession.topicId = previousActiveSession.topicId;
+    }
 
     return {
       shouldSave: true,
@@ -4322,7 +4348,7 @@
 
   function buildSequencePreset(presetId, defaultLabel) {
     const label = typeof defaultLabel === "string" && defaultLabel.trim() ? defaultLabel.trim() : DEFAULT_LABELS[0];
-    let preset = SEQUENCE_PRESETS[1]; // Default: 50/10 × 2
+    let preset = SEQUENCE_PRESETS[2]; // Default: 50/10 × 2
     for (let i = 0; i < SEQUENCE_PRESETS.length; i += 1) {
       if (SEQUENCE_PRESETS[i].id === presetId) {
         preset = SEQUENCE_PRESETS[i];
@@ -4397,6 +4423,9 @@
     if (note.length > 0) {
       step.note = note;
     }
+    if (typeof rawStep.topicId === "string" && rawStep.topicId.trim().length > 0) {
+      step.topicId = rawStep.topicId.trim();
+    }
     return step;
   }
 
@@ -4421,6 +4450,72 @@
       }
     }
     return normalized.length > 0 ? normalized : buildSequencePreset("50-10-2", safeFallback);
+  }
+
+  // One tap on + or −: five minutes at a time, single minutes below five.
+  function nudgeMinutes(minutes, direction) {
+    if (direction > 0) {
+      return minutes < 5 ? minutes + 1 : Math.min(240, (Math.floor(minutes / 5) + 1) * 5);
+    }
+    return minutes <= 5 ? Math.max(1, minutes - 1) : (Math.ceil(minutes / 5) - 1) * 5;
+  }
+
+  // Adds a study round like the last one, with a break before it.
+  function addSequenceRound(steps, fallbackLabel) {
+    const isStudy = function (step) {
+      return step.type === "study";
+    };
+    const lastStudy = steps.filter(isStudy).pop();
+    const lastBreak = steps.filter(function (step) {
+      return step.type === "break";
+    }).pop();
+    const next = steps.slice();
+    if (next.length > 0 && next[next.length - 1].type === "study") {
+      next.push({
+        id: createSequenceStepId("break", next.length),
+        type: "break",
+        minutes: lastBreak ? lastBreak.minutes : 5,
+      });
+    }
+    next.push(
+      Object.assign({ minutes: 25, label: fallbackLabel }, lastStudy, {
+        id: createSequenceStepId("study", next.length),
+        type: "study",
+      })
+    );
+    return next.length > MAX_SEQUENCE_STEPS ? steps.slice() : next;
+  }
+
+  // Removing a round takes its break too, so no break is left on its own.
+  function removeSequenceStep(steps, index) {
+    const step = steps[index];
+    const studyCount = steps.filter(function (item) {
+      return item.type === "study";
+    }).length;
+    if (!step || (step.type === "study" && studyCount <= 1)) {
+      return steps.slice();
+    }
+    const next = steps.slice();
+    if (step.type === "break") {
+      next.splice(index, 1);
+    } else if (next[index + 1] && next[index + 1].type === "break") {
+      next.splice(index, 2);
+    } else if (next[index - 1] && next[index - 1].type === "break") {
+      next.splice(index - 1, 2);
+    } else {
+      next.splice(index, 1);
+    }
+    return next;
+  }
+
+  // Index of the study round before or after this one, or -1.
+  function findNeighbourRound(steps, index, direction) {
+    for (let i = index + direction; i >= 0 && i < steps.length; i += direction) {
+      if (steps[i].type === "study") {
+        return i;
+      }
+    }
+    return -1;
   }
 
   function reorderSequenceSteps(steps, fromIndex, toIndex) {
@@ -5211,6 +5306,155 @@
     };
   }
 
+  // ========================================================================
+  // Syllabus map: how well each topic is likely to be remembered
+  // ========================================================================
+  // Days a topic stays fresh after it was studied on 1, 2, 3... separate days.
+  // Each return makes it last longer, which is the idea behind spaced revision.
+  const FRESH_DAYS = [3, 7, 16, 35, 75];
+
+  // Offline sessions can be logged days later, so trust their date over the save time.
+  function getStudiedMs(session) {
+    if (isOfflineSession(session) && getLocalDateString(new Date(session.createdAt)) !== session.date) {
+      return parseLocalDateTimeMs(session.date, "12:00") || session.createdAt;
+    }
+    return session.createdAt;
+  }
+
+  function getTopicMemory(topic, topicSessions, nowMs) {
+    const list = Array.isArray(topicSessions) ? topicSessions : [];
+    const days = Object.create(null);
+    let lastMs = null;
+    let lastSession = null;
+    for (let i = 0; i < list.length; i += 1) {
+      days[list[i].date] = true;
+      const studiedMs = getStudiedMs(list[i]);
+      if (lastMs === null || studiedMs > lastMs) {
+        lastMs = studiedMs;
+        lastSession = list[i];
+      }
+    }
+    let visits = Object.keys(days).length;
+    if (topic.status !== DEFAULT_TOPIC_STATUS) {
+      const markedMs = topic.lastRevisedAt || topic.updatedAt;
+      lastMs = lastMs === null ? markedMs : Math.max(lastMs, markedMs);
+      visits = Math.max(visits, topic.status === "proficient" ? 3 : 1);
+    }
+    if (visits === 0 || lastMs === null) {
+      return { state: "new", strength: 0, daysSince: null, visits: 0, freshDays: 0, urgency: 0 };
+    }
+
+    let freshDays = FRESH_DAYS[Math.min(visits, FRESH_DAYS.length) - 1];
+    const clarity = lastSession ? normalizeConfidenceLevel(lastSession.confidence) : null;
+    if (clarity === "low") {
+      freshDays = freshDays / 2;
+    } else if (clarity === "high") {
+      freshDays = freshDays * 1.5;
+    }
+    const elapsedDays = Math.max(0, (nowMs - lastMs) / MS_PER_DAY);
+    return {
+      state: elapsedDays >= freshDays ? "fading" : "fresh",
+      strength: Math.pow(2, -elapsedDays / freshDays),
+      daysSince: Math.floor(elapsedDays),
+      visits: visits,
+      freshDays: freshDays,
+      urgency: (elapsedDays / freshDays) * topic.weightage,
+    };
+  }
+
+  function buildSyllabusMap(topics, sessions, nowMs) {
+    const byTopic = Object.create(null);
+    (Array.isArray(sessions) ? sessions : []).forEach(function (session) {
+      if (session && typeof session.topicId === "string") {
+        (byTopic[session.topicId] = byTopic[session.topicId] || []).push(session);
+      }
+    });
+
+    const groups = [];
+    const groupBySubject = Object.create(null);
+    const counts = { total: 0, fresh: 0, fading: 0, started: 0 };
+    (Array.isArray(topics) ? topics : [])
+      .filter(function (topic) {
+        return topic && !topic.hidden;
+      })
+      .sort(function (a, b) {
+        return a.order - b.order;
+      })
+      .forEach(function (topic) {
+        const memory = getTopicMemory(topic, byTopic[topic.id], nowMs);
+        if (!groupBySubject[topic.subject]) {
+          groupBySubject[topic.subject] = { subject: topic.subject, tiles: [] };
+          groups.push(groupBySubject[topic.subject]);
+        }
+        groupBySubject[topic.subject].tiles.push({ topic: topic, memory: memory });
+        counts.total += 1;
+        if (memory.state !== "new") {
+          counts[memory.state] += 1;
+          counts.started += 1;
+        }
+      });
+    return {
+      groups: groups,
+      total: counts.total,
+      fresh: counts.fresh,
+      fading: counts.fading,
+      started: counts.started,
+    };
+  }
+
+  // Up to two topics being forgotten, then new ones, never two new from one subject.
+  function pickNextTopics(map, limit) {
+    const max = limit || 3;
+    const tiles = [];
+    map.groups.forEach(function (group) {
+      const started = group.tiles.filter(function (tile) {
+        return tile.memory.state !== "new";
+      }).length;
+      group.tiles.forEach(function (tile) {
+        tiles.push({ tile: tile, share: started / group.tiles.length });
+      });
+    });
+    const picks = tiles
+      .filter(function (item) {
+        return item.tile.memory.state === "fading";
+      })
+      .sort(function (a, b) {
+        return b.tile.memory.urgency - a.tile.memory.urgency;
+      })
+      .slice(0, 2)
+      .map(function (item) {
+        return item.tile;
+      });
+    const usedSubjects = Object.create(null);
+    picks.forEach(function (tile) {
+      usedSubjects[tile.topic.subject] = true;
+    });
+    tiles
+      .filter(function (item) {
+        return item.tile.memory.state === "new";
+      })
+      .sort(function (a, b) {
+        return a.share - b.share || b.tile.topic.weightage - a.tile.topic.weightage;
+      })
+      .forEach(function (item) {
+        if (picks.length < max && !usedSubjects[item.tile.topic.subject]) {
+          usedSubjects[item.tile.topic.subject] = true;
+          picks.push(item.tile);
+        }
+      });
+    return picks;
+  }
+
+  // New topics per week that still leaves the last stretch free for revision.
+  function getSyllabusPace(newTopicCount, daysLeft) {
+    if (newTopicCount <= 0 || typeof daysLeft !== "number" || daysLeft <= 0) {
+      return null;
+    }
+    const revisionDays = Math.min(30, Math.floor(daysLeft / 4));
+    const weeks = Math.max(1, (daysLeft - revisionDays) / 7);
+    return { perWeek: Math.ceil(newTopicCount / weeks), revisionDays: revisionDays };
+  }
+
   function applyExamPackTopics(existingTopics, pack, nowMs) {
     const baseList = Array.isArray(existingTopics) ? existingTopics.slice() : [];
     if (!pack || !Array.isArray(pack.topics)) {
@@ -5679,6 +5923,14 @@
     fmtSessionDur: fmtSessionDur,
     formatClockDisplay: formatClockDisplay,
     getPresetExamDate: getPresetExamDate,
+    nudgeMinutes: nudgeMinutes,
+    addSequenceRound: addSequenceRound,
+    removeSequenceStep: removeSequenceStep,
+    findNeighbourRound: findNeighbourRound,
+    getTopicMemory: getTopicMemory,
+    buildSyllabusMap: buildSyllabusMap,
+    pickNextTopics: pickNextTopics,
+    getSyllabusPace: getSyllabusPace,
     formatCountdownPillText: formatCountdownPillText,
     normalizeExam: normalizeExam,
     getExamCountdown: getExamCountdown,

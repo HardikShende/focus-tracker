@@ -526,7 +526,351 @@
     container.appendChild(groupsWrap);
   }
 
+  // ==========================================================================
+  // Syllabus map: one row per subject, one tile per topic, brighter = fresher
+  // ==========================================================================
+  const mapState = { selectedId: null, marking: false, openSubject: null };
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) {
+      node.className = className;
+    }
+    if (text !== undefined) {
+      node.textContent = text;
+    }
+    return node;
+  }
+
+  function mapButton(className, text, onClick) {
+    const node = el("button", className, text);
+    node.type = "button";
+    node.addEventListener("click", onClick);
+    return node;
+  }
+
+  function plural(count, word) {
+    return count + " " + word + (count === 1 ? "" : "s");
+  }
+
+  function describeMemory(memory) {
+    if (memory.state === "new") {
+      return "Not started";
+    }
+    const seen =
+      memory.daysSince === 0
+        ? "Studied today"
+        : memory.daysSince === 1
+          ? "Last studied yesterday"
+          : "Last studied " + memory.daysSince + " days ago";
+    return memory.state === "fading" ? seen + ", fading" : seen;
+  }
+
+  function renderMap(container, ctx) {
+    if (ctx.litTopicId) {
+      mapState.marking = false; // Coming back from a session: show the map itself.
+    }
+    const redraw = function () {
+      renderMap(container, ctx);
+    };
+    // On a phone, subjects start as colour strips and open to show topic names.
+    const compact = window.matchMedia("(max-width: 1023px)").matches && !ctx.isPreview;
+    const litTopic = ctx.topics.find(function (topic) {
+      return topic.id === ctx.litTopicId;
+    });
+    if (litTopic) {
+      mapState.openSubject = litTopic.subject;
+    }
+    const now = Date.now();
+    const today = new Date(now);
+    today.setHours(0, 0, 0, 0);
+    const daysLeft =
+      !ctx.exam.date
+        ? null
+        : Math.round((new Date(ctx.exam.date + "T00:00:00") - today) / 86400000);
+    const canProject = !ctx.isPreview && daysLeft !== null && daysLeft > 0;
+    const map = DFTCore.buildSyllabusMap(ctx.topics, ctx.sessions, now);
+    const marking = mapState.marking && !ctx.isPreview;
+
+    let selected = null;
+    map.groups.forEach(function (group) {
+      group.tiles.forEach(function (tile) {
+        if (tile.topic.id === mapState.selectedId) {
+          selected = tile;
+        }
+      });
+    });
+
+    container.textContent = "";
+    container.classList.toggle("is-preview", ctx.isPreview);
+    container.classList.toggle("is-marking", marking);
+
+    // Header: the one number that matters, then what it means.
+    const header = el("header", "map-header");
+    const intro = el("div", "map-intro");
+    const heading = el("h1", "map-days");
+    heading.id = "map-heading";
+    const line = el("p", "map-line");
+    const showToday = function () {
+      if (daysLeft !== null && daysLeft >= 0) {
+        heading.textContent = daysLeft === 0 ? "Exam day" : plural(daysLeft, "day");
+        line.textContent =
+          "to " + ctx.exam.name + ", " + DFTCore.formatReadableDate(ctx.exam.date);
+      } else {
+        heading.textContent = "Your syllabus";
+        line.textContent = "Set your exam date in Profile to see your pace.";
+      }
+    };
+    showToday();
+    intro.appendChild(heading);
+    intro.appendChild(line);
+    header.appendChild(intro);
+
+    const tileButtons = Object.create(null);
+    const paintTile = function (tile) {
+      const button = tileButtons[tile.topic.id];
+      const memory = tile.memory;
+      button.setAttribute("data-memory", memory.state);
+      button.setAttribute("aria-label", tile.topic.name + ". " + describeMemory(memory));
+      button.style.setProperty("--glow", Math.round(20 + memory.strength * 80) + "%");
+      button.classList.toggle("is-bright", memory.strength > 0.45);
+    };
+
+    if (marking) {
+      heading.textContent = "What do you know?";
+      line.textContent = "Tap every topic you’ve already studied. Tap again to undo.";
+    }
+
+    // Drag forward in time to see what fades if studying stops today.
+    if (canProject && map.started > 0 && !marking) {
+      const future = el("div", "map-future");
+      const label = el("label", "", "What if I stop studying?");
+      label.setAttribute("for", "map-future-range");
+      const range = el("input", "map-future-range");
+      range.type = "range";
+      range.id = "map-future-range";
+      range.min = "0";
+      range.max = String(daysLeft);
+      range.value = "0";
+      range.addEventListener("input", function () {
+        const days = Number(range.value);
+        const later = DFTCore.buildSyllabusMap(ctx.topics, ctx.sessions, now + days * 86400000);
+        later.groups.forEach(function (group) {
+          group.tiles.forEach(paintTile);
+        });
+        if (days === 0) {
+          showToday();
+          label.textContent = "What if I stop studying?";
+        } else {
+          heading.textContent = later.fresh + " still lit";
+          label.textContent =
+            (days === daysLeft ? "Exam day: " : "In " + plural(days, "day") + ": ") +
+            later.fresh + " still lit";
+          line.textContent =
+            (days === daysLeft ? "on exam day" : "in " + plural(days, "day")) +
+            ", if you stop studying now. Today it’s " + map.fresh + ".";
+        }
+        range.setAttribute("aria-valuetext", heading.textContent + " " + line.textContent);
+      });
+      const ends = el("div", "map-future-ends");
+      ends.appendChild(el("span", "", "Today"));
+      ends.appendChild(el("span", "", "Exam day"));
+      future.appendChild(label);
+      future.appendChild(range);
+      future.appendChild(ends);
+      header.appendChild(future);
+    }
+    container.appendChild(header);
+
+    // Map
+    const board = el("div", "map-board");
+    let position = 0;
+    map.groups.forEach(function (group) {
+      const row = el("section", "map-row");
+      const lit = group.tiles.filter(function (tile) {
+        return tile.memory.state !== "new";
+      }).length;
+      const title = el("h2", "map-subject");
+      const isOpen = marking || mapState.openSubject === group.subject;
+      const toggleSubject = function () {
+        mapState.openSubject = isOpen ? null : group.subject;
+        mapState.selectedId = null;
+        redraw();
+      };
+      row.classList.toggle("is-open", isOpen);
+      let titleBox = title;
+      if (compact && !marking) {
+        titleBox = mapButton("map-subject-btn", "", toggleSubject);
+        titleBox.setAttribute("aria-expanded", isOpen ? "true" : "false");
+        title.appendChild(titleBox);
+      }
+      titleBox.appendChild(el("span", "", group.subject));
+      titleBox.appendChild(el("span", "map-count", lit + "/" + group.tiles.length));
+      row.appendChild(title);
+
+      const tiles = el("div", "map-tiles");
+      const ink = ctx.getSubjectInk(group.subject);
+      if (ink && ink.id) {
+        tiles.setAttribute("data-ink", ink.id);
+      }
+      group.tiles.forEach(function (tile) {
+        const topic = tile.topic;
+        const button = mapButton("map-tile", "", function () {
+          if (marking) {
+            ctx.onSetKnown(topic.id, topic.status === "not_covered");
+            return;
+          }
+          if (compact && !isOpen) {
+            toggleSubject();
+            return;
+          }
+          mapState.selectedId = mapState.selectedId === topic.id ? null : topic.id;
+          redraw();
+        });
+        button.appendChild(el("span", "map-tile-name", topic.name));
+        button.style.flexGrow = String(topic.weightage + 3);
+        button.style.setProperty("--order", String(position));
+        tileButtons[topic.id] = button;
+        paintTile(tile);
+        if (topic.id === mapState.selectedId && !marking) {
+          button.classList.add("is-selected");
+        }
+        if (topic.id === ctx.litTopicId) {
+          button.classList.add("just-lit");
+        }
+        if (ctx.isPreview) {
+          button.disabled = true;
+        }
+        position += 1;
+        tiles.appendChild(button);
+      });
+      row.appendChild(tiles);
+      board.appendChild(row);
+    });
+    container.appendChild(board);
+
+    // Side panel: exactly one job at a time.
+    const side = el("section", "map-side");
+    side.setAttribute("aria-live", "polite");
+    if (ctx.isPreview) {
+      side.appendChild(el("h2", "map-side-title", "The whole Prelims syllabus, on one screen."));
+      side.appendChild(
+        el("p", "map-side-text", "Every topic you study lights up. Every topic you leave alone slowly fades, just like your memory of it.")
+      );
+      const begin = mapButton("btn btn-primary map-main-btn", "Start my map", function () {
+        mapState.marking = true;
+        ctx.onBegin();
+        window.scrollTo(0, 0);
+      });
+      begin.id = "map-begin";
+      side.appendChild(begin);
+      side.appendChild(mapButton("map-link", "I’m preparing for another exam", ctx.onOtherExam));
+    } else if (marking) {
+      side.appendChild(el("h2", "map-side-title", plural(map.started, "topic") + " lit"));
+      side.appendChild(
+        el("p", "map-side-text", "Be honest. This stays on your device, and it decides what to study next.")
+      );
+      side.appendChild(
+        mapButton("btn btn-primary map-main-btn", "Done", function () {
+          mapState.marking = false;
+          redraw();
+          window.scrollTo(0, 0);
+        })
+      );
+    } else if (selected && !compact) {
+      fillTopic(side);
+    } else {
+      fillNext(side);
+    }
+    if (ctx.isPreview || marking) {
+      side.classList.add("is-sticky");
+    }
+    container.appendChild(side);
+    if (selected && compact) {
+      const sheet = el("section", "map-side is-topic");
+      fillTopic(sheet);
+      container.appendChild(sheet);
+    }
+
+    function fillTopic(side) {
+      const topic = selected.topic;
+      side.appendChild(el("p", "map-side-subject", topic.subject));
+      side.appendChild(el("h2", "map-side-title", topic.name));
+      const visits = selected.memory.visits;
+      side.appendChild(
+        el(
+          "p",
+          "map-side-text",
+          describeMemory(selected.memory) + (visits > 1 ? ". Studied on " + visits + " days." : ".")
+        )
+      );
+      side.appendChild(
+        mapButton("btn btn-primary map-main-btn", "Study this now", function () {
+          mapState.selectedId = null;
+          ctx.onStudy(topic.id);
+        })
+      );
+      side.appendChild(
+        mapButton("map-link", "Close", function () {
+          mapState.selectedId = null;
+          redraw();
+        })
+      );
+    }
+
+    function fillNext(side) {
+      const next = el("div", "map-next-box");
+      side.appendChild(next);
+      next.appendChild(el("h2", "map-side-title", "Study next"));
+      const list = el("ul", "map-next");
+      DFTCore.pickNextTopics(map, 3).forEach(function (tile) {
+        const item = el("li", "");
+        const button = mapButton("map-next-btn", "", function () {
+          ctx.onStudy(tile.topic.id);
+        });
+        const dot = createSubjectDot(tile.topic.subject, ctx.getSubjectInk);
+        button.appendChild(dot);
+        const words = el("span", "map-next-words");
+        words.appendChild(el("strong", "", tile.topic.name));
+        words.appendChild(
+          el("span", "", tile.topic.subject + ". " + describeMemory(tile.memory))
+        );
+        button.appendChild(words);
+        button.appendChild(el("span", "map-next-go", "Start"));
+        item.appendChild(button);
+        list.appendChild(item);
+      });
+      next.appendChild(list);
+      const more = el("div", "map-more");
+      side.appendChild(more);
+      const pace = DFTCore.getSyllabusPace(map.total - map.started, daysLeft);
+      if (pace) {
+        more.appendChild(
+          el(
+            "p",
+            "map-side-text",
+            plural(map.total - map.started, "topic") + " left to start. Begin " + pace.perWeek +
+              " a week and the last " + pace.revisionDays + " days stay free for revision."
+          )
+        );
+      } else if (map.started === map.total && map.total > 0) {
+        more.appendChild(el("p", "map-side-text", "Every topic is started. Now keep it lit."));
+      }
+      const links = el("div", "map-links");
+      links.appendChild(
+        mapButton("map-link", "Mark what I know", function () {
+          mapState.marking = true;
+          redraw();
+          window.scrollTo(0, 0);
+        })
+      );
+      links.appendChild(mapButton("map-link", "Edit topics", ctx.onEditTopics));
+      more.appendChild(links);
+    }
+  }
+
   return {
+    renderMap: renderMap,
     render: render,
   };
 });

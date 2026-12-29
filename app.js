@@ -27,12 +27,14 @@ const elements = {
   memoryBannerDismiss: document.getElementById("memory-banner-dismiss"),
   navButtons: document.querySelectorAll("[data-nav]"),
   views: {
+    map: document.getElementById("view-map"),
     focus: document.getElementById("view-focus"),
     syllabus: document.getElementById("view-syllabus"),
     insights: document.getElementById("view-insights"),
     settings: document.getElementById("view-settings"),
   },
   syllabusRoot: document.getElementById("syllabus-root"),
+  mapRoot: document.getElementById("map-root"),
 
   // Top Navigation Bar
   topNavStreak: document.getElementById("top-nav-streak"),
@@ -72,19 +74,25 @@ const elements = {
   timerContextSub: document.getElementById("timer-context-sub"),
   timerContextMode: document.getElementById("timer-context-mode"),
   timerDisplay: document.getElementById("timer-display"),
-  inlineBlockPresets: document.getElementById("inline-block-presets"),
-  inlinePresetButtons: document.querySelectorAll("[data-inline-preset]"),
-  inlinePresetCustom: document.getElementById("inline-preset-custom"),
   timerRingMeta: document.getElementById("timer-ring-meta"),
   sequenceStepIndicator: document.getElementById("sequence-step-indicator"),
   sequenceBuilder: document.getElementById("sequence-builder"),
   sequencePresetButtons: document.querySelectorAll("[data-seq-preset]"),
   sequenceAutoPlanSep: document.getElementById("sequence-auto-plan-sep"),
   sequenceAutoPlanBtn: document.getElementById("sequence-auto-plan-btn"),
-  sequenceAddStudyBtn: document.getElementById("sequence-add-study-btn"),
-  sequenceAddBreakBtn: document.getElementById("sequence-add-break-btn"),
-  sequenceStepsList: document.getElementById("sequence-steps-list"),
-  sequenceTotalSummary: document.getElementById("sequence-total-summary"),
+  minutesMinus: document.getElementById("minutes-minus"),
+  minutesPlus: document.getElementById("minutes-plus"),
+  pomodoroStrip: document.getElementById("pomodoro-strip"),
+  pomodoroPresets: document.getElementById("pomodoro-presets"),
+  pomodoroEdit: document.getElementById("pomodoro-edit"),
+  roundEarlier: document.getElementById("round-earlier"),
+  roundLater: document.getElementById("round-later"),
+  roundAddBreak: document.getElementById("round-add-break"),
+  breakAll: document.getElementById("break-all"),
+  roundRemove: document.getElementById("round-remove"),
+  roundDone: document.getElementById("round-done"),
+  focusOptionsSummary: document.getElementById("focus-options-summary"),
+  todaySegments: document.getElementById("today-segments"),
   focusNextUp: document.getElementById("focus-next-up"),
   focusNextUpDot: document.getElementById("focus-next-up-dot"),
   focusNextUpText: document.getElementById("focus-next-up-text"),
@@ -102,6 +110,13 @@ const elements = {
   finishTimerButton: document.getElementById("finish-timer-button"),
   discardTimerButton: document.getElementById("discard-timer-button"),
   blockCompletePanel: document.getElementById("block-complete-panel"),
+  focusTopicField: document.getElementById("focus-topic-field"),
+  focusTopicSelect: document.getElementById("focus-topic-select"),
+  manualTopicField: document.getElementById("manual-topic-field"),
+  manualSessionTopic: document.getElementById("manual-session-topic"),
+  stampTile: document.getElementById("stamp-tile"),
+  stampMore: document.getElementById("stamp-more"),
+  stampMemoryLine: document.getElementById("stamp-memory-line"),
   stampEyebrow: document.getElementById("stamp-eyebrow"),
   stampStreak: document.getElementById("stamp-streak"),
   stampSubjectDot: document.getElementById("stamp-subject-dot"),
@@ -129,16 +144,11 @@ const elements = {
   panelRevisionSection: document.getElementById("panel-revision-section"),
   panelRevisionCount: document.getElementById("panel-revision-count"),
   panelRevisionList: document.getElementById("panel-revision-list"),
-  panelTodayDate: document.getElementById("panel-today-date"),
-  panelTodaySplit: document.getElementById("panel-today-split"),
-  panelTodayTotal: document.getElementById("panel-today-total"),
   panelGoalRatioButton: document.getElementById("panel-goal-ratio-button"),
   panelGoalBar: document.getElementById("panel-goal-bar"),
   panelGoalFill: document.getElementById("panel-goal-fill"),
   panelGoalOvertimeFill: document.getElementById("panel-goal-overtime-fill"),
-  panelTodayEmpty: document.getElementById("panel-today-empty"),
   panelLogSessionFooterBtn: document.getElementById("panel-log-session-footer-btn"),
-  panelSessionsList: document.getElementById("panel-sessions-list"),
   viewFullLogButton: document.getElementById("view-full-log-button"),
 
   // Insights view
@@ -351,7 +361,8 @@ const state = {
   labels: [],
   sessions: [],
   goalMinutes: DEFAULT_GOAL_MINUTES,
-  timerMode: "stopwatch", // "stopwatch" | "countdown"
+  timerMode: "stopwatch", // "stopwatch" | "sequence" (Pomodoro)
+  selectedStepId: null,
   countdownMinutes: DEFAULT_COUNTDOWN_MINUTES,
   sequenceSteps: Core.buildSequencePreset("50-10-2", "General"),
   sequenceRun: null, // { steps: [...], currentIndex: 0 } while actively running a sequence
@@ -379,6 +390,8 @@ const state = {
   skippedToday: null,
   selectedMockId: "",
   pendingRevisionId: null,
+  pendingTopicId: null,
+  litTopicId: null,
   ambientUnlocked: false,
   ambientBuffers: {},
   ambientSource: null,
@@ -664,13 +677,6 @@ function saveGoalMinutes(goalMinutes) {
 
 function saveTimerModeSetting(timerMode) {
   return persistPromise(storageClient.saveSetting("timerMode", timerMode).then(function (ok) {
-    if (ok) broadcastSync("settings");
-    return ok;
-  }));
-}
-
-function saveCountdownMinutesSetting(minutes) {
-  return persistPromise(storageClient.saveSetting("countdownMinutes", minutes).then(function (ok) {
     if (ok) broadcastSync("settings");
     return ok;
   }));
@@ -1388,7 +1394,8 @@ function getActiveTimerMode() {
   if (state.activeSession !== null) {
     return "stopwatch";
   }
-  return Core.normalizeTimerMode(state.timerMode);
+  // A single countdown is a Pomodoro with one round, so idle only knows two modes.
+  return Core.normalizeTimerMode(state.timerMode) === "stopwatch" ? "stopwatch" : "sequence";
 }
 
 function startSequenceStepAt(sequenceRun) {
@@ -1416,7 +1423,8 @@ function startSequenceStepAt(sequenceRun) {
 
   const labelToUse = step.label || state.selectedLabel || state.labels[0];
   const modeToUse = Core.normalizeSessionMode(state.selectedMode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
-  const stepNote = Core.normalizeSessionNote(step.note);
+  const stepTopic = step.topicId ? getTopicById(step.topicId) : null;
+  const stepNote = Core.normalizeSessionNote(step.note || (stepTopic ? stepTopic.name : ""));
   state.selectedLabel = labelToUse;
   state.selectedMode = modeToUse;
   state.lastStudyMode = modeToUse;
@@ -1430,6 +1438,8 @@ function startSequenceStepAt(sequenceRun) {
       timerMode: "countdown",
       targetDurationMs: step.minutes * 60 * 1000,
       note: stepNote,
+      topicId: stepTopic ? stepTopic.id : null,
+      revisionId: step.revisionId || null,
     }
   );
   state.isFinishingCountdown = false;
@@ -1447,7 +1457,8 @@ function startSequenceStepAt(sequenceRun) {
   renderAll();
 }
 
-function startSequence() {
+// "override" starts every round on one topic without changing the saved plan.
+function startSequence(override) {
   if (state.activeSession !== null || state.breakSession !== null) {
     return;
   }
@@ -1465,10 +1476,20 @@ function startSequence() {
   if (state.audioPrefs.mode !== "off") {
     state.ambientUnlocked = true;
   }
-  startSequenceStepAt({
-    steps: normalized.map(function (s) { return Object.assign({}, s); }),
-    currentIndex: 0,
+  state.selectedStepId = null;
+  state.pendingRevisionId = null;
+  const steps = normalized.map(function (step) {
+    return step.type === "study" ? Object.assign({}, step, override) : Object.assign({}, step);
   });
+  const firstRound = steps.find(function (step) {
+    return step.type === "study";
+  });
+  steps.forEach(function (step) {
+    if (step !== firstRound) {
+      delete step.revisionId;
+    }
+  });
+  startSequenceStepAt({ steps: steps, currentIndex: 0 });
 }
 
 function endSequence() {
@@ -1489,161 +1510,287 @@ function endSequence() {
   renderAll();
 }
 
-function renderSequenceBuilder() {
-  if (!elements.sequenceBuilder || !elements.sequenceStepsList) {
-    return;
-  }
-  const isLocked =
-    state.activeSession !== null ||
-    state.breakSession !== null ||
-    state.blockComplete !== null;
-  const isSequenceIdle = getActiveTimerMode() === "sequence" && !isLocked;
-  elements.sequenceBuilder.hidden = !isSequenceIdle;
-  if (!isSequenceIdle) {
-    return;
-  }
+function isPomodoroIdle() {
+  return (
+    getActiveTimerMode() === "sequence" &&
+    state.sequenceRun === null &&
+    state.activeSession === null &&
+    state.breakSession === null &&
+    state.blockComplete === null
+  );
+}
 
+function getSelectedStep() {
+  return (
+    state.sequenceSteps.find(function (step) {
+      return step.id === state.selectedStepId;
+    }) || null
+  );
+}
+
+function getStudySteps() {
+  return state.sequenceSteps.filter(function (step) {
+    return step.type === "study";
+  });
+}
+
+// The block the clock shows: the selected one, or the first round.
+function getShownStep() {
+  return getSelectedStep() || getStudySteps()[0] || state.sequenceSteps[0];
+}
+
+function hasMixedRounds() {
+  const rounds = getStudySteps();
+  return rounds.some(function (step) {
+    return step.label !== rounds[0].label || (step.topicId || "") !== (rounds[0].topicId || "");
+  });
+}
+
+// With nothing selected the clock edits every round, so only when they are equal.
+function canEditMinutes() {
+  const rounds = getStudySteps();
+  return (
+    isPomodoroIdle() &&
+    (getSelectedStep() !== null ||
+      rounds.every(function (step) {
+        return step.minutes === rounds[0].minutes;
+      }))
+  );
+}
+
+function setPomodoroSteps(steps) {
+  state.sequenceSteps = steps;
+  saveSequenceSteps(steps);
+  renderLabels();
+  renderTimerModeControls();
+  renderTimerControls();
+  renderTimerLive(Date.now());
+}
+
+// Applies a change to the selected block, or to every round when none is selected.
+function patchPomodoro(patch) {
+  const selected = getSelectedStep();
+  setPomodoroSteps(
+    state.sequenceSteps.map(function (step) {
+      const isTarget = selected ? step === selected : step.type === "study";
+      return isTarget ? Object.assign({}, step, patch) : step;
+    })
+  );
+}
+
+// The subject and topic pickers show the same block as the clock.
+function syncPickerToPomodoro() {
   state.sequenceSteps = Core.normalizeSequenceSteps(
     state.sequenceSteps,
     state.labels,
     state.selectedLabel || state.labels[0]
   );
-
-  elements.sequenceStepsList.textContent = "";
-  const total = state.sequenceSteps.length;
-  if (elements.sequenceTotalSummary) {
-    elements.sequenceTotalSummary.textContent = Core.getSequenceRunTotals(state.sequenceSteps).text;
+  const step = getShownStep();
+  if (step.type === "study") {
+    state.selectedLabel = step.label;
+    state.pendingTopicId = step.topicId || null;
   }
-  if (elements.sequenceAutoPlanBtn) {
-    const autoPlan = Core.buildAutoSequence(state, new Date());
-    elements.sequenceAutoPlanBtn.disabled = autoPlan === null;
-    elements.sequenceAutoPlanBtn.setAttribute(
-      "title",
-      autoPlan ? autoPlan.summary : "Add a due revision or weekly target to auto-plan"
-    );
+}
+
+function applyPickToPomodoro() {
+  if (isPomodoroIdle()) {
+    patchPomodoro({ label: state.selectedLabel, topicId: state.pendingTopicId, note: "" });
   }
+}
 
-  for (let i = 0; i < total; i += 1) {
-    const step = state.sequenceSteps[i];
-    const li = document.createElement("li");
-    li.className = "sequence-step-row";
+function describeRound(steps, index) {
+  const rounds = steps.filter(function (step) {
+    return step.type === "study";
+  }).length;
+  const round = steps.slice(0, index + 1).filter(function (step) {
+    return step.type === "study";
+  }).length;
+  return steps[index].type === "break"
+    ? "Break after round " + round
+    : "Round " + round + " of " + rounds;
+}
 
-    const indexEl = document.createElement("span");
-    indexEl.className = "sequence-step-index tabular-nums";
-    indexEl.textContent = String(i + 1);
-    li.appendChild(indexEl);
-
-    if (step.type === "study") {
-      const select = document.createElement("select");
-      select.className = "sequence-step-select";
-      select.setAttribute("aria-label", "Subject for step " + (i + 1));
-      if (step.note) {
-        select.setAttribute("title", step.note);
-      }
-      for (let j = 0; j < state.labels.length; j += 1) {
-        const opt = document.createElement("option");
-        opt.value = state.labels[j];
-        opt.textContent = state.labels[j];
-        if (state.labels[j] === step.label) {
-          opt.selected = true;
-        }
-        select.appendChild(opt);
-      }
-      select.addEventListener("change", function () {
-        state.sequenceSteps[i] = Object.assign({}, state.sequenceSteps[i], {
-          label: select.value,
-        });
-        saveSequenceSteps(state.sequenceSteps);
-        renderTimerLive(Date.now());
-      });
-      li.appendChild(select);
-    } else {
-      const breakTag = document.createElement("span");
-      breakTag.className = "sequence-step-break-label";
-      breakTag.textContent = "Break";
-      li.appendChild(breakTag);
+function getPomodoroCaption() {
+  if (state.sequenceRun !== null) {
+    const steps = state.sequenceRun.steps;
+    if (steps.length === 1) {
+      return "";
     }
-
-    const durWrap = document.createElement("label");
-    durWrap.className = "sequence-step-dur-wrap";
-    const minsInput = document.createElement("input");
-    minsInput.type = "number";
-    minsInput.className = "sequence-step-mins tabular-nums";
-    minsInput.min = "1";
-    minsInput.max = "240";
-    minsInput.step = "1";
-    minsInput.inputMode = "numeric";
-    minsInput.value = String(step.minutes);
-    minsInput.setAttribute("aria-label", "Minutes for step " + (i + 1));
-    minsInput.addEventListener("change", function () {
-      const raw = Number(minsInput.value);
-      const clamped = Number.isFinite(raw) ? Math.max(1, Math.min(240, Math.round(raw))) : step.minutes;
-      minsInput.value = String(clamped);
-      state.sequenceSteps[i] = Object.assign({}, state.sequenceSteps[i], {
-        minutes: clamped,
-      });
-      saveSequenceSteps(state.sequenceSteps);
-      renderTimerLive(Date.now());
-    });
-    const unitEl = document.createElement("span");
-    unitEl.className = "sequence-step-unit";
-    unitEl.textContent = "m";
-    durWrap.appendChild(minsInput);
-    durWrap.appendChild(unitEl);
-    li.appendChild(durWrap);
-
-    const actions = document.createElement("div");
-    actions.className = "sequence-step-actions";
-
-    const upBtn = document.createElement("button");
-    upBtn.type = "button";
-    upBtn.className = "sequence-step-action-btn";
-    upBtn.textContent = "↑";
-    upBtn.disabled = i === 0;
-    upBtn.setAttribute("aria-label", "Move step " + (i + 1) + " up");
-    upBtn.addEventListener("click", function () {
-      state.sequenceSteps = Core.reorderSequenceSteps(state.sequenceSteps, i, i - 1);
-      saveSequenceSteps(state.sequenceSteps);
-      renderSequenceBuilder();
-      renderTimerLive(Date.now());
-    });
-
-    const downBtn = document.createElement("button");
-    downBtn.type = "button";
-    downBtn.className = "sequence-step-action-btn";
-    downBtn.textContent = "↓";
-    downBtn.disabled = i === total - 1;
-    downBtn.setAttribute("aria-label", "Move step " + (i + 1) + " down");
-    downBtn.addEventListener("click", function () {
-      state.sequenceSteps = Core.reorderSequenceSteps(state.sequenceSteps, i, i + 1);
-      saveSequenceSteps(state.sequenceSteps);
-      renderSequenceBuilder();
-      renderTimerLive(Date.now());
-    });
-
-    const removeBtn = document.createElement("button");
-    removeBtn.type = "button";
-    removeBtn.className = "sequence-step-action-btn sequence-step-remove-btn";
-    removeBtn.textContent = "×";
-    removeBtn.disabled = total <= 1;
-    removeBtn.setAttribute("aria-label", "Remove step " + (i + 1));
-    removeBtn.addEventListener("click", function () {
-      if (state.sequenceSteps.length <= 1) {
-        return;
-      }
-      state.sequenceSteps.splice(i, 1);
-      saveSequenceSteps(state.sequenceSteps);
-      renderSequenceBuilder();
-      renderTimerLive(Date.now());
-    });
-
-    actions.appendChild(upBtn);
-    actions.appendChild(downBtn);
-    actions.appendChild(removeBtn);
-    li.appendChild(actions);
-
-    elements.sequenceStepsList.appendChild(li);
+    const next = steps[state.sequenceRun.currentIndex + 1];
+    const text = describeRound(steps, state.sequenceRun.currentIndex);
+    if (!next) {
+      return text;
+    }
+    return text + ", then " + (next.type === "break" ? next.minutes + " min break" : next.label);
   }
+  if (!isPomodoroIdle()) {
+    return "";
+  }
+  const selected = getSelectedStep();
+  if (selected) {
+    return describeRound(state.sequenceSteps, state.sequenceSteps.indexOf(selected));
+  }
+  if (hasMixedRounds() || !canEditMinutes()) {
+    return "Tap a block to change it";
+  }
+  const rounds = getStudySteps().length;
+  const studySeconds = Core.getSequenceRunTotals(state.sequenceSteps).studyMinutes * 60;
+  return rounds === 1
+    ? "1 round"
+    : rounds + " rounds, " + Core.fmtSessionDur(studySeconds) + " of study";
+}
+
+function renderPomodoroCaption() {
+  const text = getPomodoroCaption();
+  if (elements.sequenceStepIndicator.textContent !== text) {
+    elements.sequenceStepIndicator.textContent = text;
+  }
+  elements.sequenceStepIndicator.hidden = text === "";
+}
+
+function renderPomodoroStrip() {
+  const idle = isPomodoroIdle();
+  const run = state.sequenceRun;
+  const steps = run ? run.steps : idle ? state.sequenceSteps : [];
+  const strip = elements.pomodoroStrip;
+  const hadFocus = strip.contains(document.activeElement);
+  strip.textContent = "";
+  strip.hidden = steps.length === 0 || (run !== null && steps.length === 1);
+  steps.forEach(function (step, index) {
+    const isBreak = step.type === "break";
+    const isSelected = idle && step.id === state.selectedStepId;
+    const block = document.createElement("button");
+    block.type = "button";
+    block.className = "pomodoro-block" + (isBreak ? " is-break" : "");
+    block.textContent = String(step.minutes);
+    block.style.flexGrow = String(isBreak ? 1 : Math.max(20, Math.min(90, step.minutes)));
+    if (!isBreak) {
+      block.setAttribute("data-ink", Core.getSubjectInk(step.label, state.labels).id);
+    }
+    const topic = step.topicId ? getTopicById(step.topicId) : null;
+    const name = describeRound(steps, index) + (isBreak ? "" : ", " + (topic ? topic.name : step.label));
+    block.setAttribute("aria-label", name + ", " + step.minutes + " minutes");
+    if (idle) {
+      block.setAttribute("aria-pressed", isSelected ? "true" : "false");
+      block.addEventListener("click", function () {
+        state.selectedStepId = isSelected ? null : step.id;
+        setPomodoroSteps(state.sequenceSteps);
+      });
+    } else {
+      block.disabled = true;
+      block.setAttribute(
+        "data-progress",
+        index < run.currentIndex ? "done" : index === run.currentIndex ? "now" : "later"
+      );
+    }
+    strip.appendChild(block);
+    if (isSelected && hadFocus) {
+      block.focus();
+    }
+  });
+  if (idle && steps.length + 2 <= 24) {
+    const add = document.createElement("button");
+    add.type = "button";
+    add.id = "round-add";
+    add.className = "pomodoro-block is-add";
+    add.textContent = "+";
+    add.setAttribute("aria-label", "Add a round");
+    add.addEventListener("click", function () {
+      setPomodoroSteps(Core.addSequenceRound(state.sequenceSteps, state.selectedLabel));
+      document.getElementById("round-add")?.focus();
+    });
+    strip.appendChild(add);
+  }
+}
+
+function renderSequenceBuilder() {
+  const idle = isPomodoroIdle();
+  elements.sequenceBuilder.hidden = !idle;
+  elements.minutesMinus.hidden = !canEditMinutes();
+  elements.minutesPlus.hidden = !canEditMinutes();
+  renderPomodoroStrip();
+  renderPomodoroCaption();
+  if (!idle) {
+    return;
+  }
+
+  const steps = state.sequenceSteps;
+  const selected = getSelectedStep();
+  elements.pomodoroPresets.hidden = selected !== null;
+  elements.pomodoroEdit.hidden = selected === null;
+  elements.sequenceAutoPlanBtn.hidden = Core.buildAutoSequence(state, new Date()) === null;
+  const shape = steps.map(function (step) { return step.type + step.minutes; }).join();
+  elements.sequencePresetButtons.forEach(function (button) {
+    const preset = Core.buildSequencePreset(button.getAttribute("data-seq-preset"), "");
+    const presetShape = preset.map(function (step) { return step.type + step.minutes; }).join();
+    button.setAttribute("aria-pressed", shape === presetShape ? "true" : "false");
+  });
+  if (!selected) {
+    return;
+  }
+  const index = steps.indexOf(selected);
+  const isStudy = selected.type === "study";
+  const next = steps[index + 1];
+  elements.roundEarlier.hidden = !isStudy || Core.findNeighbourRound(steps, index, -1) === -1;
+  elements.roundLater.hidden = !isStudy || Core.findNeighbourRound(steps, index, 1) === -1;
+  elements.roundAddBreak.hidden = !isStudy || !next || next.type === "break";
+  elements.breakAll.hidden =
+    isStudy || steps.filter(function (step) { return step.type === "break"; }).length < 2;
+  elements.roundRemove.hidden = isStudy && getStudySteps().length === 1;
+}
+
+function moveSelectedRound(direction) {
+  const steps = state.sequenceSteps.slice();
+  const from = steps.indexOf(getSelectedStep());
+  const to = Core.findNeighbourRound(steps, from, direction);
+  if (from === -1 || to === -1) {
+    return;
+  }
+  const moved = steps[from];
+  steps[from] = steps[to];
+  steps[to] = moved;
+  setPomodoroSteps(steps);
+}
+
+function bindPomodoroEvents() {
+  elements.minutesMinus.addEventListener("click", function () {
+    patchPomodoro({ minutes: Core.nudgeMinutes(getShownStep().minutes, -1) });
+  });
+  elements.minutesPlus.addEventListener("click", function () {
+    patchPomodoro({ minutes: Core.nudgeMinutes(getShownStep().minutes, 1) });
+  });
+  elements.roundEarlier.addEventListener("click", function () {
+    moveSelectedRound(-1);
+  });
+  elements.roundLater.addEventListener("click", function () {
+    moveSelectedRound(1);
+  });
+  elements.roundAddBreak.addEventListener("click", function () {
+    const steps = state.sequenceSteps.slice();
+    steps.splice(steps.indexOf(getSelectedStep()) + 1, 0, {
+      id: "seq-b-" + Date.now().toString(36),
+      type: "break",
+      minutes: 5,
+    });
+    setPomodoroSteps(steps);
+  });
+  elements.breakAll.addEventListener("click", function () {
+    const minutes = getSelectedStep().minutes;
+    setPomodoroSteps(
+      state.sequenceSteps.map(function (step) {
+        return step.type === "break" ? Object.assign({}, step, { minutes: minutes }) : step;
+      })
+    );
+  });
+  elements.roundRemove.addEventListener("click", function () {
+    const index = state.sequenceSteps.indexOf(getSelectedStep());
+    state.selectedStepId = null;
+    setPomodoroSteps(Core.removeSequenceStep(state.sequenceSteps, index));
+  });
+  elements.roundDone.addEventListener("click", function () {
+    state.selectedStepId = null;
+    setPomodoroSteps(state.sequenceSteps);
+  });
 }
 
 function getLocalDateString(date) {
@@ -1899,8 +2046,15 @@ function setTimerMode(nextMode) {
   state.blockComplete = null;
   hideBreakCompleteCue();
   const normalized = Core.normalizeTimerMode(nextMode);
+  const pick = { label: state.selectedLabel, topicId: state.pendingTopicId };
+  const isEntering = normalized === "sequence" && getActiveTimerMode() !== "sequence";
   state.timerMode = normalized;
+  state.selectedStepId = null;
   saveTimerModeSetting(normalized);
+  // Bring the subject and topic along, unless the rounds already differ.
+  if (isEntering && !hasMixedRounds()) {
+    patchPomodoro(pick);
+  }
   renderLabels();
   renderTimerModeControls();
   renderTimerControls();
@@ -1908,11 +2062,7 @@ function setTimerMode(nextMode) {
 }
 
 function setCountdownPreset(minutes) {
-  const normalized = Core.normalizeCountdownMinutes(Number(minutes));
-  state.countdownMinutes = normalized;
-  saveCountdownMinutesSetting(normalized);
-  renderTimerModeControls();
-  renderTimerLive(Date.now());
+  patchPomodoro({ minutes: Core.normalizeCountdownMinutes(Number(minutes)) });
   closeDurationDialog();
 }
 
@@ -1951,7 +2101,7 @@ function startSession() {
     return;
   }
 
-  if (state.timerMode === "sequence" && state.sequenceRun === null) {
+  if (getActiveTimerMode() === "sequence" && state.sequenceRun === null) {
     startSequence();
     return;
   }
@@ -1974,9 +2124,14 @@ function startSession() {
     opts.revisionId = state.pendingRevisionId;
     state.pendingRevisionId = null;
   }
-  if (state.timerMode === "countdown") {
-    opts.timerMode = "countdown";
-    opts.targetDurationMs = state.countdownMinutes * 60 * 1000;
+  if (state.pendingTopicId) {
+    opts.topicId = state.pendingTopicId;
+    const topic = getTopicById(state.pendingTopicId);
+    if (topic && opts.note.trim().length === 0) {
+      opts.note = topic.name;
+      elements.sessionNoteInput.value = topic.name;
+    }
+    state.pendingTopicId = null;
   }
 
   const modeToUse = Core.normalizeSessionMode(state.selectedMode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
@@ -2101,6 +2256,7 @@ function keepGoingFromBlockComplete() {
       timerMode: "countdown",
       targetDurationMs: 15 * 60 * 1000,
       note: state.sessionNoteDraft,
+      topicId: previous.previousActiveSession ? previous.previousActiveSession.topicId : null,
     }
   );
   state.isFinishingCountdown = false;
@@ -2210,6 +2366,7 @@ function applyBlockCompleteSessionPatch(patch) {
   }
   renderModeSelector();
   renderStampEditControls();
+  renderStampTopic(stamp);
   renderTodayAndStreak();
   renderTimerLive(Date.now());
   if (state.currentView === "insights") {
@@ -2733,6 +2890,8 @@ function addCustomLabel(rawInput, feedbackElement) {
 
   if (state.activeSession === null) {
     state.selectedLabel = trimmed;
+    state.pendingTopicId = null;
+    applyPickToPomodoro();
     setFeedback(feedbackElement, "", "");
   } else {
     setFeedback(feedbackElement, "Added " + trimmed + ".", "success");
@@ -2932,6 +3091,14 @@ function getExamPack(packId) {
 
 function commitExamPreset(plan, packId) {
   state.exam = plan.exam;
+  const datedPack = getExamPack(packId);
+  if (
+    !state.exam.date &&
+    datedPack &&
+    datedPack.officialExamDate >= getLocalDateString(new Date())
+  ) {
+    state.exam.date = datedPack.officialExamDate;
+  }
   state.goalMinutes = plan.goalMinutes;
   state.labels = plan.labels.slice();
   state.labelTargets = Object.assign({}, plan.labelTargets);
@@ -3515,11 +3682,11 @@ function trapFocusInDialog(event) {
 }
 
 function openDurationDialog() {
-  if (state.activeSession !== null || getActiveTimerMode() !== "countdown") {
+  if (!canEditMinutes()) {
     return;
   }
   state.dialogLastFocus = document.activeElement;
-  elements.customBlockMinutes.value = String(state.countdownMinutes);
+  elements.customBlockMinutes.value = String(getShownStep().minutes);
   setFeedback(elements.customDurationFeedback, "", "");
   renderTimerModeControls();
   elements.durationBackdrop.hidden = false;
@@ -3817,6 +3984,7 @@ function openSessionDialog(sessionToEdit) {
     elements.sessionDialogTitle.textContent = "Edit offline session";
     elements.manualSessionSaveButton.textContent = "Save changes";
     populateManualSubjectOptions(sessionToEdit.label);
+    renderManualTopicOptions(sessionToEdit.topicId);
     elements.manualSessionDate.value = sessionToEdit.date;
     if (elements.manualSessionTime) {
       elements.manualSessionTime.value = formatSessionTimeInputValue(sessionToEdit);
@@ -3835,6 +4003,7 @@ function openSessionDialog(sessionToEdit) {
     elements.manualSessionSaveButton.textContent = "Save offline session";
     const defaultLabel = state.selectedLabel || state.labels[0] || "General";
     populateManualSubjectOptions(defaultLabel);
+    renderManualTopicOptions(state.pendingTopicId);
     const now = new Date();
     elements.manualSessionDate.value = getLocalDateString(now);
     if (elements.manualSessionTime) {
@@ -3890,6 +4059,7 @@ function submitManualSessionForm(event) {
     mode: state.manualSessionMode,
     confidence: state.manualSessionConfidence,
     note: elements.manualSessionNote.value,
+    topicId: elements.manualSessionTopic.value,
   };
 
   if (state.editingSessionId) {
@@ -3918,6 +4088,7 @@ function submitManualSessionForm(event) {
       mode: payload.mode,
       confidence: payload.confidence,
       note: payload.note,
+      topicId: payload.topicId,
     };
     const updatedResult = Core.updateSessionRecord(existing, patch);
     if (!updatedResult.valid) {
@@ -3965,6 +4136,7 @@ function submitManualSessionForm(event) {
   state.sessions.push(createdResult.session);
   invalidateTodayLoggedCache();
   persistSessionPut(createdResult.session);
+  state.litTopicId = createdResult.session.topicId || null;
   closeSessionDialog();
   renderAll();
   maybeRequestPersistentStorage();
@@ -4512,7 +4684,7 @@ function switchView(viewName, options) {
   state.currentView = viewName;
   document.body.setAttribute("data-view", viewName);
 
-  const viewKeys = ["focus", "syllabus", "insights", "settings"];
+  const viewKeys = ["map", "focus", "syllabus", "insights", "settings"];
   for (let i = 0; i < viewKeys.length; i += 1) {
     const key = viewKeys[i];
     elements.views[key].hidden = key !== viewName;
@@ -4520,7 +4692,7 @@ function switchView(viewName, options) {
 
   for (let i = 0; i < elements.navButtons.length; i += 1) {
     const btn = elements.navButtons[i];
-    const isActive = btn.getAttribute("data-nav") === viewName;
+    const isActive = btn.getAttribute("data-nav") === (viewName === "syllabus" ? "map" : viewName);
     btn.classList.toggle("is-active", isActive);
     if (isActive) {
       btn.setAttribute("aria-current", "page");
@@ -4529,7 +4701,10 @@ function switchView(viewName, options) {
     }
   }
 
-  if (viewName === "syllabus") {
+  if (viewName === "map") {
+    renderMapView();
+    window.scrollTo(0, 0);
+  } else if (viewName === "syllabus") {
     renderSyllabusView();
     window.scrollTo(0, 0);
   } else if (viewName === "insights") {
@@ -4682,7 +4857,7 @@ function renderTimerModeControls() {
     state.activeSession !== null ||
     state.breakSession !== null ||
     state.blockComplete !== null;
-  const canEditDuration = activeMode === "countdown" && !isLocked;
+  const canEditDuration = canEditMinutes();
 
   // Hide the Stopwatch | Study Block toggle while a session, break, or block summary is active.
   elements.timerModeToggle.hidden = isLocked;
@@ -4698,30 +4873,10 @@ function renderTimerModeControls() {
   elements.timerDisplay.disabled = !canEditDuration;
   elements.timerDisplay.classList.toggle("is-editable", canEditDuration);
 
-  // Show compact inline presets (25m · 50m · 90m · Custom) directly beneath the progress bar on Study Block idle state.
-  if (elements.inlineBlockPresets) {
-    elements.inlineBlockPresets.hidden = !canEditDuration;
-    const isStandardPreset =
-      state.countdownMinutes === 25 ||
-      state.countdownMinutes === 50 ||
-      state.countdownMinutes === 90;
-    for (let i = 0; i < elements.inlinePresetButtons.length; i += 1) {
-      const btn = elements.inlinePresetButtons[i];
-      const mins = Number(btn.getAttribute("data-inline-preset"));
-      btn.setAttribute("aria-pressed", mins === state.countdownMinutes ? "true" : "false");
-    }
-    if (elements.inlinePresetCustom) {
-      elements.inlinePresetCustom.setAttribute(
-        "aria-pressed",
-        !isStandardPreset ? "true" : "false"
-      );
-    }
-  }
-
   for (let i = 0; i < elements.durationPresetButtons.length; i += 1) {
     const btn = elements.durationPresetButtons[i];
     const mins = Number(btn.getAttribute("data-countdown-preset"));
-    btn.setAttribute("aria-pressed", mins === state.countdownMinutes ? "true" : "false");
+    btn.setAttribute("aria-pressed", canEditDuration && mins === getShownStep().minutes ? "true" : "false");
   }
 
   renderSequenceBuilder();
@@ -4739,6 +4894,8 @@ function renderModeSelector() {
     const mode = btn.getAttribute("data-mode");
     btn.setAttribute("aria-pressed", mode === activeMode ? "true" : "false");
   }
+  elements.focusOptionsSummary.textContent =
+    Core.formatSessionModeLabel(activeMode) + (isPomodoroIdle() ? "" : ", add a note");
 }
 
 function toggleSubjectPopover(forceOpen) {
@@ -4787,8 +4944,10 @@ function renderLabels() {
     state.activeSession !== null ||
     state.breakSession !== null ||
     state.blockComplete !== null;
-  const isSequenceMode = getActiveTimerMode() === "sequence";
-  elements.subjectSelectorWrap.hidden = isLocked || isSequenceMode;
+  if (isPomodoroIdle()) {
+    syncPickerToPomodoro();
+  }
+  elements.subjectSelectorWrap.hidden = isLocked;
 
   if (isLocked) {
     toggleSubjectPopover(false);
@@ -4824,8 +4983,11 @@ function renderLabels() {
 
       option.addEventListener("click", function () {
         state.selectedLabel = labelText;
+        state.pendingTopicId = null;
         toggleSubjectPopover(false);
+        applyPickToPomodoro();
         renderLabels();
+        renderFocusTopic();
         renderTimerLive(Date.now());
       });
       elements.subjectPopoverList.appendChild(option);
@@ -5143,18 +5305,7 @@ function renderTimerLive(nowMs) {
 
     const breakClock = Core.formatClockDisplay(br.remainingMs);
     setTimerStatusDisplay("Break", "", "", "");
-    if (elements.sequenceStepIndicator) {
-      const seqBreakSummary = state.sequenceRun
-        ? Core.getSequenceStepSummary(state.sequenceRun.steps, state.sequenceRun.currentIndex)
-        : null;
-      if (seqBreakSummary) {
-        elements.sequenceStepIndicator.textContent = seqBreakSummary.indicatorText;
-        elements.sequenceStepIndicator.hidden = false;
-      } else {
-        elements.sequenceStepIndicator.textContent = "";
-        elements.sequenceStepIndicator.hidden = true;
-      }
-    }
+    renderPomodoroCaption();
     if (state.lastRenderedClockText !== breakClock.text) {
       elements.timerDisplay.textContent = breakClock.text;
       elements.timerDisplay.classList.toggle("is-long", breakClock.isLong);
@@ -5241,13 +5392,7 @@ function renderTimerLive(nowMs) {
   let formattedClock = { text: "00:00", isLong: false };
 
   if (activeTimerMode === "countdown" || activeTimerMode === "sequence") {
-    const seqFirstStep =
-      activeTimerMode === "sequence" && state.sequenceRun === null && state.sequenceSteps.length > 0
-        ? state.sequenceSteps[0]
-        : null;
-    const fallbackMs = seqFirstStep
-      ? seqFirstStep.minutes * 60 * 1000
-      : state.countdownMinutes * 60 * 1000;
+    const fallbackMs = getShownStep().minutes * 60 * 1000;
     const cd = Core.getCountdownState(session, referenceNow, fallbackMs);
 
     if (
@@ -5286,12 +5431,19 @@ function renderTimerLive(nowMs) {
     const activeSubject = session.label;
     const activeMode = Core.normalizeSessionMode(session.mode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
     const modeLabel = Core.formatSessionModeLabel(activeMode);
-    const statusSubject = timerState === "paused" ? activeSubject + " · Paused" : activeSubject;
+    const activeTopic = session.topicId ? getTopicById(session.topicId) : null;
+    const title = activeTopic ? activeTopic.name : activeSubject;
+    const statusSubject = timerState === "paused" ? title + " · Paused" : title;
     const liveNote =
       timerState === "running"
         ? String(elements.sessionNoteInput.value || session.note || "").trim()
         : "";
-    setTimerStatusDisplay(statusSubject, activeSubject, modeLabel, liveNote);
+    setTimerStatusDisplay(
+      statusSubject,
+      activeSubject,
+      activeTopic ? activeSubject + " · " + modeLabel : modeLabel,
+      liveNote === title ? "" : liveNote
+    );
   } else {
     setTimerStatusDisplay("", "", "", "");
   }
@@ -5309,24 +5461,22 @@ function renderTimerLive(nowMs) {
     state.lastRenderedMetaText = ratioText;
   }
 
-  // Minimal step indicator beneath the clock when running a Sequence
-  if (elements.sequenceStepIndicator) {
-    const seqSummary = state.sequenceRun
-      ? Core.getSequenceStepSummary(state.sequenceRun.steps, state.sequenceRun.currentIndex)
-      : null;
-    if (seqSummary) {
-      elements.sequenceStepIndicator.textContent = seqSummary.indicatorText;
-      elements.sequenceStepIndicator.hidden = false;
-    } else {
-      elements.sequenceStepIndicator.textContent = "";
-      elements.sequenceStepIndicator.hidden = true;
-    }
-  }
+  renderPomodoroCaption();
 
   // Sync desktop right rail daily goal bar (with overtime overlay)
   setGoalBar(dailyRing.baseFraction, dailyRing.isOvertime, dailyRing.overtimeFraction);
 
   updateDocumentTitle(formattedClock.text);
+}
+
+// The topic to load for a suggested subject, unless the plan already names one.
+function getPlanTopic(plan) {
+  if (plan.note && plan.note.trim().length > 0) {
+    return null;
+  }
+  const map = Core.buildSyllabusMap(getSubjectTopics(plan.label), state.sessions, Date.now());
+  const pick = Core.pickNextTopics(map, 1)[0];
+  return pick ? pick.topic : null;
 }
 
 function renderNextUp() {
@@ -5353,9 +5503,9 @@ function renderNextUp() {
 
   const ink = Core.getSubjectInk(plan.label, state.labels);
   elements.focusNextUpDot.setAttribute("data-ink", ink.id);
-  const displayText = plan.note && plan.note.trim().length > 0
-    ? plan.label + " · " + plan.note.trim()
-    : plan.label;
+  const topic = getPlanTopic(plan);
+  const detail = topic ? topic.name : String(plan.note || "").trim();
+  const displayText = detail ? plan.label + " · " + detail : plan.label;
   elements.focusNextUpText.textContent = displayText;
   elements.focusNextUpReason.textContent = plan.reason;
   elements.focusNextUp.hidden = false;
@@ -5387,22 +5537,19 @@ function loadRecommendedPlan() {
   }
 
   const nextMode = Core.normalizeSessionMode(plan.mode) || Core.DEFAULT_STUDY_MODE;
-  const nextMinutes = Core.normalizeCountdownMinutes(plan.durationMinutes);
   const nextNote = Core.normalizeSessionNote(plan.note);
 
   state.blockComplete = null;
   hideBreakCompleteCue();
-  state.timerMode = "countdown";
-  saveTimerModeSetting("countdown");
   state.selectedLabel = matchedLabel;
-  state.countdownMinutes = nextMinutes;
-  saveCountdownMinutesSetting(nextMinutes);
   state.selectedMode = nextMode;
   state.lastStudyMode = nextMode;
   saveLastStudyMode(nextMode);
   state.sessionNoteDraft = nextNote;
   elements.sessionNoteInput.value = nextNote;
   state.pendingRevisionId = plan.revisionId || null;
+  const planTopic = getPlanTopic(plan);
+  state.pendingTopicId = planTopic ? planTopic.id : null;
 
   renderLabels();
   renderTimerModeControls();
@@ -5421,8 +5568,12 @@ function applyAutoSequence() {
     return;
   }
 
+  state.selectedStepId = null;
   state.sequenceSteps = Core.normalizeSequenceSteps(
-    plan.steps,
+    plan.steps.map(function (step) {
+      const topic = step.type === "study" ? getPlanTopic(step) : null;
+      return topic ? Object.assign({}, step, { topicId: topic.id }) : step;
+    }),
     state.labels,
     state.selectedLabel || state.labels[0]
   );
@@ -5434,9 +5585,7 @@ function applyAutoSequence() {
   saveLastStudyMode(nextMode);
 
   renderModeSelector();
-  renderSequenceBuilder();
-  renderTimerLive(Date.now());
-  renderNextUp();
+  setPomodoroSteps(state.sequenceSteps);
   showToast(plan.summary, { durationMs: TOAST_INFO_DURATION_MS });
 }
 
@@ -5447,6 +5596,7 @@ function renderTimerControls() {
   const isComplete = state.blockComplete !== null;
 
   renderNextUp();
+  renderFocusTopic();
 
   // Collapse intent row while actively running, break, or stamp.
   // In Sequence idle mode, keep the shared Learn/Revise/Practice toggle visible above the step list.
@@ -5477,7 +5627,7 @@ function renderTimerControls() {
     elements.stampEyebrow.textContent =
       stamp.kind === "block" ? "Block stamped" : "Session logged";
     elements.stampSubjectDot.setAttribute("data-ink", ink.id);
-    elements.stampSubjectName.textContent = stamp.label;
+    renderStampTopic(stamp);
 
     if (elements.stampModeBadge) {
       elements.stampModeBadge.textContent = "";
@@ -5700,14 +5850,25 @@ function startRevisionSession(item) {
     state.selectedLabel = item.subject;
   }
 
-  state.selectedMode = "revise";
-  state.lastStudyMode = "revise";
-  saveLastStudyMode("revise");
+  const mode = item.mode || "revise";
+  state.selectedMode = mode;
+  state.lastStudyMode = mode;
+  saveLastStudyMode(mode);
+  state.pendingTopicId = item.topicId || null;
   state.sessionNoteDraft = item.topic || "";
   elements.sessionNoteInput.value = state.sessionNoteDraft;
   state.pendingRevisionId = item.id;
   if (state.currentView !== "focus") {
     switchView("focus");
+  }
+  if (getActiveTimerMode() === "sequence") {
+    startSequence({
+      label: state.selectedLabel,
+      topicId: item.topicId || null,
+      note: state.sessionNoteDraft,
+      revisionId: item.id || null,
+    });
+    return;
   }
   startSession();
 }
@@ -5864,7 +6025,6 @@ function renderTodayAndStreak() {
   const todayString = getLocalDateString(now);
   const todaySessions = getSessionsForDate(todayString);
   const loggedSeconds = Core.calculateTotalSeconds(todaySessions);
-  const totalFormatted = Core.fmtHours(loggedSeconds);
 
   const streakInfo = Core.getStreakInfo(state.sessions, {
     minMinutes: Core.STREAK_MIN_MINUTES,
@@ -5883,28 +6043,21 @@ function renderTodayAndStreak() {
     }
   }
 
-  const friendlyDate = formatFriendlyDate(now);
-  elements.panelTodayDate.textContent = friendlyDate;
-  elements.panelTodayTotal.textContent = totalFormatted;
-
-  const todaySplit = Core.calculateTimedOfflineSplit(todaySessions);
-  const todaySplitText = Core.formatTimedOfflineSplit(
-    todaySplit.timedSeconds,
-    todaySplit.offlineSeconds
-  );
-  elements.panelTodaySplit.textContent = todaySplitText;
-  elements.panelTodaySplit.hidden = !todaySplit.hasOffline;
-
-  elements.panelSessionsList.textContent = "";
-  const hasTodaySessions = todaySessions.length > 0;
-  elements.panelTodayEmpty.hidden = hasTodaySessions;
-  elements.panelSessionsList.hidden = !hasTodaySessions;
-  elements.panelLogSessionFooterBtn.hidden = false;
-  if (hasTodaySessions) {
-    for (let i = 0; i < todaySessions.length; i += 1) {
-      elements.panelSessionsList.appendChild(createSessionRowElement(todaySessions[i]));
-    }
-  }
+  // Each session is a segment; past the goal the bar stretches to fit them all.
+  const scale = Math.max(state.goalMinutes * 60, loggedSeconds, 1);
+  elements.todaySegments.textContent = "";
+  todaySessions
+    .slice()
+    .sort(function (a, b) {
+      return a.createdAt - b.createdAt;
+    })
+    .forEach(function (session) {
+      const segment = document.createElement("span");
+      segment.setAttribute("data-ink", Core.getSubjectInk(session.label, state.labels).id);
+      segment.style.width = ((session.durationSeconds / scale) * 100).toFixed(2) + "%";
+      segment.title = session.label + ", " + Core.fmtSessionDur(session.durationSeconds);
+      elements.todaySegments.appendChild(segment);
+    });
 }
 
 function renderKpiCards() {
@@ -7438,6 +7591,183 @@ function renderInsights() {
   renderSessionModes();
 }
 
+function getTopicById(topicId) {
+  return (
+    state.topics.find(function (topic) {
+      return topic.id === topicId;
+    }) || null
+  );
+}
+
+function getTopicMemoryNow(topic) {
+  const sessions = state.sessions.filter(function (session) {
+    return session.topicId === topic.id;
+  });
+  return Core.getTopicMemory(topic, sessions, Date.now());
+}
+
+function getSubjectTopics(subject) {
+  return state.topics.filter(function (topic) {
+    return !topic.hidden && topic.subject.toLowerCase() === String(subject).toLowerCase();
+  });
+}
+
+function fillTopicSelect(select, topics, selectedId, emptyText) {
+  select.textContent = "";
+  select.appendChild(new Option(emptyText, ""));
+  topics.forEach(function (topic) {
+    select.appendChild(new Option(topic.name, topic.id));
+  });
+  select.value = selectedId || "";
+  if (select.selectedIndex === -1) {
+    select.value = "";
+  }
+}
+
+// Topic choice under the subject on the idle timer, plus the timer tile's colour.
+function renderFocusTopic() {
+  const active = state.activeSession || state.blockComplete;
+  const subject = active ? active.label : state.selectedLabel;
+  const shell = elements.timerRingShell;
+  const editing = isPomodoroIdle() ? getSelectedStep() : null;
+  if (subject && state.breakSession === null && !(editing && editing.type === "break")) {
+    shell.setAttribute("data-ink", Core.getSubjectInk(subject, state.labels).id);
+  } else {
+    shell.removeAttribute("data-ink");
+  }
+
+  const topics = getSubjectTopics(subject);
+  elements.panelGoalBar.setAttribute("data-ink", shell.getAttribute("data-ink") || "");
+  const isIdle = !active && state.breakSession === null;
+  const selected = getSelectedStep();
+  const nothingToPick =
+    isPomodoroIdle() && (selected ? selected.type === "break" : hasMixedRounds());
+  elements.focusTopicField.parentElement.classList.toggle("is-idle-pick", nothingToPick);
+  elements.focusTopicField.hidden = !isIdle || topics.length === 0;
+  if (!isIdle) {
+    return;
+  }
+  const isValid = topics.some(function (topic) {
+    return topic.id === state.pendingTopicId;
+  });
+  if (!isValid) {
+    state.pendingTopicId = null;
+  }
+  fillTopicSelect(elements.focusTopicSelect, topics, state.pendingTopicId, "Choose a topic");
+}
+
+function renderManualTopicOptions(selectedId) {
+  const topics = getSubjectTopics(elements.manualSessionSubject.value);
+  elements.manualTopicField.hidden = topics.length === 0;
+  fillTopicSelect(elements.manualSessionTopic, topics, selectedId, "No topic");
+}
+
+function renderStampTopic(stamp) {
+  const session = state.sessions.find(function (item) {
+    return item.id === stamp.sessionId;
+  });
+  const topic = session && session.topicId ? getTopicById(session.topicId) : null;
+  elements.stampTile.setAttribute("data-ink", Core.getSubjectInk(stamp.label, state.labels).id);
+  elements.stampSubjectName.textContent = topic ? topic.name : stamp.label;
+  elements.stampMemoryLine.hidden = !topic;
+  if (topic) {
+    elements.stampEyebrow.textContent = stamp.label + " · Lit up";
+    const days = Math.max(1, Math.round(getTopicMemoryNow(topic).freshDays));
+    elements.stampMemoryLine.textContent =
+      "Stays bright for about " + days + (days === 1 ? " day." : " days.");
+  }
+  if (elements.stampMore.dataset.sessionId !== stamp.sessionId) {
+    elements.stampMore.dataset.sessionId = stamp.sessionId;
+    elements.stampMore.open = false;
+  }
+}
+
+function persistTopic(topic) {
+  persistPromise(
+    storageClient.saveTopic(topic).then(function (ok) {
+      if (ok) broadcastSync("topics");
+      return ok;
+    })
+  );
+}
+
+function markTopicCovered(topicId) {
+  const topic = state.topics.find(function (item) {
+    return item.id === topicId;
+  });
+  if (topic && topic.status === "not_covered") {
+    setTopicKnown(topicId, true);
+  }
+}
+
+function setTopicKnown(topicId, known) {
+  const now = Date.now();
+  const result = Core.setTopicStatus(state.topics, topicId, known ? "covered" : "not_covered", now);
+  if (!result.ok) {
+    return;
+  }
+  const topic = Object.assign({}, result.topic, { lastRevisedAt: known ? now : null });
+  state.topics = result.topics.map(function (item) {
+    return item.id === topicId ? topic : item;
+  });
+  persistTopic(topic);
+}
+
+function startTopicSession(topicId) {
+  const topic = state.topics.find(function (item) {
+    return item.id === topicId;
+  });
+  if (!topic) {
+    return;
+  }
+  if (state.activeSession !== null) {
+    showToast("Finish the session that’s running first.", { durationMs: TOAST_INFO_DURATION_MS });
+    return;
+  }
+  startRevisionSession({
+    id: null,
+    subject: topic.subject,
+    topic: topic.name,
+    topicId: topic.id,
+    mode: getTopicMemoryNow(topic).state === "new" ? "learn" : "revise",
+  });
+}
+
+function startUpscMap() {
+  const preset = Core.EXAM_PRESETS.find(function (item) {
+    return item.id === "upsc";
+  });
+  applyExamPreset(Object.assign({ packId: preset.id }, preset));
+}
+
+function renderMapView() {
+  const pack = getExamPack("upsc");
+  const isPreview = state.topics.length === 0;
+  const topics = isPreview ? Core.applyExamPackTopics([], pack, 0).topics : state.topics;
+  const examDate = isPreview ? pack.officialExamDate : state.exam ? state.exam.date : "";
+  window.DFTSyllabus.renderMap(elements.mapRoot, {
+    topics: topics,
+    sessions: state.sessions,
+    isPreview: isPreview,
+    exam: { name: isPreview ? pack.shortName : state.exam ? state.exam.name : "", date: examDate },
+    litTopicId: state.litTopicId,
+    getSubjectInk: function (subjectName) {
+      return Core.getSubjectInk(subjectName, isPreview ? pack.subjects : state.labels);
+    },
+    onBegin: startUpscMap,
+    onOtherExam: openPresetsDialog,
+    onEditTopics: function () {
+      switchView("syllabus");
+    },
+    onStudy: startTopicSession,
+    onSetKnown: function (topicId, known) {
+      setTopicKnown(topicId, known);
+      renderMapView();
+    },
+  });
+  state.litTopicId = null;
+}
+
 function renderSyllabusView() {
   if (!elements.syllabusRoot || !window.DFTSyllabus || typeof window.DFTSyllabus.render !== "function") {
     return;
@@ -7523,6 +7853,9 @@ function renderAll() {
   renderTodayAndStreak();
   renderAmbientControls();
   syncAmbientAudioPlayback();
+  if (state.currentView === "map") {
+    renderMapView();
+  }
   if (state.currentView === "syllabus") {
     renderSyllabusView();
   }
@@ -7739,29 +8072,8 @@ function setupEventListeners() {
     });
   }
 
-  // Inline Study Block duration presets beneath the progress bar
-  for (let i = 0; i < elements.inlinePresetButtons.length; i += 1) {
-    elements.inlinePresetButtons[i].addEventListener("click", function () {
-      if (state.activeSession !== null || getActiveTimerMode() !== "countdown") {
-        return;
-      }
-      setCountdownPreset(this.getAttribute("data-inline-preset"));
-    });
-  }
-  if (elements.inlinePresetCustom) {
-    elements.inlinePresetCustom.addEventListener("click", function () {
-      if (state.activeSession !== null || getActiveTimerMode() !== "countdown") {
-        return;
-      }
-      openDurationDialog();
-    });
-  }
-
   // Interactive Study Block duration trigger inside the timer ring
   elements.timerDisplay.addEventListener("click", function () {
-    if (state.activeSession !== null || getActiveTimerMode() !== "countdown") {
-      return;
-    }
     openDurationDialog();
   });
 
@@ -7835,12 +8147,28 @@ function setupEventListeners() {
       toggleStampRevision(this.getAttribute("data-revise-days"));
     });
   }
+  elements.focusTopicSelect.addEventListener("change", function () {
+    state.pendingTopicId = this.value || null;
+    applyPickToPomodoro();
+  });
+  elements.manualSessionSubject.addEventListener("change", function () {
+    renderManualTopicOptions(null);
+  });
   elements.keepGoingButton.addEventListener("click", function () {
     flushStampNoteSave();
     keepGoingFromBlockComplete();
   });
   elements.blockCompleteUndoButton.addEventListener("click", undoBlockComplete);
-  elements.blockCompleteDoneButton.addEventListener("click", dismissBlockComplete);
+  elements.blockCompleteDoneButton.addEventListener("click", function () {
+    const stamp = state.blockComplete;
+    const topicId = stamp && stamp.previousActiveSession ? stamp.previousActiveSession.topicId : null;
+    dismissBlockComplete();
+    if (topicId) {
+      markTopicCovered(topicId);
+      state.litTopicId = topicId;
+      switchView("map");
+    }
+  });
   elements.skipBreakButton.addEventListener("click", function () {
     finishBreak(false);
   });
@@ -7853,10 +8181,14 @@ function setupEventListeners() {
     elements.sequencePresetButtons[i].addEventListener("click", function () {
       const presetId = this.getAttribute("data-seq-preset");
       const defaultLabel = state.selectedLabel || state.labels[0];
-      state.sequenceSteps = Core.buildSequencePreset(presetId, defaultLabel);
-      saveSequenceSteps(state.sequenceSteps);
-      renderSequenceBuilder();
-      renderTimerLive(Date.now());
+      state.selectedStepId = null;
+      setPomodoroSteps(
+        Core.buildSequencePreset(presetId, defaultLabel).map(function (step) {
+          return step.type === "study"
+            ? Object.assign({}, step, { topicId: state.pendingTopicId })
+            : step;
+        })
+      );
     });
   }
   if (elements.sequenceAutoPlanBtn) {
@@ -7865,38 +8197,7 @@ function setupEventListeners() {
   if (elements.focusNextUpLoad) {
     elements.focusNextUpLoad.addEventListener("click", loadRecommendedPlan);
   }
-  if (elements.sequenceAddStudyBtn) {
-    elements.sequenceAddStudyBtn.addEventListener("click", function () {
-      if (state.sequenceSteps.length >= 24) {
-        return;
-      }
-      const defaultLabel = state.selectedLabel || state.labels[0];
-      state.sequenceSteps.push({
-        id: "seq-s-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 5),
-        type: "study",
-        minutes: 25,
-        label: defaultLabel,
-      });
-      saveSequenceSteps(state.sequenceSteps);
-      renderSequenceBuilder();
-      renderTimerLive(Date.now());
-    });
-  }
-  if (elements.sequenceAddBreakBtn) {
-    elements.sequenceAddBreakBtn.addEventListener("click", function () {
-      if (state.sequenceSteps.length >= 24) {
-        return;
-      }
-      state.sequenceSteps.push({
-        id: "seq-b-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 5),
-        type: "break",
-        minutes: 5,
-      });
-      saveSequenceSteps(state.sequenceSteps);
-      renderSequenceBuilder();
-      renderTimerLive(Date.now());
-    });
-  }
+  bindPomodoroEvents();
   elements.discardTimerButton.addEventListener("click", function () {
     if (state.activeSession === null) {
       return;
@@ -8449,6 +8750,8 @@ async function init() {
   skippedToday: null,
   selectedMockId: "",
   pendingRevisionId: null,
+  pendingTopicId: null,
+  litTopicId: null,
   ambientUnlocked: false,
   ambientBuffers: {},
   ambientSource: null,
@@ -8566,6 +8869,10 @@ async function init() {
   state.lastRenderedStatusText = "";
   state.lastRenderedStatusInk = "";
   renderAll();
+  // The map is home, unless a session is running or the link asks for a view.
+  const requestedView = new URLSearchParams(window.location.search).get("view");
+  const isTiming = state.activeSession !== null || state.breakSession !== null;
+  switchView(elements.views[requestedView] ? requestedView : isTiming ? "focus" : "map");
   document.body.setAttribute("data-hydrated", "ready");
 
   registerServiceWorker();

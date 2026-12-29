@@ -2,7 +2,7 @@
 // Cadence — Versioned Exam Packs (classic script, zero build step)
 // Provides ready-made syllabi, exam patterns, typical exam months, and
 // suggested weekly targets for GATE CS, CAT, and UPSC Prelims.
-// Never fabricates a specific calendar exam date.
+// A date is included only when the exam body has officially announced it.
 // ==========================================================================
 (function (root, factory) {
   const api = factory();
@@ -126,54 +126,93 @@
     },
     {
       id: "upsc",
-      version: 1,
+      version: 2,
       shortName: "UPSC Prelims",
       name: "UPSC CSE Prelims",
       typicalMonth: "May–June",
+      // Announced in the official UPSC 2027 calendar. Update every year.
+      officialExamDate: "2027-05-23",
       pattern: "GS Paper I + CSAT · 2 papers · 2h each",
       goalMinutes: 480,
-      subjects: ["Polity", "Economy", "History", "Geography", "Current Affairs", "CSAT"],
+      subjects: [
+        "Polity",
+        "Economy",
+        "History",
+        "Geography",
+        "Environment",
+        "Science & Tech",
+        "Current Affairs",
+        "CSAT",
+      ],
       labelTargets: {
-        Polity: 720,
-        Economy: 600,
-        History: 600,
-        Geography: 480,
-        "Current Affairs": 540,
-        CSAT: 420,
+        Polity: 540,
+        Economy: 540,
+        History: 540,
+        Geography: 360,
+        Environment: 420,
+        "Science & Tech": 300,
+        "Current Affairs": 360,
+        CSAT: 300,
       },
       topics: [
-        // Polity (5)
+        // Polity (8)
+        { packTopicKey: "upsc-pol-constitution", subject: "Polity", name: "Constitution & Preamble", weightage: 4 },
         { packTopicKey: "upsc-pol-rights", subject: "Polity", name: "Fundamental Rights, DPSP & Duties", weightage: 5 },
         { packTopicKey: "upsc-pol-parliament", subject: "Polity", name: "Parliament & State Legislatures", weightage: 5 },
-        { packTopicKey: "upsc-pol-judiciary", subject: "Polity", name: "Supreme Court, High Courts & Writs", weightage: 4 },
-        { packTopicKey: "upsc-pol-federal", subject: "Polity", name: "Federalism & Local Governance (PRI)", weightage: 4 },
-        { packTopicKey: "upsc-pol-bodies", subject: "Polity", name: "Constitutional & Statutory Bodies", weightage: 4 },
-        // Economy (4)
+        { packTopicKey: "upsc-pol-executive", subject: "Polity", name: "President, PM & Governor", weightage: 4 },
+        { packTopicKey: "upsc-pol-judiciary", subject: "Polity", name: "Courts & Writs", weightage: 4 },
+        { packTopicKey: "upsc-pol-federal", subject: "Polity", name: "Federalism & Centre-State Relations", weightage: 4 },
+        { packTopicKey: "upsc-pol-local", subject: "Polity", name: "Local Bodies", weightage: 3 },
+        { packTopicKey: "upsc-pol-bodies", subject: "Polity", name: "Commissions & Key Bodies", weightage: 4 },
+        // Economy (8)
+        { packTopicKey: "upsc-eco-basics", subject: "Economy", name: "National Income & Growth", weightage: 3 },
+        { packTopicKey: "upsc-eco-inflation", subject: "Economy", name: "Inflation & Jobs", weightage: 4 },
         { packTopicKey: "upsc-eco-monetary", subject: "Economy", name: "Banking, RBI & Monetary Policy", weightage: 5 },
+        { packTopicKey: "upsc-eco-markets", subject: "Economy", name: "Money & Capital Markets", weightage: 4 },
         { packTopicKey: "upsc-eco-fiscal", subject: "Economy", name: "Budget, Fiscal Policy & Taxation", weightage: 5 },
         { packTopicKey: "upsc-eco-external", subject: "Economy", name: "Balance of Payments & Trade", weightage: 4 },
-        { packTopicKey: "upsc-eco-growth", subject: "Economy", name: "Inflation, GDP & Inclusive Growth", weightage: 4 },
-        // History (5)
-        { packTopicKey: "upsc-his-ancient", subject: "History", name: "Ancient India & Culture", weightage: 4 },
-        { packTopicKey: "upsc-his-medieval", subject: "History", name: "Medieval India & Bhakti-Sufi", weightage: 3 },
-        { packTopicKey: "upsc-his-modern-1857", subject: "History", name: "Modern India (1757–1885)", weightage: 4 },
-        { packTopicKey: "upsc-his-freedom", subject: "History", name: "Freedom Struggle (1885–1947)", weightage: 5 },
-        { packTopicKey: "upsc-his-art", subject: "History", name: "Architecture, Painting & Music", weightage: 4 },
-        // Geography (4)
-        { packTopicKey: "upsc-geo-physical", subject: "Geography", name: "Geomorphology & Climatology", weightage: 4 },
-        { packTopicKey: "upsc-geo-indian", subject: "Geography", name: "Indian Drainage, Monsoon & Soils", weightage: 5 },
-        { packTopicKey: "upsc-geo-env", subject: "Geography", name: "Biodiversity, Protected Areas & Climate", weightage: 5 },
-        { packTopicKey: "upsc-geo-maps", subject: "Geography", name: "World & India Mapping", weightage: 4 },
-        // Current Affairs (4)
-        { packTopicKey: "upsc-ca-schemes", subject: "Current Affairs", name: "Government Schemes & Policies", weightage: 5 },
-        { packTopicKey: "upsc-ca-ir", subject: "Current Affairs", name: "International Orgs & Reports", weightage: 4 },
-        { packTopicKey: "upsc-ca-scitech", subject: "Current Affairs", name: "Science, Space & Emerging Tech", weightage: 4 },
-        { packTopicKey: "upsc-ca-env-news", subject: "Current Affairs", name: "Environment Laws & Summits", weightage: 4 },
+        { packTopicKey: "upsc-eco-agri", subject: "Economy", name: "Agriculture & Food Security", weightage: 4 },
+        { packTopicKey: "upsc-eco-growth", subject: "Economy", name: "Poverty & Inclusive Growth", weightage: 3 },
+        // History (8)
+        { packTopicKey: "upsc-his-ancient", subject: "History", name: "Ancient India", weightage: 4 },
+        { packTopicKey: "upsc-his-medieval", subject: "History", name: "Medieval India", weightage: 3 },
+        { packTopicKey: "upsc-his-art", subject: "History", name: "Architecture, Painting & Music", weightage: 5 },
+        { packTopicKey: "upsc-his-religion", subject: "History", name: "Buddhism, Jainism & Bhakti-Sufi", weightage: 4 },
+        { packTopicKey: "upsc-his-modern-1857", subject: "History", name: "Company Rule & 1857", weightage: 4 },
+        { packTopicKey: "upsc-his-reform", subject: "History", name: "Social Reform Movements", weightage: 3 },
+        { packTopicKey: "upsc-his-early-national", subject: "History", name: "Early Nationalism (1885–1915)", weightage: 4 },
+        { packTopicKey: "upsc-his-freedom", subject: "History", name: "Gandhian Era (1915–1947)", weightage: 5 },
+        // Geography (6)
+        { packTopicKey: "upsc-geo-physical", subject: "Geography", name: "Landforms & Earth's Interior", weightage: 4 },
+        { packTopicKey: "upsc-geo-climate", subject: "Geography", name: "Climate & Oceans", weightage: 4 },
+        { packTopicKey: "upsc-geo-indian", subject: "Geography", name: "Indian Rivers, Monsoon & Soils", weightage: 5 },
+        { packTopicKey: "upsc-geo-resources", subject: "Geography", name: "Minerals, Energy & Industry", weightage: 3 },
+        { packTopicKey: "upsc-geo-farming", subject: "Geography", name: "Crops & Irrigation", weightage: 3 },
+        { packTopicKey: "upsc-geo-maps", subject: "Geography", name: "World & India Mapping", weightage: 5 },
+        // Environment (6)
+        { packTopicKey: "upsc-env-ecology", subject: "Environment", name: "Ecosystems & Food Chains", weightage: 4 },
+        { packTopicKey: "upsc-geo-env", subject: "Environment", name: "Biodiversity & Species", weightage: 5 },
+        { packTopicKey: "upsc-env-protected", subject: "Environment", name: "National Parks & Protected Areas", weightage: 5 },
+        { packTopicKey: "upsc-env-climate", subject: "Environment", name: "Climate Change", weightage: 5 },
+        { packTopicKey: "upsc-env-pollution", subject: "Environment", name: "Pollution & Waste", weightage: 3 },
+        { packTopicKey: "upsc-ca-env-news", subject: "Environment", name: "Environment Laws & Summits", weightage: 4 },
+        // Science & Tech (5)
+        { packTopicKey: "upsc-sci-basic", subject: "Science & Tech", name: "Everyday Physics & Chemistry", weightage: 3 },
+        { packTopicKey: "upsc-sci-bio", subject: "Science & Tech", name: "Biology, Health & Disease", weightage: 4 },
+        { packTopicKey: "upsc-sci-biotech", subject: "Science & Tech", name: "Biotechnology & Genetics", weightage: 4 },
+        { packTopicKey: "upsc-ca-scitech", subject: "Science & Tech", name: "Space & Defence", weightage: 5 },
+        { packTopicKey: "upsc-sci-digital", subject: "Science & Tech", name: "AI, Computing & Communications", weightage: 4 },
+        // Current Affairs (5)
+        { packTopicKey: "upsc-ca-schemes", subject: "Current Affairs", name: "Government Schemes", weightage: 5 },
+        { packTopicKey: "upsc-ca-ir", subject: "Current Affairs", name: "International Bodies & Groupings", weightage: 4 },
+        { packTopicKey: "upsc-ca-reports", subject: "Current Affairs", name: "Reports & Indices", weightage: 3 },
+        { packTopicKey: "upsc-ca-places", subject: "Current Affairs", name: "Places in the News", weightage: 4 },
+        { packTopicKey: "upsc-ca-national", subject: "Current Affairs", name: "National Events & Awards", weightage: 3 },
         // CSAT (4)
-        { packTopicKey: "upsc-csat-rc", subject: "CSAT", name: "Reading Comprehension Passages", weightage: 5 },
-        { packTopicKey: "upsc-csat-quant", subject: "CSAT", name: "Number System & Basic Numeracy", weightage: 5 },
-        { packTopicKey: "upsc-csat-reasoning", subject: "CSAT", name: "Logical Reasoning & Syllogisms", weightage: 4 },
-        { packTopicKey: "upsc-csat-data", subject: "CSAT", name: "Data Interpretation & Sufficiency", weightage: 3 },
+        { packTopicKey: "upsc-csat-rc", subject: "CSAT", name: "Reading Comprehension", weightage: 5 },
+        { packTopicKey: "upsc-csat-quant", subject: "CSAT", name: "Basic Numeracy", weightage: 5 },
+        { packTopicKey: "upsc-csat-reasoning", subject: "CSAT", name: "Logical Reasoning", weightage: 4 },
+        { packTopicKey: "upsc-csat-data", subject: "CSAT", name: "Data Interpretation", weightage: 3 },
       ],
     },
   ];

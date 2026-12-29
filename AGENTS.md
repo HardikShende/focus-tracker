@@ -17,6 +17,16 @@ Cadence is a vanilla JavaScript focus timer and session tracker. Keep the app de
 
 Use plain, descriptive JavaScript and short focused functions. Keep user-provided text out of `innerHTML`; build elements and assign `textContent` instead. Preserve existing features unless the task asks to change them.
 
+## Direction: UPSC Prelims (v3)
+The app is being rebuilt for UPSC Prelims aspirants. The home screen is the syllabus map: one tile per topic that lights up when studied and fades with time.
+- Memory, suggestions and pace are pure functions in `core.js` (`getTopicMemory`, `buildSyllabusMap`, `pickNextTopics`, `getSyllabusPace`). The screen is `renderMap` in `syllabus.js`.
+- The timer has two modes: Stopwatch and Pomodoro. A countdown is a Pomodoro with one round. Pomodoro is stored as `sequence` in code and saved data; keep that key.
+- Rounds are blocks with no buttons on them. Tapping one makes the clock and pickers edit it; with nothing selected they edit every round.
+- Topic history comes from sessions that carry a `topicId`. Do not store a second copy of it.
+- `officialExamDate` in `exam-packs.js` may only hold a date the exam body has announced.
+- `/?view=focus` (or `syllabus`, `insights`, `settings`) opens a view directly.
+- This replaces locked decision 4: a fresh install lands on the map, still with no onboarding wizard. Decision 3 (timed sessions stay honest) still holds; the visual decisions are open for redesign.
+
 ## Data and time
 IndexedDB is the primary persistent store. `storage.js` migrates legacy `dft_*` localStorage data and falls back to localStorage when IndexedDB is unavailable. Route persistence through the storage client; do not add parallel storage paths. Timer elapsed time must come from `Date.now()` timestamps, not interval tick counts. Format session dates using the user's local calendar date, not UTC.
 

@@ -54,12 +54,12 @@
           <span class="top-nav-brand">
             <span class="brand-name">cadence</span>
           </span>
-          <span class="top-nav-mobile-title">Today</span>
+          <span class="top-nav-mobile-title">Timer</span>
         </div>
 
         <nav class="top-nav-links" aria-label="Views">
-          <button type="button" class="nav-item is-active" data-nav="focus" aria-current="page">Today</button>
-          <button type="button" class="nav-item" data-nav="syllabus">Syllabus</button>
+          <button type="button" class="nav-item" data-nav="map">Map</button>
+          <button type="button" class="nav-item" data-nav="focus">Timer</button>
           <button type="button" class="nav-item" data-nav="insights">Progress</button>
           <button type="button" class="nav-item" data-nav="settings">Profile</button>
         </nav>
@@ -209,10 +209,10 @@
             <!-- Minimal text-tab toggle directly above the clock (hidden when a session is active) -->
             <div id="timer-mode-toggle" class="timer-mode-toggle" role="group" aria-label="Timer mode">
               <button type="button" class="mode-tab-btn" data-timer-mode="stopwatch" aria-pressed="true">Stopwatch</button>
-              <button type="button" class="mode-tab-btn" data-timer-mode="countdown" aria-pressed="false">Study Block</button>
-              <button type="button" class="mode-tab-btn" data-timer-mode="sequence" aria-pressed="false">Sequence</button>
+              <button type="button" class="mode-tab-btn" data-timer-mode="sequence" aria-pressed="false">Pomodoro</button>
             </div>
 
+            <div class="focus-pick">
             <!-- Compact single-button Subject Selector with dropdown popover -->
             <div id="subject-selector-wrap" class="subject-selector-wrap">
               <button
@@ -261,42 +261,80 @@
               </div>
             </div>
 
-            <!-- Stark typographic timer readout + 2px horizontal progress bar -->
+            <label id="focus-topic-field" class="focus-topic-field" hidden>
+              <span class="visually-hidden">Topic</span>
+              <select id="focus-topic-select" class="focus-topic-select"></select>
+            </label>
+            </div>
+
+            <!-- The topic being studied, as a large map tile that fills with its subject's colour -->
             <div id="timer-ring-shell" class="timer-display-shell" data-state="idle">
               <div id="timer-status-group" class="timer-status-group" hidden>
                 <span id="timer-status" class="timer-state-label" aria-live="polite"><span id="timer-status-dot" class="subject-dot" aria-hidden="true" hidden></span><span id="timer-status-text"></span></span>
                 <p id="timer-context-sub" class="timer-context-sub" hidden><span id="timer-context-mode" class="timer-context-mode"></span><span id="active-session-note" class="active-session-note" hidden></span></p>
               </div>
-              <button
-                type="button"
-                id="timer-display"
-                class="timer-display tabular-nums"
-                aria-live="off"
-                aria-label="Change study block duration"
-                aria-haspopup="dialog"
-                aria-expanded="false"
-                disabled
-              >00:00</button>
+              <div class="clock-row">
+                <button type="button" id="minutes-minus" class="minutes-btn" aria-label="Fewer minutes" hidden>−</button>
+                <button
+                  type="button"
+                  id="timer-display"
+                  class="timer-display tabular-nums"
+                  aria-live="off"
+                  aria-label="Change minutes"
+                  aria-haspopup="dialog"
+                  aria-expanded="false"
+                  disabled
+                >00:00</button>
+                <button type="button" id="minutes-plus" class="minutes-btn" aria-label="More minutes" hidden>+</button>
+              </div>
               <div id="timer-progress-track" class="timer-progress-track" aria-hidden="true">
                 <div id="timer-progress-fill" class="timer-progress-fill"></div>
                 <div id="timer-progress-overtime-fill" class="timer-progress-overtime-fill"></div>
-              </div>
-              <div id="inline-block-presets" class="inline-block-presets" role="group" aria-label="Study block duration" hidden>
-                <button type="button" class="inline-preset-btn tabular-nums" data-inline-preset="25" aria-pressed="false">25m</button>
-                <span class="inline-preset-sep" aria-hidden="true">·</span>
-                <button type="button" class="inline-preset-btn tabular-nums" data-inline-preset="50" aria-pressed="true">50m</button>
-                <span class="inline-preset-sep" aria-hidden="true">·</span>
-                <button type="button" class="inline-preset-btn tabular-nums" data-inline-preset="90" aria-pressed="false">90m</button>
-                <span class="inline-preset-sep" aria-hidden="true">·</span>
-                <button type="button" id="inline-preset-custom" class="inline-preset-btn" aria-pressed="false">Custom</button>
               </div>
               <span id="timer-ring-meta" class="timer-ring-meta tabular-nums">Today · 0 / 1h</span>
               <p id="sequence-step-indicator" class="sequence-step-indicator tabular-nums" aria-live="polite" hidden></p>
             </div>
 
+            <!-- Pomodoro: one block per round. Tap a block and the clock above edits it. -->
+            <div id="pomodoro-strip" class="pomodoro-strip" role="group" aria-label="Rounds" hidden></div>
+
             <!-- Centered controls below the timer -->
             <div class="focus-below-ring">
-              <!-- Single compact border-subtle row combining intent selector + session note -->
+              <!-- Quick setups, or actions for the block that is selected -->
+              <div id="sequence-builder" class="pomodoro-actions" role="group" aria-label="Pomodoro setup" hidden>
+                <div id="pomodoro-presets" class="pomodoro-row">
+                  <button type="button" class="pomodoro-action" data-seq-preset="50-0-1">50 × 1</button>
+                  <button type="button" class="pomodoro-action" data-seq-preset="25-5-4">25 × 4</button>
+                  <button type="button" class="pomodoro-action" data-seq-preset="50-10-2">50 × 2</button>
+                  <button type="button" id="sequence-auto-plan-btn" class="pomodoro-action">Plan for me</button>
+                </div>
+                <div id="pomodoro-edit" class="pomodoro-row" hidden>
+                  <button type="button" id="round-earlier" class="pomodoro-action">Earlier</button>
+                  <button type="button" id="round-later" class="pomodoro-action">Later</button>
+                  <button type="button" id="round-add-break" class="pomodoro-action">Add break</button>
+                  <button type="button" id="break-all" class="pomodoro-action">Use for all breaks</button>
+                  <button type="button" id="round-remove" class="pomodoro-action">Remove</button>
+                  <button type="button" id="round-done" class="pomodoro-action">Done</button>
+                </div>
+              </div>
+
+              <!-- Primary Action Row + Centered Discard Underneath -->
+              <div id="timer-actions" class="timer-actions" data-state="idle" role="group" aria-label="Timer controls">
+                <div class="timer-actions-row">
+                  <button type="button" id="primary-timer-button" class="btn btn-primary btn-timer-primary">
+                    Start
+                  </button>
+                  <button type="button" id="finish-timer-button" class="btn btn-secondary btn-timer-secondary" hidden>
+                    Finish
+                  </button>
+                </div>
+                <button type="button" id="discard-timer-button" class="btn btn-text-quiet btn-text-danger btn-timer-discard" hidden>
+                  Discard
+                </button>
+              </div>
+
+              <details id="focus-options" class="focus-options">
+                <summary id="focus-options-summary">Learn</summary>
               <div id="focus-intent-row" class="focus-intent-row">
                 <div id="mode-selector" class="mode-selector" role="group" aria-label="Session mode">
                   <button type="button" class="mode-btn" data-mode="learn" aria-pressed="true">Learn</button>
@@ -316,42 +354,7 @@
                   >
                 </div>
               </div>
-
-              <!-- Minimal Sequence Builder (shown only when Sequence tab is active and idle) -->
-              <div id="sequence-builder" class="sequence-builder" role="region" aria-label="Sequence builder" hidden>
-                <div class="sequence-presets-row" role="group" aria-label="Sequence presets">
-                  <button type="button" class="sequence-preset-btn tabular-nums" data-seq-preset="25-5-4">25/5 × 4</button>
-                  <span class="inline-preset-sep" aria-hidden="true">·</span>
-                  <button type="button" class="sequence-preset-btn tabular-nums" data-seq-preset="50-10-2">50/10 × 2</button>
-                  <span class="inline-preset-sep" aria-hidden="true">·</span>
-                  <button type="button" class="sequence-preset-btn tabular-nums" data-seq-preset="90-15-2">90/15 × 2</button>
-                  <span id="sequence-auto-plan-sep" class="sequence-preset-divider" aria-hidden="true"></span>
-                  <button type="button" id="sequence-auto-plan-btn" class="sequence-auto-plan-btn">Auto-plan</button>
-                </div>
-                <ul id="sequence-steps-list" class="sequence-steps-list" aria-label="Sequence steps">
-                  <!-- Populated by app.js -->
-                </ul>
-                <div class="sequence-add-row" role="group" aria-label="Add sequence step">
-                  <button type="button" id="sequence-add-study-btn" class="btn btn-secondary btn-compact sequence-add-btn">+ Study</button>
-                  <button type="button" id="sequence-add-break-btn" class="btn btn-secondary btn-compact sequence-add-btn">+ Break</button>
-                </div>
-                <p id="sequence-total-summary" class="sequence-total-summary tabular-nums"></p>
-              </div>
-
-              <!-- Primary Action Row + Centered Discard Underneath -->
-              <div id="timer-actions" class="timer-actions" data-state="idle" role="group" aria-label="Timer controls">
-                <div class="timer-actions-row">
-                  <button type="button" id="primary-timer-button" class="btn btn-primary btn-timer-primary">
-                    Start
-                  </button>
-                  <button type="button" id="finish-timer-button" class="btn btn-secondary btn-timer-secondary" hidden>
-                    Finish
-                  </button>
-                </div>
-                <button type="button" id="discard-timer-button" class="btn btn-text-quiet btn-text-danger btn-timer-discard" hidden>
-                  Discard
-                </button>
-              </div>
+              </details>
 
               <!-- Quiet Exam-Aware Next Up strip (idle Stopwatch / Study Block only) -->
               <div id="focus-next-up" class="focus-next-up" role="region" aria-label="Suggested next focus block" hidden>
@@ -361,11 +364,12 @@
                   <span id="focus-next-up-text" class="focus-next-up-text"></span>
                 </span>
                 <span id="focus-next-up-reason" class="focus-next-up-reason tabular-nums"></span>
-                <button type="button" id="focus-next-up-load" class="focus-next-up-load">Load</button>
+                <button type="button" id="focus-next-up-load" class="focus-next-up-load">Use</button>
               </div>
 
               <!-- Physical Study Stamp Completion Debrief (Study Block & Stopwatch finish) -->
               <div id="block-complete-panel" class="block-complete-panel study-stamp" role="region" aria-label="Session logged" hidden>
+                <div id="stamp-tile" class="stamp-tile">
                 <div class="stamp-header">
                   <span id="stamp-eyebrow" class="stamp-eyebrow">Session logged</span>
                   <button type="button" id="block-complete-undo-button" class="stamp-undo-btn">
@@ -376,7 +380,7 @@
                 <div class="stamp-summary">
                   <div class="stamp-subject-line">
                     <div class="stamp-subject-row">
-                      <span id="stamp-subject-dot" class="subject-dot" aria-hidden="true"></span>
+                      <span id="stamp-subject-dot" class="subject-dot" aria-hidden="true" hidden></span>
                       <span id="stamp-subject-name" class="stamp-subject-name"></span>
                       <span id="stamp-mode-badge" class="session-mode-tag stamp-mode-badge" hidden></span>
                     </div>
@@ -397,8 +401,29 @@
                   </div>
                 </div>
 
-                <div class="stamp-divider" aria-hidden="true"></div>
+                </div>
 
+                <div class="stamp-confidence-group" role="group" aria-labelledby="stamp-confidence-label">
+                  <span id="stamp-confidence-label" class="stamp-confidence-label">How clear was it?</span>
+                  <div class="stamp-confidence-row">
+                    <button type="button" class="stamp-confidence-btn" data-confidence="low" aria-pressed="false">Unclear</button>
+                    <button type="button" class="stamp-confidence-btn" data-confidence="moderate" aria-pressed="false">Partial</button>
+                    <button type="button" class="stamp-confidence-btn" data-confidence="high" aria-pressed="false">Clear</button>
+                  </div>
+                  <p id="stamp-memory-line" class="stamp-memory-line" aria-live="polite" hidden></p>
+                </div>
+
+                <div class="stamp-break-group" role="group" aria-label="Start a break">
+                  <span class="stamp-break-label">Start break</span>
+                  <div class="stamp-break-row">
+                    <button type="button" class="btn btn-secondary stamp-break-btn tabular-nums" data-break-minutes="5">5m</button>
+                    <button type="button" class="btn btn-secondary stamp-break-btn tabular-nums" data-break-minutes="10">10m</button>
+                    <button type="button" class="btn btn-secondary stamp-break-btn tabular-nums" data-break-minutes="15">15m</button>
+                  </div>
+                </div>
+
+                <details id="stamp-more" class="stamp-more">
+                <summary>Edit or plan a revision</summary>
                 <div class="stamp-edit-group">
                   <div id="stamp-mode-selector" class="mode-selector stamp-mode-selector" role="group" aria-label="Edit session mode">
                     <button type="button" class="mode-btn" data-stamp-mode="learn" aria-pressed="false">Learn</button>
@@ -416,26 +441,6 @@
                   >
                 </div>
 
-                <div class="stamp-divider" aria-hidden="true"></div>
-
-                <div class="stamp-confidence-group" role="group" aria-labelledby="stamp-confidence-label">
-                  <span id="stamp-confidence-label" class="stamp-confidence-label">Clarity</span>
-                  <div class="stamp-confidence-row">
-                    <button type="button" class="stamp-confidence-btn" data-confidence="low" aria-pressed="false">Unclear</button>
-                    <button type="button" class="stamp-confidence-btn" data-confidence="moderate" aria-pressed="false">Partial</button>
-                    <button type="button" class="stamp-confidence-btn" data-confidence="high" aria-pressed="false">Clear</button>
-                  </div>
-                </div>
-
-                <div class="stamp-break-group" role="group" aria-label="Start a break">
-                  <span class="stamp-break-label">Start break</span>
-                  <div class="stamp-break-row">
-                    <button type="button" class="btn btn-secondary stamp-break-btn tabular-nums" data-break-minutes="5">5m</button>
-                    <button type="button" class="btn btn-secondary stamp-break-btn tabular-nums" data-break-minutes="10">10m</button>
-                    <button type="button" class="btn btn-secondary stamp-break-btn tabular-nums" data-break-minutes="15">15m</button>
-                  </div>
-                </div>
-
                 <div class="stamp-revise-group" role="group" aria-label="Schedule spaced repetition revision">
                   <div class="stamp-revise-header">
                     <span class="stamp-revise-label">Revise again</span>
@@ -447,6 +452,8 @@
                     <button type="button" class="stamp-revise-chip tabular-nums" data-revise-days="7" aria-pressed="false">+7d</button>
                   </div>
                 </div>
+
+                </details>
 
                 <div class="block-complete-actions">
                   <button type="button" id="keep-going-button" class="btn btn-secondary block-complete-secondary">
@@ -480,6 +487,12 @@
       <!-- ================================================================
            VIEW: SYLLABUS
            ================================================================ -->
+      <section id="view-map" class="view view-map" aria-labelledby="map-heading" hidden>
+        <div id="map-root" class="map">
+          <!-- Populated by syllabus.js -->
+        </div>
+      </section>
+
       <section id="view-syllabus" class="view view-syllabus" aria-labelledby="syllabus-heading" hidden>
         <div id="syllabus-root" class="view-inner view-inner-wide">
           <!-- Populated by syllabus.js -->
@@ -1039,39 +1052,24 @@
       </section>
     </div>
 
-    <!-- Desktop Right Today Rail (320px, >= 1024px, Focus view only) -->
+    <!-- Today: a slim bar under the timer. Each session is a segment in its subject's colour. -->
     <aside id="right-panel" class="right-panel" aria-labelledby="panel-today-heading">
-      <div class="right-panel-header">
-        <div class="right-panel-heading-group">
-          <h2 id="panel-today-heading" class="right-panel-title">Today</h2>
-          <p id="panel-today-date" class="right-panel-date tabular-nums"></p>
-          <p id="panel-today-split" class="right-panel-split tabular-nums" hidden></p>
-        </div>
-        <span id="panel-today-total" class="right-panel-total tabular-nums">0h</span>
+      <div class="today-head">
+        <h2 id="panel-today-heading">Today</h2>
+        <button type="button" id="panel-goal-ratio-button" class="today-goal tabular-nums" aria-label="Edit daily goal in Profile">0 / 1h</button>
       </div>
-
-      <div class="panel-progress">
-        <div class="panel-progress-meta">
-          <span>Daily goal</span>
-          <button
-            type="button"
-            id="panel-goal-ratio-button"
-            class="panel-goal-ratio tabular-nums"
-            aria-label="Edit daily goal in Settings"
-          >0 / 1h</button>
-        </div>
-        <div
-          id="panel-goal-bar"
-          class="progress-track"
-          role="progressbar"
-          aria-label="Daily goal progress"
-          aria-valuemin="0"
-          aria-valuemax="100"
-          aria-valuenow="0"
-        >
-          <div id="panel-goal-fill" class="progress-fill"></div>
-          <div id="panel-goal-overtime-fill" class="progress-overtime-fill"></div>
-        </div>
+      <div
+        id="panel-goal-bar"
+        class="today-bar"
+        role="progressbar"
+        aria-label="Daily goal progress"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-valuenow="0"
+      >
+        <div id="panel-goal-fill" class="today-live"></div>
+        <div id="panel-goal-overtime-fill" hidden></div>
+        <div id="today-segments" class="today-segments"></div>
       </div>
 
       <div id="panel-revision-section" class="panel-revision-section" hidden>
@@ -1082,25 +1080,9 @@
         <ul id="panel-revision-list" class="panel-revision-list" aria-label="Due revisions"></ul>
       </div>
 
-      <div class="right-panel-sessions">
-        <div id="panel-today-empty" class="panel-today-empty">
-          <p class="panel-empty-copy">No sessions today.</p>
-        </div>
-        <ul id="panel-sessions-list" class="session-list" aria-label="Today's sessions">
-          <!-- Populated by app.js -->
-        </ul>
-      </div>
-
-      <div class="right-panel-footer">
-        <div class="right-panel-footer-links">
-          <button type="button" id="panel-log-session-footer-btn" class="panel-log-link-btn">
-            + Log offline
-          </button>
-          <button type="button" id="view-full-log-button" class="view-full-log-btn">
-            <span>View full study log</span>
-            <span aria-hidden="true">→</span>
-          </button>
-        </div>
+      <div class="today-links">
+        <button type="button" id="panel-log-session-footer-btn" class="map-link">Log offline study</button>
+        <button type="button" id="view-full-log-button" class="map-link">Study log</button>
       </div>
     </aside>
     </div>
@@ -1108,23 +1090,21 @@
 
   <!-- Mobile Bottom Tab Bar (< 1024px) -->
   <nav class="tab-bar" aria-label="Navigation">
-    <button type="button" class="tab-item is-active" data-nav="focus" aria-current="page">
+    <button type="button" class="tab-item" data-nav="map">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="4" y="4" width="9" height="7" rx="1"></rect>
+        <rect x="16" y="4" width="4" height="7" rx="1"></rect>
+        <rect x="4" y="14" width="4" height="6" rx="1"></rect>
+        <rect x="11" y="14" width="9" height="6" rx="1"></rect>
+      </svg>
+      <span>Map</span>
+    </button>
+    <button type="button" class="tab-item" data-nav="focus">
       <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <circle cx="12" cy="12" r="9"></circle>
         <polyline points="12 7 12 12 15.5 14"></polyline>
       </svg>
-      <span>Today</span>
-    </button>
-    <button type="button" class="tab-item" data-nav="syllabus">
-      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <line x1="8" y1="6" x2="21" y2="6"></line>
-        <line x1="8" y1="12" x2="21" y2="12"></line>
-        <line x1="8" y1="18" x2="21" y2="18"></line>
-        <circle cx="4" cy="6" r="1"></circle>
-        <circle cx="4" cy="12" r="1"></circle>
-        <circle cx="4" cy="18" r="1"></circle>
-      </svg>
-      <span>Syllabus</span>
+      <span>Timer</span>
     </button>
     <button type="button" class="tab-item" data-nav="insights">
       <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1163,7 +1143,7 @@
       aria-labelledby="duration-dialog-title"
     >
       <div class="dialog-header">
-        <h2 id="duration-dialog-title" class="dialog-title">Study Block</h2>
+        <h2 id="duration-dialog-title" class="dialog-title">Minutes</h2>
         <button type="button" id="duration-close-button" class="icon-btn icon-btn-sm" aria-label="Close duration picker">
           <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -1306,6 +1286,10 @@
         <label class="custom-field">
           <span class="custom-field-label">Subject</span>
           <select id="manual-session-subject" class="text-input manual-session-select"></select>
+        </label>
+        <label id="manual-topic-field" class="custom-field" hidden>
+          <span class="custom-field-label">Topic</span>
+          <select id="manual-session-topic" class="text-input manual-session-select"></select>
         </label>
 
         <div class="manual-session-row manual-session-row-3">

@@ -4542,7 +4542,7 @@ describe("Exam Packs (GATE CS, CAT, UPSC Prelims) & non-destructive pack merge",
     expect(examPacks.getExamPackById("nonexistent")).toBeNull();
 
     for (const pack of packs) {
-      expect(pack.version).toBe(1);
+      expect(pack.version).toBe(pack.id === "upsc" ? 2 : 1);
       expect(pack.pattern.length).toBeGreaterThan(0);
       expect(pack.typicalMonth.length).toBeGreaterThan(0);
       expect("date" in pack).toBe(false);
@@ -4571,8 +4571,8 @@ describe("Exam Packs (GATE CS, CAT, UPSC Prelims) & non-destructive pack merge",
     expect(examPacks.getExamPackById("gate").topics.length).toBeLessThanOrEqual(32);
     expect(examPacks.getExamPackById("cat").topics.length).toBeGreaterThanOrEqual(18);
     expect(examPacks.getExamPackById("cat").topics.length).toBeLessThanOrEqual(24);
-    expect(examPacks.getExamPackById("upsc").topics.length).toBeGreaterThanOrEqual(24);
-    expect(examPacks.getExamPackById("upsc").topics.length).toBeLessThanOrEqual(30);
+    expect(examPacks.getExamPackById("upsc").topics.length).toBeGreaterThanOrEqual(40);
+    expect(examPacks.getExamPackById("upsc").topics.length).toBeLessThanOrEqual(60);
   });
 
   it("merges exam pack topics non-destructively without duplicates and preserves custom topics and progress", () => {
@@ -4631,5 +4631,100 @@ describe("Exam Packs (GATE CS, CAT, UPSC Prelims) & non-destructive pack merge",
     expect(third.topics.length).toBe(1 + gate.topics.length + cat.topics.length);
     expect(third.topics.find((t) => t.packTopicKey === targetKey).status).toBe("proficient");
     expect(third.topics.find((t) => t.id === "custom-1").name).toBe("My Custom Notes");
+  });
+});
+
+describe("Syllabus map: memory, suggestions and pace", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const now = new Date(2027, 0, 20, 12).getTime();
+  const topicsFor = (id) => core.applyExamPackTopics([], examPacks.getExamPackById(id), now).topics;
+  const studied = (topic, daysAgo, extra) => ({
+    topicId: topic.id,
+    createdAt: now - daysAgo * DAY,
+    date: core.getLocalDateString(new Date(now - daysAgo * DAY)),
+    ...extra,
+  });
+
+  it("fades with time, and lasts longer after each separate day of study", () => {
+    const topic = topicsFor("upsc")[0];
+    expect(core.getTopicMemory(topic, [], now).state).toBe("new");
+    expect(core.getTopicMemory(topic, [studied(topic, 1)], now).state).toBe("fresh");
+    expect(core.getTopicMemory(topic, [studied(topic, 4)], now).state).toBe("fading");
+    expect(core.getTopicMemory(topic, [studied(topic, 9), studied(topic, 4)], now).state).toBe("fresh");
+    // Two sessions on one day count as one visit.
+    expect(core.getTopicMemory(topic, [studied(topic, 4), studied(topic, 4)], now).visits).toBe(1);
+  });
+
+  it("fades faster after a session rated unclear", () => {
+    const topic = topicsFor("upsc")[0];
+    expect(core.getTopicMemory(topic, [studied(topic, 2)], now).state).toBe("fresh");
+    expect(core.getTopicMemory(topic, [studied(topic, 2, { confidence: "low" })], now).state).toBe("fading");
+  });
+
+  it("lasts longer when clear, and dates an offline session by the day it was studied", () => {
+    const topic = topicsFor("upsc")[0];
+    expect(core.getTopicMemory(topic, [studied(topic, 4, { confidence: "high" })], now).state).toBe("fresh");
+    const loggedLate = { ...studied(topic, 9), createdAt: now, source: "offline" };
+    expect(core.getTopicMemory(topic, [loggedLate], now)).toMatchObject({ state: "fading", daysSince: 9 });
+  });
+
+  it("suggests fading topics first, then new ones from different subjects", () => {
+    const topics = topicsFor("upsc");
+    const map = core.buildSyllabusMap(topics, [studied(topics[0], 10)], now);
+    expect(map).toMatchObject({ total: topics.length, started: 1, fading: 1, fresh: 0 });
+    const picks = core.pickNextTopics(map, 3);
+    expect(picks[0].topic.id).toBe(topics[0].id);
+    expect(new Set(picks.map((p) => p.topic.subject)).size).toBe(3);
+  });
+
+  it("leaves hidden topics out and paces the rest around a revision window", () => {
+    const topics = topicsFor("upsc").map((t, i) => (i === 0 ? { ...t, hidden: true } : t));
+    expect(core.buildSyllabusMap(topics, [], now).total).toBe(topics.length - 1);
+    expect(core.getSyllabusPace(46, 145)).toEqual({ perWeek: 3, revisionDays: 30 });
+    expect(core.getSyllabusPace(0, 145)).toBeNull();
+    expect(core.getSyllabusPace(10, null)).toBeNull();
+  });
+
+  it("carries the topic from a running session, through pause and reload, into the saved session", () => {
+    const running = core.createRunningSession("Polity", now, "learn", { topicId: "t-1" });
+    const reloaded = core.normalizeActiveSession(JSON.parse(JSON.stringify(core.pauseRunningSession(running, now + 60000))));
+    const outcome = core.computeFinishOutcome(reloaded, now + 90000, {});
+    expect(outcome.savedSession.topicId).toBe("t-1");
+  });
+});
+
+describe("Pomodoro editing", () => {
+  const study = (id, minutes) => ({ id, type: "study", minutes, label: "Polity" });
+  const rest = (id, minutes) => ({ id, type: "break", minutes });
+  const ids = (steps) => steps.map((step) => step.id);
+
+  it("nudges by five minutes, and by one below five", () => {
+    expect([25, 37, 4, 240].map((m) => core.nudgeMinutes(m, 1))).toEqual([30, 40, 5, 240]);
+    expect([25, 37, 5, 1].map((m) => core.nudgeMinutes(m, -1))).toEqual([20, 35, 4, 1]);
+  });
+
+  it("adds a round like the last one, with a matching break, up to the limit", () => {
+    const steps = core.addSequenceRound([study("a", 30), rest("b", 8), study("c", 40)], "Polity");
+    expect(steps.map((step) => step.minutes)).toEqual([30, 8, 40, 8, 40]);
+    let many = [study("a", 25)];
+    for (let i = 0; i < 40; i += 1) many = core.addSequenceRound(many, "Polity");
+    expect(many.length).toBeLessThanOrEqual(24);
+    expect(many[many.length - 1].type).toBe("study");
+    expect(new Set(ids(many)).size).toBe(many.length);
+  });
+
+  it("removes a round together with its break, but never the last round", () => {
+    const steps = [study("a", 25), rest("b", 5), study("c", 25), rest("d", 5), study("e", 25)];
+    expect(ids(core.removeSequenceStep(steps, 0))).toEqual(["c", "d", "e"]);
+    expect(ids(core.removeSequenceStep(steps, 4))).toEqual(["a", "b", "c"]);
+    expect(ids(core.removeSequenceStep(steps, 1))).toEqual(["a", "c", "d", "e"]);
+    expect(ids(core.removeSequenceStep([study("a", 25)], 0))).toEqual(["a"]);
+    expect(core.findNeighbourRound(steps, 2, -1)).toBe(0);
+    expect(core.findNeighbourRound(steps, 4, 1)).toBe(-1);
+  });
+
+  it("keeps each round's topic when a plan is saved and loaded", () => {
+    const saved = core.normalizeSequenceSteps([{ ...study("a", 25), topicId: "t-1" }], ["Polity"], "Polity");
+    expect(saved[0].topicId).toBe("t-1");
   });
 });
