@@ -525,51 +525,47 @@
                 <polyline points="16 6 12 2 8 6"></polyline>
                 <line x1="12" y1="2" x2="12" y2="15"></line>
               </svg>
-              <span>Share Study Ticket</span>
+              <span>Share</span>
             </button>
           </header>
 
           <!-- Insights Sub-Tabs (Overview | Revisions & Mocks | Study Log) -->
           <div id="insights-subtabs" class="insights-subtabs" role="tablist" aria-label="Insights sections">
             <button type="button" class="mode-tab-btn insights-tab-btn" data-insights-tab="overview" role="tab" aria-selected="true" aria-controls="insights-tab-overview">Overview</button>
-            <button type="button" class="mode-tab-btn insights-tab-btn" data-insights-tab="revisions" role="tab" aria-selected="false" aria-controls="insights-tab-revisions">Revisions &amp; Mocks</button>
-            <button type="button" class="mode-tab-btn insights-tab-btn" data-insights-tab="log" role="tab" aria-selected="false" aria-controls="insights-tab-log">Study Log</button>
+            <button type="button" class="mode-tab-btn insights-tab-btn" data-insights-tab="revisions" role="tab" aria-selected="false" aria-controls="insights-tab-revisions">Mocks &amp; revision</button>
+            <button type="button" class="mode-tab-btn insights-tab-btn" data-insights-tab="log" role="tab" aria-selected="false" aria-controls="insights-tab-log">Study log</button>
           </div>
 
           <!-- TAB 1: Overview -->
           <div id="insights-tab-overview" class="insights-tab-panel" role="tabpanel">
+            <!-- Am I covering enough? One number, one sentence, one chart. -->
+            <section id="coverage-panel" class="coverage" aria-labelledby="coverage-heading" hidden>
+              <h2 id="coverage-heading" class="map-days"></h2>
+              <p id="coverage-line" class="map-line"></p>
+              <p id="coverage-verdict" class="coverage-verdict" hidden></p>
+              <div id="coverage-chart" class="coverage-chart"></div>
+            </section>
+
             <!-- Insights Empty State (shown when total logged sessions === 0) -->
             <section id="insights-empty-card" class="panel insights-empty-card" aria-labelledby="insights-empty-title" hidden>
-              <span class="insights-empty-eyebrow">STUDY INSIGHTS</span>
-              <h2 id="insights-empty-title" class="insights-empty-title">Start your first session.</h2>
+              <h2 id="insights-empty-title" class="insights-empty-title">Nothing studied yet</h2>
               <p id="insights-empty-exam" class="insights-empty-exam tabular-nums" hidden></p>
-              <p class="insights-empty-copy">
-                Complete a focus block or log study time you finished offline. Consistency heatmaps, targets, and exam pace unlock after your first entry.
-              </p>
+              <p class="insights-empty-copy">Finish one session, or log study you did from a book, and your progress starts here.</p>
               <div class="insights-empty-actions">
-                <button type="button" id="insights-empty-start-btn" class="btn btn-primary">
-                  Start First Block
-                </button>
-                <button type="button" id="insights-empty-log-btn" class="btn btn-secondary">
-                  Log offline session
-                </button>
+                <button type="button" id="insights-empty-start-btn" class="btn btn-primary">Go to the timer</button>
+                <button type="button" id="insights-empty-log-btn" class="btn btn-secondary">Log offline study</button>
               </div>
             </section>
 
             <!-- Flat 4-Column Metric Strip -->
             <div id="insights-kpi-grid" class="kpi-grid" aria-label="Key metrics">
               <div class="stat-cell kpi-card">
-                <span class="stat-label">Exam Countdown</span>
-                <span id="kpi-exam-value" class="stat-value kpi-value-accent tabular-nums">—</span>
-                <span id="kpi-exam-sub" class="stat-sub tabular-nums">No exam set</span>
-              </div>
-              <div class="stat-cell kpi-card">
-                <span class="stat-label">Last 7 Days</span>
+                <span class="stat-label">Last 7 days</span>
                 <span id="stat-week-total" class="stat-value tabular-nums">0h</span>
                 <span id="stat-week-sessions" class="stat-sub tabular-nums">0 sessions</span>
               </div>
               <div class="stat-cell kpi-card">
-                <span class="stat-label">Daily Average</span>
+                <span class="stat-label">Average day</span>
                 <span id="stat-week-average" class="stat-value tabular-nums">0h</span>
                 <span id="stat-week-goal" class="stat-sub tabular-nums">Goal 1h</span>
               </div>
@@ -580,16 +576,41 @@
               </div>
             </div>
 
-            <!-- Exam Pace Insight Readout -->
-            <div id="insights-exam-pace" class="exam-pace-strip" role="status" aria-live="polite" hidden>
-              <span class="exam-pace-label">Exam Pace</span>
-              <span id="insights-exam-pace-text" class="exam-pace-text tabular-nums"></span>
+            <div class="progress-columns">
+            <!-- Subject Targets (7 days) -->
+            <section id="subject-breakdown-panel" class="panel subject-breakdown-panel" aria-labelledby="subjects-heading" hidden>
+              <div class="panel-header">
+                <h2 id="subjects-heading" class="panel-title">By subject</h2>
+                <span class="panel-meta">Last 7 days</span>
+              </div>
+              <ul id="subject-breakdown-list" class="subject-breakdown-list" aria-label="7-day subject targets">
+                <!-- Populated by app.js -->
+              </ul>
+            </section>
+
+            <!-- Daily Trend (7 days) -->
+            <section id="chart-panel" class="panel chart-panel" aria-labelledby="chart-heading">
+              <div class="panel-header chart-panel-header">
+                <h2 id="chart-heading" class="panel-title">By day</h2>
+                <div class="chart-header-meta">
+                  <span id="chart-tooltip" class="chart-tooltip tabular-nums" aria-live="polite" hidden></span>
+                  <span id="chart-goal-note" class="panel-meta tabular-nums">Goal 1h</span>
+                </div>
+              </div>
+              <div id="weekly-chart-container" class="weekly-chart-container">
+                <!-- Plain SVG bar chart built safely in app.js -->
+              </div>
+              <p id="weekly-empty-note" class="empty-inline" hidden>
+                No sessions yet
+              </p>
+            </section>
+
             </div>
 
             <!-- Study Consistency Goal-Ring Dot Matrix (30 weeks default, expands up to 38) -->
             <section id="heatmap-panel" class="panel heatmap-panel" aria-labelledby="heatmap-heading">
               <div class="panel-header heatmap-panel-header">
-                <h2 id="heatmap-heading" class="panel-title">Study Consistency</h2>
+                <h2 id="heatmap-heading" class="panel-title">Every day so far</h2>
                 <span id="heatmap-readout" class="heatmap-readout tabular-nums" aria-live="polite"></span>
               </div>
               <div class="heatmap-scroll-wrap">
@@ -624,38 +645,10 @@
               </div>
             </section>
 
-            <!-- Subject Targets (7 days) -->
-            <section id="subject-breakdown-panel" class="panel subject-breakdown-panel" aria-labelledby="subjects-heading" hidden>
-              <div class="panel-header">
-                <h2 id="subjects-heading" class="panel-title">Subject Targets</h2>
-                <span class="panel-meta">Last 7 days</span>
-              </div>
-              <ul id="subject-breakdown-list" class="subject-breakdown-list" aria-label="7-day subject targets">
-                <!-- Populated by app.js -->
-              </ul>
-            </section>
-
-            <!-- Daily Trend (7 days) -->
-            <section id="chart-panel" class="panel chart-panel" aria-labelledby="chart-heading">
-              <div class="panel-header chart-panel-header">
-                <h2 id="chart-heading" class="panel-title">Daily Trend</h2>
-                <div class="chart-header-meta">
-                  <span id="chart-tooltip" class="chart-tooltip tabular-nums" aria-live="polite" hidden></span>
-                  <span id="chart-goal-note" class="panel-meta tabular-nums">Goal 1h</span>
-                </div>
-              </div>
-              <div id="weekly-chart-container" class="weekly-chart-container">
-                <!-- Plain SVG bar chart built safely in app.js -->
-              </div>
-              <p id="weekly-empty-note" class="empty-inline" hidden>
-                No sessions yet
-              </p>
-            </section>
-
             <!-- Study Balance (7 days, hidden when no modes logged) -->
             <section id="session-modes-panel" class="panel session-modes-panel" aria-labelledby="modes-heading" hidden>
               <div class="panel-header">
-                <h2 id="modes-heading" class="panel-title">Study Balance</h2>
+                <h2 id="modes-heading" class="panel-title">Learn, revise, practice</h2>
                 <span class="panel-meta">Last 7 days</span>
               </div>
               <div id="session-modes-bar" class="session-modes-bar" role="img" aria-label="Study balance distribution"></div>
@@ -665,33 +658,16 @@
 
           <!-- TAB 2: Revisions & Mocks -->
           <div id="insights-tab-revisions" class="insights-tab-panel" role="tabpanel" hidden>
-            <!-- Spaced-Repetition Revision Queue -->
-            <section id="revision-queue-panel" class="panel revision-queue-panel" aria-labelledby="revision-queue-heading">
-              <div class="panel-header revision-queue-header">
-                <div class="revision-queue-title-group">
-                  <h2 id="revision-queue-heading" class="panel-title">Revision Queue</h2>
-                  <span id="revision-queue-counts" class="panel-meta tabular-nums">0 due · 0 upcoming</span>
-                </div>
-                <button type="button" id="add-revision-button" class="btn btn-secondary btn-compact">
-                  + Add topic
-                </button>
-              </div>
-              <p id="revision-queue-empty" class="mock-empty-line">
-                No revisions scheduled yet — tap +1d, +3d, or +7d after a session to queue a topic
-              </p>
-              <ul id="revision-queue-list" class="revision-queue-list" aria-label="Scheduled revisions" hidden></ul>
-            </section>
-
             <!-- Mock Tests Score Tracker & Trend Chart -->
             <section id="mock-tests-panel" class="panel mock-tests-panel" aria-labelledby="mock-tests-heading">
               <div class="panel-header mock-tests-header">
-                <h2 id="mock-tests-heading" class="panel-title">Mock Tests</h2>
+                <h2 id="mock-tests-heading" class="panel-title">Mock tests</h2>
                 <button type="button" id="log-mock-button" class="btn btn-secondary btn-compact">
-                  + Log mock
+                  Log a mock
                 </button>
               </div>
               <p id="mock-tests-empty" class="mock-empty-line">
-                No mock tests logged yet — log a full-length or sectional score to track your trend
+                Log a full mock or a sectional test and your score trend appears here.
               </p>
               <div id="mock-tests-content" class="mock-tests-content" hidden>
                 <div id="mock-summary-pills" class="mock-summary-pills">
@@ -722,6 +698,23 @@
                 <ul id="mock-tests-list" class="mock-tests-list" aria-label="Recent mock tests"></ul>
               </div>
             </section>
+
+            <!-- Spaced-Repetition Revision Queue -->
+            <section id="revision-queue-panel" class="panel revision-queue-panel" aria-labelledby="revision-queue-heading">
+              <div class="panel-header revision-queue-header">
+                <div class="revision-queue-title-group">
+                  <h2 id="revision-queue-heading" class="panel-title">Planned revisions</h2>
+                  <span id="revision-queue-counts" class="panel-meta tabular-nums">0 due · 0 upcoming</span>
+                </div>
+                <button type="button" id="add-revision-button" class="btn btn-secondary btn-compact">
+                  Add
+                </button>
+              </div>
+              <p id="revision-queue-empty" class="mock-empty-line">
+                Nothing planned. The map already brings back topics as they fade, so use this only for a fixed date.
+              </p>
+              <ul id="revision-queue-list" class="revision-queue-list" aria-label="Scheduled revisions" hidden></ul>
+            </section>
           </div>
 
           <!-- TAB 3: Study Log -->
@@ -730,11 +723,11 @@
             <section id="study-log-panel" class="panel study-log-panel" aria-labelledby="study-log-heading">
               <div class="panel-header study-log-header">
                 <div class="study-log-title-group">
-                  <h2 id="study-log-heading" class="panel-title">Study Log</h2>
+                  <h2 id="study-log-heading" class="panel-title">Study log</h2>
                   <span id="study-log-count" class="panel-meta tabular-nums">0 sessions</span>
                 </div>
                 <button type="button" id="log-session-button" class="btn btn-secondary btn-compact">
-                  + Log offline session
+                  Log offline study
                 </button>
               </div>
               <div class="study-log-controls">
@@ -808,9 +801,59 @@
             <h1 id="settings-heading" class="view-title">Profile</h1>
           </header>
 
+          <!-- Target Exam -->
+          <div class="settings-section-header settings-section-header-action">
+            <h2 class="settings-section-heading">Your exam</h2>
+            <button type="button" id="open-presets-button-settings" class="btn btn-quiet btn-compact settings-header-action">
+              Change exam
+            </button>
+          </div>
+          <div class="settings-group">
+            <div class="exam-fields">
+              <label for="exam-name-input" class="visually-hidden">Exam name</label>
+              <input
+                type="text"
+                id="exam-name-input"
+                class="text-input exam-name-input"
+                placeholder="Exam name"
+                maxlength="50"
+                autocomplete="off"
+              >
+              <div class="date-trigger-wrap exam-date-trigger-wrap">
+                <button
+                  type="button"
+                  id="exam-date-trigger"
+                  class="text-input date-trigger-btn exam-date-trigger tabular-nums"
+                  aria-label="Exam target date"
+                >
+                  <span id="exam-date-display" class="date-trigger-text is-placeholder">Set date</span>
+                  <svg class="icon icon-sm date-trigger-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                    <line x1="16" y1="2" x2="16" y2="6"></line>
+                    <line x1="8" y1="2" x2="8" y2="6"></line>
+                    <line x1="3" y1="10" x2="21" y2="10"></line>
+                  </svg>
+                </button>
+                <input
+                  type="date"
+                  id="exam-date-input"
+                  class="date-native-overlay"
+                  min="2020-01-01"
+                  max="2040-12-31"
+                  aria-label="Exam target date"
+                >
+              </div>
+              <button type="button" id="exam-clear-button" class="btn btn-quiet btn-compact exam-clear-btn" hidden>
+                Clear
+              </button>
+            </div>
+            <p id="exam-date-readable" class="exam-date-readable tabular-nums" hidden></p>
+            <p id="exam-feedback" class="feedback-line setting-feedback" aria-live="polite"></p>
+          </div>
+
           <!-- General -->
           <div class="settings-section-header">
-            <span class="settings-section-heading">General</span>
+            <h2 class="settings-section-heading">Studying</h2>
           </div>
           <div class="settings-group">
             <div class="setting-row setting-row-inline">
@@ -866,7 +909,7 @@
 
             <div class="setting-row setting-row-inline">
               <div class="setting-copy">
-                <span class="setting-label" id="keep-awake-label">Keep screen on during sessions</span>
+                <span class="setting-label" id="keep-awake-label">Keep the screen on while studying</span>
               </div>
               <button
                 type="button"
@@ -884,7 +927,7 @@
 
             <div class="setting-row setting-row-inline">
               <div class="setting-copy">
-                <span class="setting-label" id="sound-enabled-label">Completion sound</span>
+                <span class="setting-label" id="sound-enabled-label">Sound when a round ends</span>
               </div>
               <button
                 type="button"
@@ -899,60 +942,10 @@
             </div>
           </div>
 
-          <!-- Target Exam -->
-          <div class="settings-section-header settings-section-header-action">
-            <span class="settings-section-heading">Target Exam</span>
-            <button type="button" id="open-presets-button-settings" class="btn btn-quiet btn-compact settings-header-action">
-              Exam Presets
-            </button>
-          </div>
-          <div class="settings-group">
-            <div class="exam-fields">
-              <label for="exam-name-input" class="visually-hidden">Exam name</label>
-              <input
-                type="text"
-                id="exam-name-input"
-                class="text-input exam-name-input"
-                placeholder="Exam name"
-                maxlength="50"
-                autocomplete="off"
-              >
-              <div class="date-trigger-wrap exam-date-trigger-wrap">
-                <button
-                  type="button"
-                  id="exam-date-trigger"
-                  class="text-input date-trigger-btn exam-date-trigger tabular-nums"
-                  aria-label="Exam target date"
-                >
-                  <span id="exam-date-display" class="date-trigger-text is-placeholder">Set date</span>
-                  <svg class="icon icon-sm date-trigger-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
-                    <line x1="16" y1="2" x2="16" y2="6"></line>
-                    <line x1="8" y1="2" x2="8" y2="6"></line>
-                    <line x1="3" y1="10" x2="21" y2="10"></line>
-                  </svg>
-                </button>
-                <input
-                  type="date"
-                  id="exam-date-input"
-                  class="date-native-overlay"
-                  min="2020-01-01"
-                  max="2040-12-31"
-                  aria-label="Exam target date"
-                >
-              </div>
-              <button type="button" id="exam-clear-button" class="btn btn-quiet btn-compact exam-clear-btn" hidden>
-                Clear
-              </button>
-            </div>
-            <p id="exam-date-readable" class="exam-date-readable tabular-nums" hidden></p>
-            <p id="exam-feedback" class="feedback-line setting-feedback" aria-live="polite"></p>
-          </div>
-
           <!-- Subjects -->
           <div class="settings-section-header">
-            <span class="settings-section-heading">Subjects</span>
-            <span class="settings-section-heading settings-section-heading-right">Weekly Target (Hours)</span>
+            <h2 class="settings-section-heading">Subjects</h2>
+            <span class="settings-section-heading settings-section-heading-right">Hours a week</span>
           </div>
           <div class="settings-group">
             <ul id="settings-labels-list" class="manage-labels-list" aria-label="Manage subjects">
@@ -975,18 +968,15 @@
 
           <!-- Data & Shortcuts -->
           <div class="settings-section-header">
-            <span class="settings-section-heading">
-              <span class="settings-heading-desktop">Data &amp; Shortcuts</span>
-              <span class="settings-heading-mobile">Data</span>
-            </span>
+            <h2 class="settings-section-heading">Your data</h2>
           </div>
           <div class="settings-group">
             <div class="setting-row setting-row-inline">
               <div class="setting-copy">
-                <span class="setting-label">Export JSON</span>
+                <span class="setting-label">Back up everything</span>
               </div>
               <button type="button" id="export-button" class="btn btn-quiet btn-compact">
-                Export
+                Download
               </button>
             </div>
 
@@ -994,10 +984,10 @@
 
             <div class="setting-row setting-row-inline">
               <div class="setting-copy">
-                <span class="setting-label">Export CSV</span>
+                <span class="setting-label">Study log as a spreadsheet</span>
               </div>
               <button type="button" id="export-csv-button" class="btn btn-quiet btn-compact">
-                Export
+                Download
               </button>
             </div>
 
@@ -1005,10 +995,10 @@
 
             <div class="setting-row setting-row-inline">
               <div class="setting-copy">
-                <span class="setting-label">Import JSON</span>
+                <span class="setting-label">Restore a backup</span>
               </div>
               <button type="button" id="import-button" class="btn btn-quiet btn-compact">
-                Import
+                Choose file
               </button>
               <input
                 type="file"
@@ -1042,11 +1032,11 @@
                 target="_blank"
                 rel="noopener noreferrer"
                 class="btn btn-quiet btn-compact setting-link-btn"
-              >Share Feedback &amp; Early Access</a>
+              >Send</a>
             </div>
             <p id="backup-feedback" class="feedback-line setting-feedback" aria-live="polite"></p>
             <div class="setting-divider"></div>
-            <p id="storage-backup-status" class="storage-backup-status tabular-nums">Storage: IndexedDB · Last JSON backup: Never</p>
+            <p id="storage-backup-status" class="storage-backup-status tabular-nums">Saved on this device. Last backup: never.</p>
           </div>
         </div>
       </section>
@@ -1185,7 +1175,7 @@
       aria-labelledby="presets-title"
     >
       <div class="dialog-header">
-        <h2 id="presets-title" class="dialog-title">Exam Presets</h2>
+        <h2 id="presets-title" class="dialog-title">Choose your exam</h2>
         <button type="button" id="presets-close-button" class="icon-btn icon-btn-sm" aria-label="Close exam presets">
           <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <line x1="18" y1="6" x2="6" y2="18"></line>

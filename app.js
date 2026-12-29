@@ -164,15 +164,16 @@ const elements = {
   insightsEmptyExam: document.getElementById("insights-empty-exam"),
   insightsEmptyStartBtn: document.getElementById("insights-empty-start-btn"),
   insightsEmptyLogBtn: document.getElementById("insights-empty-log-btn"),
+  coveragePanel: document.getElementById("coverage-panel"),
+  coverageHeading: document.getElementById("coverage-heading"),
+  coverageLine: document.getElementById("coverage-line"),
+  coverageVerdict: document.getElementById("coverage-verdict"),
+  coverageChart: document.getElementById("coverage-chart"),
   insightsKpiGrid: document.getElementById("insights-kpi-grid"),
-  insightsExamPace: document.getElementById("insights-exam-pace"),
-  insightsExamPaceText: document.getElementById("insights-exam-pace-text"),
   heatmapPanel: document.getElementById("heatmap-panel"),
   chartPanel: document.getElementById("chart-panel"),
   chartTooltip: document.getElementById("chart-tooltip"),
   logSessionButton: document.getElementById("log-session-button"),
-  kpiExamValue: document.getElementById("kpi-exam-value"),
-  kpiExamSub: document.getElementById("kpi-exam-sub"),
   statWeekTotal: document.getElementById("stat-week-total"),
   statWeekSessions: document.getElementById("stat-week-sessions"),
   statWeekAverage: document.getElementById("stat-week-average"),
@@ -4634,15 +4635,13 @@ function renderStorageBackupStatus() {
       ? storageClient.getBackend()
       : "localstorage";
   const storageLabel =
-    backend === "indexeddb"
-      ? "IndexedDB"
-      : backend === "blocked"
-        ? "Blocked (reload required)"
-        : backend === "memory"
-          ? "In-memory (temporary)"
-          : "localStorage fallback";
+    backend === "blocked"
+      ? "Saving is blocked. Reload the page."
+      : backend === "memory"
+        ? "Not saved: this browser is only keeping data until you close it."
+        : "Saved on this device.";
 
-  let backupLabel = "Never";
+  let backupLabel = "never";
   if (state.lastBackupAt) {
     const parsedDate = new Date(state.lastBackupAt);
     if (!Number.isNaN(parsedDate.getTime())) {
@@ -4652,7 +4651,7 @@ function renderStorageBackupStatus() {
     }
   }
   elements.storageBackupStatus.textContent =
-    "Storage: " + storageLabel + " · Last JSON backup: " + backupLabel;
+    storageLabel + " Last backup: " + backupLabel + ".";
 }
 
 function renderStorageWarning() {
@@ -6061,24 +6060,6 @@ function renderTodayAndStreak() {
 }
 
 function renderKpiCards() {
-  const countdown = Core.getExamCountdown(state.exam);
-  if (countdown) {
-    if (countdown.status === "upcoming") {
-      elements.kpiExamValue.textContent = countdown.daysRemaining + "d";
-    } else if (countdown.status === "today") {
-      elements.kpiExamValue.textContent = "Today";
-    } else {
-      elements.kpiExamValue.textContent = "Done";
-    }
-    elements.kpiExamSub.textContent = formatTargetDateReadable(countdown.date);
-  } else if (state.exam && state.exam.name) {
-    elements.kpiExamValue.textContent = "—";
-    elements.kpiExamSub.textContent = state.exam.name;
-  } else {
-    elements.kpiExamValue.textContent = "—";
-    elements.kpiExamSub.textContent = "No exam set";
-  }
-
   const dateStrings = getLastSevenDateStrings();
   const totalsByDate = Core.groupSecondsByDate(state.sessions);
   let weekTotalSeconds = 0;
@@ -6112,7 +6093,7 @@ function renderKpiCards() {
   }
   elements.statWeekAverage.textContent = dailyAverage.label;
   elements.statWeekGoal.textContent = "Goal " + Core.fmtHours(state.goalMinutes * 60);
-  elements.statStreak.textContent = streakInfo.streak + "d";
+  elements.statStreak.textContent = streakInfo.streak + (streakInfo.streak === 1 ? " day" : " days");
   elements.statBestStreak.classList.toggle("is-at-risk", streakInfo.atRiskToday);
   elements.statBestStreak.textContent = streakInfo.atRiskToday
     ? "≥" + streakInfo.minMinutes + "m today · Best " + streakInfo.bestStreak + "d"
@@ -6290,6 +6271,7 @@ function renderSubjectBreakdown() {
     }
   }
 
+  const map = Core.buildSyllabusMap(state.topics, state.sessions, Date.now());
   elements.subjectBreakdownList.textContent = "";
   for (let i = 0; i < rows.length; i += 1) {
     const entry = rows[i];
@@ -6309,16 +6291,17 @@ function renderSubjectBreakdown() {
     nameEl.textContent = entry.label;
     nameWrap.appendChild(nameEl);
 
-    if (entry.isBehind) {
-      const behindEl = document.createElement("span");
-      behindEl.className = "subject-behind-tag";
-      behindEl.textContent = "· Behind";
-      nameWrap.appendChild(behindEl);
-    } else if (entry.isComplete) {
-      const doneEl = document.createElement("span");
-      doneEl.className = "subject-done-tag";
-      doneEl.textContent = "· Done";
-      nameWrap.appendChild(doneEl);
+    const topics = map.groups.find(function (group) {
+      return group.subject.toLowerCase() === entry.label.toLowerCase();
+    });
+    if (topics) {
+      const started = topics.tiles.filter(function (tile) {
+        return tile.memory.state !== "new";
+      }).length;
+      const topicsEl = document.createElement("span");
+      topicsEl.className = "subject-topics";
+      topicsEl.textContent = started + "/" + topics.tiles.length + " topics";
+      nameWrap.appendChild(topicsEl);
     }
 
     const valueEl = document.createElement("span");
@@ -6349,9 +6332,7 @@ function renderSubjectBreakdown() {
     const ink = Core.getSubjectInk(entry.label, state.labels);
     fill.setAttribute("data-ink", ink.id);
     fill.className = entry.hasTarget
-      ? entry.isBehind
-        ? "subject-fill is-targeted is-behind"
-        : "subject-fill is-targeted"
+      ? "subject-fill is-targeted"
       : "subject-fill is-untargeted";
     fill.style.width = (entry.loggedSeconds > 0 ? Math.max(2, widthPercent) : 0) + "%";
     track.appendChild(fill);
@@ -6753,15 +6734,162 @@ function renderStudyLog() {
   }
 }
 
-function renderExamPace() {
-  const pace = Core.calculateExamPaceProjection(state.sessions, state.exam, new Date());
-  if (!pace) {
-    elements.insightsExamPace.hidden = true;
-    elements.insightsExamPaceText.textContent = "";
+function formatShortDate(ms) {
+  return Core.formatReadableDate(getLocalDateString(new Date(ms))).replace(/ \d{4}$/, "");
+}
+
+function getCoverageVerdict(forecast) {
+  const needed = forecast.neededPerWeek;
+  const topics = needed === 1 ? " new topic a week" : " new topics a week";
+  if (forecast.status === "done") {
+    return "You’ve started the whole syllabus. From here it’s all about keeping it lit.";
+  }
+  if (forecast.status === "not-started") {
+    return "Start " + needed + topics + " and you’ll finish by " + formatShortDate(forecast.revisionMs) + ".";
+  }
+  if (forecast.status === "on-track") {
+    return "You’re on track. At this pace you finish by " + formatShortDate(forecast.finishMs) +
+      ", before the last weeks for revision.";
+  }
+  if (forecast.status === "behind") {
+    const finish =
+      forecast.finishMs > forecast.examMs
+        ? "At this pace you won’t finish before the exam."
+        : "At this pace you finish on " + formatShortDate(forecast.finishMs) + ", which eats into revision.";
+    return finish + " " + needed + topics + " fixes it.";
+  }
+  return "Set your exam date in Profile to see if you’re on track.";
+}
+
+function renderCoverage() {
+  const now = Date.now();
+  const forecast = Core.getCoverageForecast(
+    state.topics,
+    state.sessions,
+    state.exam ? state.exam.date : "",
+    now
+  );
+  elements.coveragePanel.hidden = forecast.total === 0;
+  if (forecast.total === 0) {
     return;
   }
-  elements.insightsExamPaceText.textContent = pace.text;
-  elements.insightsExamPace.hidden = false;
+  const lit = Core.buildSyllabusMap(state.topics, state.sessions, now).fresh;
+  elements.coverageHeading.textContent = forecast.started + " of " + forecast.total;
+  elements.coverageLine.textContent = "topics started, " + lit + " still fresh";
+  elements.coverageVerdict.textContent = getCoverageVerdict(forecast);
+  elements.coverageVerdict.hidden = false;
+  renderCoverageChart(forecast, now);
+}
+
+// Topics started so far (solid), where this pace leads (dashed), and the revision weeks.
+function renderCoverageChart(forecast, now) {
+  const container = elements.coverageChart;
+  container.textContent = "";
+  if (forecast.started === 0 || forecast.examMs === null || forecast.examMs <= now) {
+    return;
+  }
+  const add = function (parent, tag, attributes, text) {
+    const node = document.createElementNS(SVG_NS, tag);
+    Object.keys(attributes).forEach(function (key) {
+      node.setAttribute(key, String(attributes[key]));
+    });
+    if (text) {
+      node.textContent = text;
+    }
+    parent.appendChild(node);
+    return node;
+  };
+  const width = Math.max(280, Math.round(container.clientWidth || 320));
+  const height = width >= 640 ? 260 : 210;
+  const top = 26;
+  const bottom = height - 28;
+  const day = 86400000;
+  const first = forecast.starts.length > 0 ? forecast.starts[0] : now;
+  const startMs = Math.min(first, now - 14 * day);
+  const x = function (ms) {
+    return ((ms - startMs) / (forecast.examMs - startMs)) * width;
+  };
+  const y = function (count) {
+    return bottom - (count / forecast.total) * (bottom - top);
+  };
+  const countAt = function (ms) {
+    return forecast.starts.filter(function (start) {
+      return start <= ms;
+    }).length;
+  };
+  const projectedAt = function (ms) {
+    const count = forecast.started + ((ms - now) / (7 * day)) * forecast.perWeek;
+    return Math.min(forecast.total, Math.floor(count));
+  };
+
+  const svg = add(container, "svg", {
+    viewBox: "0 0 " + width + " " + height,
+    role: "img",
+    "aria-label":
+      forecast.started + " of " + forecast.total + " topics started. " + getCoverageVerdict(forecast),
+  });
+  const revisionMs = forecast.revisionMs || forecast.examMs - 30 * day;
+  if (revisionMs > now) {
+    add(svg, "rect", {
+      class: "coverage-revision",
+      x: x(revisionMs),
+      y: top,
+      width: width - x(revisionMs),
+      height: bottom - top,
+    });
+    add(svg, "text", { class: "coverage-text", x: width - 6, y: bottom - 8, "text-anchor": "end" }, "Revision");
+  }
+  add(svg, "line", { class: "coverage-rule", x1: 0, x2: width, y1: top, y2: top });
+  add(svg, "line", { class: "coverage-rule", x1: 0, x2: width, y1: bottom, y2: bottom });
+  add(svg, "text", { class: "coverage-text", x: 0, y: top - 9 }, "All " + forecast.total + " topics");
+
+  let path = "M" + x(startMs) + " " + y(0);
+  forecast.starts.forEach(function (ms, index) {
+    path += " H" + x(ms).toFixed(1) + " V" + y(index + 1).toFixed(1);
+  });
+  path += " H" + x(now).toFixed(1);
+  add(svg, "path", { class: "coverage-area", d: path + " V" + bottom + " H0 Z" });
+  if (forecast.finishMs !== null) {
+    const endMs = Math.min(forecast.finishMs, forecast.examMs);
+    const endCount = forecast.started + ((endMs - now) / (7 * day)) * forecast.perWeek;
+    add(svg, "line", {
+      class: "coverage-projection",
+      x1: x(now),
+      y1: y(forecast.started),
+      x2: x(endMs),
+      y2: y(Math.min(forecast.total, endCount)),
+    });
+  }
+  add(svg, "path", { class: "coverage-actual", d: path });
+  add(svg, "circle", { class: "coverage-dot", cx: x(now), cy: y(forecast.started), r: 5 });
+
+  const todayX = x(now);
+  add(svg, "text", { class: "coverage-text is-strong", x: Math.max(20, todayX), y: height - 8, "text-anchor": "middle" }, "Today");
+  add(svg, "text", { class: "coverage-text", x: width, y: height - 8, "text-anchor": "end" }, "Exam, " + formatShortDate(forecast.examMs));
+
+  const cursor = add(svg, "line", { class: "coverage-cursor", y1: top, y2: bottom, visibility: "hidden" });
+  const tip = add(svg, "text", { class: "coverage-text is-strong", y: top - 9, visibility: "hidden" });
+  const showAt = function (event) {
+    const box = svg.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (event.clientX - box.left) / box.width));
+    const ms = startMs + ratio * (forecast.examMs - startMs);
+    const cx = ratio * width;
+    cursor.setAttribute("x1", cx);
+    cursor.setAttribute("x2", cx);
+    const isPast = ms <= now;
+    tip.textContent =
+      formatShortDate(ms) + ": " + (isPast ? countAt(ms) : "about " + projectedAt(ms)) + " topics";
+    tip.setAttribute("x", Math.max(170, Math.min(width - 80, cx)));
+    tip.setAttribute("text-anchor", "middle");
+    cursor.setAttribute("visibility", "visible");
+    tip.setAttribute("visibility", "visible");
+  };
+  svg.addEventListener("pointermove", showAt);
+  svg.addEventListener("pointerdown", showAt);
+  svg.addEventListener("pointerleave", function () {
+    cursor.setAttribute("visibility", "hidden");
+    tip.setAttribute("visibility", "hidden");
+  });
 }
 
 function renderMockTests() {
@@ -7558,33 +7686,16 @@ function renderInsights() {
   }
 
   // Overview tab
+  renderCoverage();
   if (!hasSessions) {
-    elements.insightsExamPace.hidden = true;
     elements.subjectBreakdownPanel.hidden = true;
     elements.sessionModesPanel.hidden = true;
 
-    const countdown = Core.getExamCountdown(state.exam);
-    if (countdown) {
-      let runwayText = "";
-      if (countdown.status === "upcoming") {
-        const dayWord = countdown.daysRemaining === 1 ? "day" : "days";
-        runwayText = countdown.daysRemaining + " " + dayWord + " until " + countdown.name;
-      } else if (countdown.status === "today") {
-        runwayText = countdown.name + " is today";
-      } else {
-        runwayText = countdown.name + " · Target date passed";
-      }
-      elements.insightsEmptyExam.textContent = runwayText;
-      elements.insightsEmptyExam.hidden = false;
-    } else {
-      elements.insightsEmptyExam.textContent = "";
-      elements.insightsEmptyExam.hidden = true;
-    }
+    elements.insightsEmptyExam.hidden = true;
     return;
   }
 
   renderKpiCards();
-  renderExamPace();
   renderHeatmap();
   renderSubjectBreakdown();
   renderWeeklyChart();
@@ -7768,16 +7879,36 @@ function renderMapView() {
   state.litTopicId = null;
 }
 
+// A topic with a session counts as covered, even if its status was never set by hand.
+function getTopicsWithStudy() {
+  const studied = new Set(
+    state.sessions.map(function (session) {
+      return session.topicId;
+    })
+  );
+  return state.topics.map(function (topic) {
+    return studied.has(topic.id)
+      ? Object.assign({}, topic, {
+          status: topic.status === "not_covered" ? "covered" : topic.status,
+          hasStudy: true,
+        })
+      : topic;
+  });
+}
+
 function renderSyllabusView() {
   if (!elements.syllabusRoot || !window.DFTSyllabus || typeof window.DFTSyllabus.render !== "function") {
     return;
   }
   window.DFTSyllabus.render(elements.syllabusRoot, {
     labels: state.labels,
-    topics: state.topics,
+    topics: getTopicsWithStudy(),
     revisionQueue: state.revisionQueue,
     activePack: state.activePackId ? getExamPack(state.activePackId) : null,
     onOpenExamPacks: openPresetsDialog,
+    onBack: function () {
+      switchView("map");
+    },
     getSubjectInk: function (subjectName) {
       return Core.getSubjectInk(subjectName, state.labels);
     },

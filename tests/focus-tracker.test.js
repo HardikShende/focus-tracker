@@ -4728,3 +4728,38 @@ describe("Pomodoro editing", () => {
     expect(saved[0].topicId).toBe("t-1");
   });
 });
+
+describe("Coverage forecast", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const now = new Date(2027, 0, 20, 12).getTime();
+  const topics = () => core.applyExamPackTopics([], examPacks.getExamPackById("upsc"), now).topics;
+  const studyOne = (topic, daysAgo) => ({
+    topicId: topic.id,
+    createdAt: now - daysAgo * DAY,
+    date: core.getLocalDateString(new Date(now - daysAgo * DAY)),
+  });
+  const forecast = (list, sessions, exam = "2027-05-23") => core.getCoverageForecast(list, sessions, exam, now);
+
+  it("says what is needed before any study", () => {
+    expect(forecast(topics(), [])).toMatchObject({ status: "not-started", started: 0, finishMs: null, neededPerWeek: 4 });
+    expect(forecast(topics(), [], "").status).toBe("no-date");
+  });
+
+  it("compares the last two weeks of new topics with the time before revision", () => {
+    const list = topics();
+    const fast = list.slice(0, 14).map((topic, i) => studyOne(topic, i));
+    const onTrack = forecast(list, fast);
+    expect(onTrack).toMatchObject({ status: "on-track", started: 14 });
+    expect(onTrack.finishMs).toBeLessThan(onTrack.revisionMs);
+    const slow = [studyOne(list[0], 13), studyOne(list[1], 2)];
+    expect(forecast(list, slow).status).toBe("behind");
+    // Studying the same topic again is revision, not new coverage.
+    expect(forecast(list, slow.concat(slow)).started).toBe(2);
+  });
+
+  it("counts topics marked as known, but not towards the pace", () => {
+    const list = topics().map((topic, i) => (i < 20 ? { ...topic, status: "covered" } : topic));
+    expect(forecast(list, [])).toMatchObject({ started: 20, perWeek: 0, status: "not-started" });
+    expect(forecast(list.map((topic) => ({ ...topic, status: "covered" })), []).status).toBe("done");
+  });
+});

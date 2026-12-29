@@ -19,6 +19,7 @@
   "use strict";
 
   const uiState = {
+    openTopicId: null,
     showHidden: false,
     selectedSubject: "",
     feedbackText: "",
@@ -197,12 +198,22 @@
     const headerActions = document.createElement("div");
     headerActions.className = "syllabus-header-actions";
 
+    if (typeof ctx.onBack === "function") {
+      const backBtn = document.createElement("button");
+      backBtn.type = "button";
+      backBtn.id = "syllabus-back-btn";
+      backBtn.className = "btn btn-secondary btn-compact";
+      backBtn.textContent = "Back to map";
+      backBtn.addEventListener("click", ctx.onBack);
+      headerActions.appendChild(backBtn);
+    }
+
     if (typeof ctx.onOpenExamPacks === "function") {
       const packsBtn = document.createElement("button");
       packsBtn.type = "button";
       packsBtn.id = "syllabus-exam-packs-btn";
       packsBtn.className = "btn btn-secondary btn-compact";
-      packsBtn.textContent = "Exam packs";
+      packsBtn.textContent = "Change exam";
       packsBtn.addEventListener("click", function () {
         ctx.onOpenExamPacks();
       });
@@ -399,10 +410,18 @@
           row.className = "syllabus-topic-row" + (isHidden ? " is-hidden" : "");
           row.setAttribute("data-topic-id", topic.id);
 
-          const info = document.createElement("div");
+          // The row is the button; its controls stay out of sight until it is open.
+          const isOpen = uiState.openTopicId === topic.id;
+          const info = document.createElement("button");
+          info.type = "button";
           info.className = "syllabus-topic-info";
+          info.setAttribute("aria-expanded", isOpen ? "true" : "false");
+          info.addEventListener("click", function () {
+            uiState.openTopicId = isOpen ? null : topic.id;
+            render(container, ctx);
+          });
 
-          const nameLine = document.createElement("div");
+          const nameLine = document.createElement("span");
           nameLine.className = "syllabus-topic-name-line";
           const nameEl = document.createElement("span");
           nameEl.className = "syllabus-topic-name";
@@ -413,6 +432,12 @@
             hiddenTag.className = "syllabus-hidden-tag";
             hiddenTag.textContent = "Hidden";
             nameLine.appendChild(hiddenTag);
+          }
+          if (topic.status !== "not_covered") {
+            const statusTag = document.createElement("span");
+            statusTag.className = "syllabus-status-tag";
+            statusTag.textContent = DFTCore.formatTopicStatus(topic.status);
+            nameLine.appendChild(statusTag);
           }
           info.appendChild(nameLine);
 
@@ -434,6 +459,7 @@
 
           const controls = document.createElement("div");
           controls.className = "syllabus-topic-controls";
+          controls.hidden = !isOpen;
 
           const statusGroup = document.createElement("div");
           statusGroup.className = "syllabus-status-group";
@@ -448,6 +474,7 @@
             statusBtn.setAttribute("data-topic-status", statusKey);
             statusBtn.setAttribute("aria-pressed", topic.status === statusKey ? "true" : "false");
             statusBtn.textContent = DFTCore.formatTopicStatus(statusKey);
+            statusBtn.disabled = statusKey === "not_covered" && Boolean(topic.hasStudy);
             statusBtn.addEventListener("click", (function (id, nextStatus) {
               return function () {
                 if (typeof ctx.onSetStatus === "function") {
@@ -464,7 +491,7 @@
           const upBtn = document.createElement("button");
           upBtn.type = "button";
           upBtn.className = "btn btn-quiet btn-compact syllabus-order-btn";
-          upBtn.textContent = "↑";
+          upBtn.textContent = "Move up";
           upBtn.setAttribute("aria-label", "Move " + topic.name + " up");
           upBtn.disabled = isHidden || visibleIndex <= 0;
           upBtn.addEventListener("click", (function (id) {
@@ -478,7 +505,7 @@
           const downBtn = document.createElement("button");
           downBtn.type = "button";
           downBtn.className = "btn btn-quiet btn-compact syllabus-order-btn";
-          downBtn.textContent = "↓";
+          downBtn.textContent = "Move down";
           downBtn.setAttribute("aria-label", "Move " + topic.name + " down");
           downBtn.disabled = isHidden || visibleIndex === -1 || visibleIndex >= visibleTopics.length - 1;
           downBtn.addEventListener("click", (function (id) {

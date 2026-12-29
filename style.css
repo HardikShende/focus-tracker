@@ -88,7 +88,7 @@
 
   /* Typography */
   --font-sans: "Geist", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Devanagari", "Kohinoor Devanagari", "Nirmala UI", "Mangal", sans-serif;
-  --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --font-mono: var(--font-sans);
 
   /* Motion */
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -2243,15 +2243,6 @@ body[data-hydrated="pending"] #panel-today-total {
   gap: 12px;
 }
 
-.insights-empty-eyebrow {
-  font-family: var(--font-sans);
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
 .insights-empty-title {
   margin: 0;
   font-family: var(--font-sans);
@@ -2293,35 +2284,6 @@ body[data-hydrated="pending"] #panel-today-total {
 }
 
 /* Exam Pace Insight Strip */
-.exam-pace-strip {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  padding: 12px 16px;
-  background-color: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-}
-
-.exam-pace-label {
-  font-family: var(--font-sans);
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.exam-pace-text {
-  font-family: var(--font-sans);
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1;
-  font-size: 13px;
-  color: var(--text);
-}
-
 /* Insights Minimal Underline Sub-Tabs */
 .insights-subtabs {
   display: flex;
@@ -2358,45 +2320,6 @@ body[data-hydrated="pending"] #panel-today-total {
 }
 
 /* Single Flat 4-Column Metric Strip with 1px Hairline Dividers */
-.kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0;
-  background-color: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-  overflow: hidden;
-}
-
-.stat-cell {
-  background-color: transparent;
-  border: 0;
-  border-radius: 0;
-  padding: 16px 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-@media (max-width: 639px) {
-  .stat-cell:nth-child(odd) {
-    border-right: 1px solid var(--border);
-  }
-  .stat-cell:nth-child(-n+2) {
-    border-bottom: 1px solid var(--border);
-  }
-}
-
-@media (min-width: 640px) {
-  .kpi-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-  .stat-cell:not(:last-child) {
-    border-right: 1px solid var(--border);
-  }
-}
-
 .stat-label {
   font-size: 13px;
   color: var(--muted);
@@ -2417,10 +2340,6 @@ body[data-hydrated="pending"] #panel-today-total {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.kpi-value-accent {
-  color: var(--text);
 }
 
 .stat-sub {
@@ -6318,3 +6237,93 @@ body[data-view="focus"] .right-panel { display: block; width: 100%; max-width: 6
   .map-side.is-sticky .map-main-btn { margin-top: 12px; }
   .map.is-marking .map-side-text { display: none; }
 }
+
+/* ==========================================================================
+   Progress, Profile and topics: sections on the page, not boxes in boxes
+   ========================================================================== */
+.panel, .settings-group { padding: 0; border: 0; border-radius: 0; background: none; }
+.heatmap-day-spacer, .heatmap-day-col { background-color: var(--bg); }
+.chart-value-label, .chart-goal-text { stroke: var(--bg); }
+.view-title { font-size: 32px; letter-spacing: -0.035em; }
+.panel-title, .settings-section-heading { margin: 0; color: var(--text); font-size: 20px; font-weight: 600; letter-spacing: -0.02em; text-transform: none; }
+.panel-meta, .panel-header .heatmap-readout { font-size: 14px; }
+.insights-tab-panel { gap: 48px; }
+.insights-tab-panel[hidden] { display: none; }
+.insights-tab-btn { min-height: 44px; font-size: 16px; }
+.btn-compact { min-height: 40px; font-size: 15px; }
+#insights-exam-countdown { display: none; }
+
+.coverage-verdict { max-width: 34em; margin: 18px 0 0; font-size: 19px; line-height: 1.45; }
+.coverage-chart { margin-top: 20px; }
+.coverage-chart svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; }
+.coverage-rule { stroke: var(--border-strong); stroke-width: 1; }
+.coverage-revision { fill: var(--surface-active); }
+.coverage-area { fill: var(--accent); opacity: 0.14; }
+.coverage-actual { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; }
+.coverage-projection { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 2 6; stroke-linecap: round; }
+.coverage-dot { fill: var(--accent); stroke: var(--bg); stroke-width: 3; }
+.coverage-cursor { stroke: var(--text); stroke-width: 1; opacity: 0.5; }
+.coverage-text { fill: var(--muted); font-size: 13px; }
+.coverage-text.is-strong { fill: var(--text); font-weight: 500; }
+.coverage-chart svg:hover .coverage-text:first-of-type { opacity: 1; }
+
+.kpi-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.kpi-grid[hidden] { display: none; }
+.stat-cell { display: grid; align-content: start; gap: 4px; min-width: 0; }
+.stat-value { font-size: clamp(20px, 5.6vw, 32px); }
+.stat-label, .stat-sub { font-size: 14px; }
+.progress-columns { display: grid; gap: 48px; }
+.subject-row-meta { font-size: 16px; }
+.subject-topics { color: var(--muted); font-size: 14px; }
+.subject-value { font-size: 14px; }
+.chart-bar.has-value { fill: var(--accent); fill-opacity: 0.45; }
+.chart-bar.has-value.is-goal-met { fill-opacity: 1; }
+.insights-empty-card { align-items: flex-start; padding: 8px 0; text-align: left; }
+.insights-empty-copy { font-size: 16px; }
+.insights-empty-actions { justify-content: flex-start; }
+
+/* Profile */
+.view-settings .view-inner { gap: 0; }
+.view-settings .settings-section-header { margin: 44px 0 10px; }
+.view-settings .view-header + .settings-section-header { margin-top: 28px; }
+.settings-section-heading-right { color: var(--muted); font-size: 14px; font-weight: 400; letter-spacing: 0; }
+.setting-label { font-size: 16px; }
+.setting-row { min-height: 60px; }
+.view-settings .text-input { min-height: 48px; font-size: 16px; }
+.storage-backup-status { font-size: 14px; }
+
+/* Topics: a plain list. Tap a topic to change it. */
+.syllabus-add-form { padding: 0; }
+.syllabus-groups { gap: 40px; }
+.syllabus-topic-list { margin: 0; padding: 0; }
+.syllabus-topic-row { display: block; padding: 0; }
+.syllabus-topic-info { display: grid; gap: 2px; width: 100%; min-height: 52px; padding: 10px 0; align-content: center; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.syllabus-topic-name-line { display: flex; align-items: baseline; gap: 10px; }
+.syllabus-topic-name { flex: 1; min-width: 0; font-size: 16px; font-weight: 400; }
+.syllabus-status-tag, .syllabus-topic-meta { color: var(--muted); font-size: 14px; }
+.syllabus-topic-info[aria-expanded="true"] .syllabus-topic-name { font-weight: 600; }
+.syllabus-topic-info:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.syllabus-topic-controls { display: flex; flex-wrap: wrap; gap: 10px; padding: 0 0 16px; }
+.syllabus-topic-controls[hidden] { display: none; }
+.syllabus-status-btn { min-height: 44px; padding: 0 14px; font-size: 15px; }
+.syllabus-order-btn, .syllabus-hide-btn { width: auto; min-height: 44px; padding: 0 12px; }
+
+/* Pop-ups: a sheet from the bottom on phones, a card on laptops */
+.dialog { padding: 24px; border-radius: 10px; }
+.dialog-title { font-size: 22px; }
+.dialog .text-input, .dialog .btn { min-height: 48px; font-size: 16px; }
+.dialog .custom-field-label { font-size: 14px; }
+.dialog .mode-btn { min-height: 44px; font-size: 15px; }
+.dialog .dialog-actions .btn-primary { flex: 1; }
+@keyframes sheet-up { from { transform: translateY(24px); opacity: 0; } }
+@media (max-width: 639px) {
+  .dialog-backdrop { align-items: flex-end; padding: 0; }
+  .dialog, .dialog-wide, .dialog-compact, .dialog-ticket { max-width: none; max-height: calc(100dvh - 24px); padding: 24px 20px calc(20px + env(safe-area-inset-bottom, 0px)); border-width: 1px 0 0; border-radius: 14px 14px 0 0; animation: sheet-up 220ms var(--ease-out); }
+}
+@media (min-width: 1024px) {
+  .progress-columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 56px; }
+  .syllabus-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 44px 56px; align-items: start; }
+}
+@media (prefers-reduced-motion: reduce) { .dialog { animation: none; } }
+.syllabus-status-btn:disabled { opacity: 0.45; cursor: default; }
+.preset-card:first-child { grid-column: 1 / -1; }

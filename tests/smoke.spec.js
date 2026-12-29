@@ -169,7 +169,7 @@ test("GATE CS preset hydrates on reload, leaves date empty, wraps on desktop, sc
   // Navigate to Settings, verify feedback link inside Data & Shortcuts, and apply GATE CS preset
   await page.locator('[data-nav="settings"]').first().click();
   const ctaLink = page.locator("a.setting-link-btn");
-  await expect(ctaLink).toHaveText("Share Feedback & Early Access");
+  await expect(ctaLink).toHaveText("Send");
   await expect(ctaLink).toHaveAttribute("href", "https://tally.so/r/2jkqp9");
 
   await page.locator("#open-presets-button-settings").click();
@@ -299,8 +299,8 @@ test.describe("v3-local stabilization smoke tests (desktop 1440x900 & mobile 390
     // Verify Settings storage status row, no Install App card & unambiguous date trigger
     await page.locator('[data-nav="settings"]').first().click();
     await expect(page.locator("#install-section")).toHaveCount(0);
-    await expect(page.locator("#storage-backup-status")).toContainText("Storage: IndexedDB");
-    await expect(page.locator("#storage-backup-status")).toContainText("Last JSON backup:");
+    await expect(page.locator("#storage-backup-status")).toContainText("Saved on this device");
+    await expect(page.locator("#storage-backup-status")).toContainText("Last backup:");
     await expect(page.locator("#exam-date-display")).toHaveText("Set date");
 
     // Reload and verify persisted edits
@@ -604,6 +604,7 @@ test("nav tabs show Map/Timer/Progress/Profile and Syllabus tracker persists add
 
   // Change Linear Algebra status: Covered -> Proficient
   const laRow = page.locator(".syllabus-topic-row", { hasText: "Linear Algebra" });
+  await laRow.locator(".syllabus-topic-info").click();
   await laRow.locator('[data-topic-status="covered"]').click();
   await expect(laRow.locator('[data-topic-status="covered"]')).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#syllabus-coverage-summary")).toHaveText("1 / 2 covered · 50%");
@@ -612,7 +613,8 @@ test("nav tabs show Map/Timer/Progress/Profile and Syllabus tracker persists add
 
   // Reorder Probability up above Linear Algebra
   const probRow = page.locator(".syllabus-topic-row", { hasText: "Probability" });
-  await probRow.locator('button:has-text("↑")').click();
+  await probRow.locator(".syllabus-topic-info").click();
+  await probRow.getByRole("button", { name: "Move Probability up" }).click();
   const namesAfterReorder = await page.locator(".syllabus-topic-name").allTextContents();
   expect(namesAfterReorder).toEqual(["Probability", "Linear Algebra"]);
 
@@ -652,7 +654,8 @@ test("nav tabs show Map/Timer/Progress/Profile and Syllabus tracker persists add
   // Show hidden and unhide Probability
   await page.locator("#syllabus-show-hidden-btn").click();
   await expect(page.locator(".syllabus-topic-row")).toHaveCount(2);
-  await page.locator(".syllabus-topic-row", { hasText: "Probability" }).locator(".syllabus-hide-btn").click();
+  await probRow.locator(".syllabus-topic-info").click();
+  await probRow.locator(".syllabus-hide-btn").click();
   await expect(page.locator("#syllabus-show-hidden-btn")).toHaveCount(0);
   const namesAfterUnhide = await page.locator(".syllabus-topic-name").allTextContents();
   expect(namesAfterUnhide).toEqual(["Probability", "Linear Algebra"]);
@@ -683,6 +686,7 @@ test("GATE CS exam pack populates Syllabus, preserves Covered status on re-apply
 
   // Mark one topic Covered and wait for IndexedDB commit
   const targetRow = page.locator(".syllabus-topic-row", { hasText: "Asymptotic Analysis & Recurrences" });
+  await targetRow.locator(".syllabus-topic-info").click();
   await targetRow.locator('[data-topic-status="covered"]').click();
   await expect(targetRow.locator('[data-topic-status="covered"]')).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#syllabus-coverage-summary")).toHaveText("1 / 28 covered · 4%");
@@ -896,3 +900,40 @@ test("starting a topic from the map in Pomodoro uses that topic and keeps the sa
   await page.locator("#confirm-ok-button").click();
   await expect(page.locator("#pomodoro-strip .pomodoro-block").first()).toHaveAttribute("aria-label", /Polity/);
 });
+
+for (const width of [1280, 360]) {
+  test(`progress (${width}px): says whether the syllabus will be finished in time`, async ({ page }) => {
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.setViewportSize({ width, height: 740 });
+    await page.clock.install({ time: new Date("2027-01-20T10:00:00") });
+    await page.goto("/");
+    await page.locator("#map-begin").click();
+    await page.locator('[data-nav="insights"]:visible').click();
+    await expect(page.locator("#coverage-heading")).toHaveText("0 of 50");
+    await expect(page.locator("#coverage-verdict")).toContainText("new topics a week");
+    await expect(page.locator("#insights-empty-card")).toBeVisible();
+
+    await page.locator("#insights-empty-log-btn").click();
+    await page.locator("#manual-session-topic").selectOption({ label: "Courts & Writs" });
+    await page.locator("#manual-session-save-button").click();
+    await expect(page.locator("#coverage-heading")).toHaveText("1 of 50");
+    await expect(page.locator("#coverage-line")).toHaveText("topics started, 1 still fresh");
+    await expect(page.locator("#coverage-verdict")).toContainText("won’t finish before the exam");
+    await expect(page.locator("#coverage-chart svg")).toBeVisible();
+    await expect(page.locator("#subject-breakdown-list")).toContainText("1/8 topics");
+    for (const view of ["insights", "settings"]) {
+      await page.locator(`[data-nav="${view}"]:visible`).click();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    }
+
+    // The topic editor agrees with Progress.
+    await page.locator('[data-nav="map"]:visible').click();
+    await page.getByRole("button", { name: "Edit topics" }).click();
+    await expect(page.locator("#syllabus-coverage-summary")).toHaveText("1 / 50 covered · 2%");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.locator("#syllabus-back-btn").click();
+    await expect(page.locator("body")).toHaveAttribute("data-view", "map");
+    expect(errors).toEqual([]);
+  });
+}

@@ -5455,6 +5455,71 @@
     return { perWeek: Math.ceil(newTopicCount / weeks), revisionDays: revisionDays };
   }
 
+  // Is the syllabus on course to be finished before the revision weeks begin?
+  // The pace is the number of topics first studied in the last two weeks.
+  function getCoverageForecast(topics, sessions, examDate, nowMs) {
+    const visible = (Array.isArray(topics) ? topics : []).filter(function (topic) {
+      return !topic.hidden;
+    });
+    const firstStudied = Object.create(null);
+    let firstEver = null;
+    (Array.isArray(sessions) ? sessions : []).forEach(function (session) {
+      if (session && typeof session.topicId === "string") {
+        const ms = getStudiedMs(session);
+        firstStudied[session.topicId] = Math.min(ms, firstStudied[session.topicId] || Infinity);
+        firstEver = firstEver === null ? ms : Math.min(firstEver, ms);
+      }
+    });
+
+    const starts = [];
+    let recent = 0;
+    visible.forEach(function (topic) {
+      const studiedMs = firstStudied[topic.id];
+      if (studiedMs !== undefined) {
+        starts.push(studiedMs);
+        if (nowMs - studiedMs < 14 * MS_PER_DAY) {
+          recent += 1;
+        }
+      } else if (topic.status !== DEFAULT_TOPIC_STATUS) {
+        starts.push(topic.lastRevisedAt || topic.updatedAt);
+      }
+    });
+    starts.sort(function (a, b) {
+      return a - b;
+    });
+
+    const examMs = isValidDateString(examDate) ? parseLocalDateTimeMs(examDate, "00:00") : null;
+    const daysLeft = examMs === null ? null : Math.ceil((examMs - nowMs) / MS_PER_DAY);
+    const remaining = visible.length - starts.length;
+    const pace = getSyllabusPace(remaining, daysLeft);
+    // A new user is measured over the days they have, but never fewer than seven.
+    const days =
+      firstEver === null ? 14 : Math.min(14, Math.max(7, (nowMs - firstEver) / MS_PER_DAY));
+    const perWeek = (recent / days) * 7;
+    const finishMs = perWeek > 0 ? nowMs + (remaining / perWeek) * 7 * MS_PER_DAY : null;
+    const revisionMs = pace ? examMs - pace.revisionDays * MS_PER_DAY : null;
+
+    let status = "no-date";
+    if (visible.length > 0 && remaining === 0) {
+      status = "done";
+    } else if (pace && finishMs === null) {
+      status = "not-started";
+    } else if (pace) {
+      status = finishMs <= revisionMs ? "on-track" : "behind";
+    }
+    return {
+      status: status,
+      total: visible.length,
+      started: starts.length,
+      starts: starts,
+      perWeek: perWeek,
+      neededPerWeek: pace ? pace.perWeek : null,
+      finishMs: remaining === 0 ? null : finishMs,
+      revisionMs: revisionMs,
+      examMs: examMs,
+    };
+  }
+
   function applyExamPackTopics(existingTopics, pack, nowMs) {
     const baseList = Array.isArray(existingTopics) ? existingTopics.slice() : [];
     if (!pack || !Array.isArray(pack.topics)) {
@@ -5931,6 +5996,7 @@
     buildSyllabusMap: buildSyllabusMap,
     pickNextTopics: pickNextTopics,
     getSyllabusPace: getSyllabusPace,
+    getCoverageForecast: getCoverageForecast,
     formatCountdownPillText: formatCountdownPillText,
     normalizeExam: normalizeExam,
     getExamCountdown: getExamCountdown,
