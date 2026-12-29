@@ -4216,6 +4216,22 @@
     return { items: items, addedCount: addedCount, updatedCount: updatedCount };
   }
 
+  // True on a new install where nothing was studied, planned or set up yet.
+  function isStarterSubjectUnused(current) {
+    const labels = Array.isArray(current.labels) ? current.labels : [];
+    const planner = current.planner || {};
+    const saved = [current.sessions, current.topics, current.revisionQueue, planner.items];
+    return (
+      labels.length === DEFAULT_LABELS.length &&
+      labels[0] === DEFAULT_LABELS[0] &&
+      !current.activeSession &&
+      Object.keys(current.labelTargets || {}).length === 0 &&
+      saved.every(function (list) {
+        return !Array.isArray(list) || list.length === 0;
+      })
+    );
+  }
+
   function mergeImportedBackup(currentState, validationResult) {
     const current = currentState || {};
     const importedData = validationResult.data;
@@ -4224,7 +4240,11 @@
       importedData.sessions,
       validationResult.sessionMeta
     );
-    const mergedLabels = mergeLabels(current.labels, importedData.labels);
+    // "General" only stands in until there are real subjects, so an unused one makes way.
+    const mergedLabels = mergeLabels(
+      isStarterSubjectUnused(current) ? [] : current.labels,
+      importedData.labels
+    );
     const mergedExam = validationResult.hasExam
       ? importedData.exam
       : normalizeExam(current.exam);

@@ -1566,3 +1566,24 @@ test("a first visit follows the device's light or dark mode, and a choice is kep
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect.poll(background).toBe(dark);
 });
+
+for (const width of [1024, 1536]) {
+  test(`top bar (${width}px): lines up with the map and stays put on every page`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/");
+    await page.locator("#map-begin").click();
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    const edges = (selector) =>
+      page.locator(selector).first().evaluate((node) => {
+        const box = node.getBoundingClientRect();
+        return [Math.round(box.left), Math.round(box.right)];
+      });
+    const bar = await edges(".top-nav-links");
+    expect(bar).toEqual(await edges(".map-tiles"));
+    for (const view of ["focus", "insights", "settings"]) {
+      await page.locator(`.top-nav-links [data-nav="${view}"]`).click();
+      expect(await edges(".top-nav-links")).toEqual(bar);
+      await expect(page.locator(".top-nav-links [aria-current]")).toHaveCount(1);
+    }
+  });
+}

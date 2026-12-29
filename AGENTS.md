@@ -28,7 +28,8 @@ The app is being rebuilt for UPSC Prelims aspirants. The home screen is the syll
 - Every page follows the map: same left and right edge (1280px wide, 32px padding), a wide left side with a 300px right side, one big number on top, 4px corners, no cards. Text is 12, 14, 16, 22 or the big number. A browser test checks this.
 - `#timer-ring-shell` is the clock: one big map tile in the subject's colour that holds the time and nothing else, and fills as you study. All words and buttons sit outside it, and it must not move when Start is pressed. When a session ends it lights up fully. `--clock-scale` (saved as `clockScale`, 70 to 140) resizes it.
 - `#up-next` under the clock (under Start on phones) shows today's plan, then what to revise (`renderUpNext`, `getUpNext` in `core.js`). A tap loads the topic; Start stays a separate tap. It is hidden while a session or break runs.
-- Everything you can press sits on a visible tile (`--button-bg`); the selected choice is ink on paper reversed. No bare text buttons, except page links in the top bar and rows of a list.
+- Everything you can press sits on a visible tile (`--button-bg`); the selected choice is ink on paper reversed. No bare text buttons, except rows of a list.
+- On wide screens the top bar is a row of the map: the wordmark in the 116px subject column, the four tabs as tiles over the board, tools in the 300px right side.
 - In full screen, `#zen-exit-pill` shows only after a move or a tap (`wakeZen`), then fades.
 - Profile shows weekly hours as bars you drag (`createHoursBar`), saved in `labelTargets`. Switches are "On"/"Off" tiles.
 - `#subject-popover` is the one place to pick subject, topic, Learn/Revise/Practice and a note. Besides Up next, nothing else goes on the idle timer: no offline logging, no countdown.

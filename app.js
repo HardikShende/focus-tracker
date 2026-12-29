@@ -3211,6 +3211,7 @@ function handleImportFileChange(event) {
     const preview = Core.mergeImportedBackup(
       {
         labels: state.labels,
+        activeSession: state.activeSession,
         goalMinutes: state.goalMinutes,
         sessions: state.sessions,
         exam: state.exam,
@@ -3266,6 +3267,7 @@ function handleImportFileChange(event) {
 
         let currentForMerge = {
           labels: state.labels,
+          activeSession: state.activeSession,
           goalMinutes: state.goalMinutes,
           sessions: state.sessions,
           exam: state.exam,
@@ -3305,6 +3307,7 @@ function handleImportFileChange(event) {
           const freshWeeklyReviews = Array.isArray(fresh[4]) ? fresh[4] : state.weeklyReviews;
           currentForMerge = {
             labels: freshLabels,
+            activeSession: state.activeSession,
             goalMinutes: Core.normalizeGoalMinutes(freshSettings.goalMinutes).goalMinutes,
             sessions: freshSessions,
             exam: Core.normalizeExam(freshSettings.exam),

@@ -4989,6 +4989,22 @@ describe("Planner", () => {
     expect(core.mergeImportedBackup({ ...base, planner: mine }, old).planner.items).toHaveLength(2);
   });
 
+  it("drops the unused starter subject when a backup is restored on a new install", () => {
+    const backup = core.validateAndMigrateBackup(
+      core.buildBackupPayload({ goalMinutes: 60, labels: ["Polity", "Economy"], sessions: [] })
+    );
+    const fresh = { labels: ["General"], sessions: [], topics: [], revisionQueue: [], labelTargets: {} };
+    const labelsAfter = (extra) => core.mergeImportedBackup({ ...fresh, ...extra }, backup).labels;
+    expect(labelsAfter()).toEqual(["Polity", "Economy"]);
+    // Anything already using it keeps it.
+    const kept = ["General", "Polity", "Economy"];
+    expect(labelsAfter({ sessions: [session(20, { id: "s1", label: "General" })] })).toEqual(kept);
+    expect(labelsAfter({ activeSession: { label: "General" } })).toEqual(kept);
+    expect(labelsAfter({ labelTargets: { General: 60 } })).toEqual(kept);
+    expect(labelsAfter({ planner: { items: [item({ subject: "General" })] } })).toEqual(kept);
+    expect(labelsAfter({ labels: ["History"] })).toEqual(["History", "Polity", "Economy"]);
+  });
+
   it("shows subjects without topics on the map, in the student's order", () => {
     const map = core.buildSyllabusMap(topics, [], now, [], ["Sociology", "Economy", "Polity"]);
     expect(map.groups.slice(0, 3).map((group) => group.subject)).toEqual(["Sociology", "Economy", "Polity"]);

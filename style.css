@@ -5214,8 +5214,6 @@ body[data-view="focus"] .right-panel { display: block; width: 100%; max-width: 6
    ========================================================================== */
 .top-nav { border-bottom: 0; }
 .brand-name { font-size: 22px; font-weight: 600; letter-spacing: -0.045em; }
-.top-nav .nav-item { font-size: 16px; background: none; }
-.top-nav .nav-item.is-active { color: var(--text); font-weight: 600; background: none; }
 .map { --map-idle: #242528; }
 
 /* Timer: a coloured box with only the time in it. It fills from the left as you study. */
@@ -5798,4 +5796,16 @@ body:not([data-ink]) .timer-actions[data-state="idle"] .btn-timer-primary { colo
   .insights-subtabs .insights-tab-btn { flex: 1 1 auto; padding: 0 8px; }
   .insights-bar .map-link { flex: 1; }
   .syllabus-status-btn { flex: 1 1 auto; padding: 0 6px; font-size: 14px; white-space: nowrap; }
+}
+
+/* The top bar is a row of the map: the name in the subject column, the tabs as tiles above the topics */
+@media (min-width: 1024px) {
+  :root { --top-nav-height: 68px; }
+  .top-nav-inner { grid-template-columns: 116px minmax(0, 1fr) 300px; gap: 0; }
+  .top-nav-links { display: flex; gap: 3px; margin: 0 44px 0 14px; }
+  .top-nav .nav-item { flex: 1; min-width: 0; height: 44px; background: var(--button-bg); color: var(--text); font-size: 16px; }
+  .top-nav .nav-item:hover { background: var(--button-hover); }
+  .top-nav .nav-item.is-active { background: var(--text); color: var(--bg); }
+  .top-nav .nav-item:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  .top-nav-focus-tools { gap: 3px; }
 }
