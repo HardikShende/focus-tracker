@@ -1568,22 +1568,48 @@ test("a first visit follows the device's light or dark mode, and a choice is kep
 });
 
 for (const width of [1024, 1536]) {
-  test(`top bar (${width}px): lines up with the map and stays put on every page`, async ({ page }) => {
+  test(`top bar (${width}px): tabs sit in the centre and stay put on every page`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.goto("/");
     await page.locator("#map-begin").click();
     await page.getByRole("button", { name: "Done", exact: true }).click();
-    const edges = (selector) =>
-      page.locator(selector).first().evaluate((node) => {
-        const box = node.getBoundingClientRect();
-        return [Math.round(box.left), Math.round(box.right)];
-      });
-    const bar = await edges(".top-nav-links");
-    expect(bar).toEqual(await edges(".map-tiles"));
+    const tabs = page.locator(".top-nav-links");
+    const bar = await tabs.boundingBox();
+    // Measured against the page's own frame, which leaves room for the scrollbar.
+    const frame = await page.locator(".map").boundingBox();
+    expect(Math.abs(bar.x + bar.width / 2 - (frame.x + frame.width / 2))).toBeLessThan(1);
     for (const view of ["focus", "insights", "settings"]) {
       await page.locator(`.top-nav-links [data-nav="${view}"]`).click();
-      expect(await edges(".top-nav-links")).toEqual(bar);
+      const box = await tabs.boundingBox();
+      expect(Math.abs(box.x - bar.x), view).toBeLessThan(2);
+      expect(box.width, view).toBe(bar.width);
       await expect(page.locator(".top-nav-links [aria-current]")).toHaveCount(1);
     }
   });
 }
+
+test("restoring a backup after starting the map keeps one tile per topic", async ({ browser, page }) => {
+  await page.goto("/");
+  await page.locator("#map-begin").click();
+  await page.locator("#map-root .map-tile", { hasText: "Courts & Writs" }).click();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.locator('[data-nav="settings"]').first().click();
+  const downloading = page.waitForEvent("download");
+  await page.locator("#export-button").click();
+  const backupPath = await (await downloading).path();
+
+  const context = await browser.newContext();
+  const other = await context.newPage();
+  await other.goto("/");
+  await other.locator("#map-begin").click();
+  await other.getByRole("button", { name: "Done", exact: true }).click();
+  await other.locator('[data-nav="settings"]').first().click();
+  await other.locator("#import-file-input").setInputFiles(backupPath);
+  await other.locator("#confirm-ok-button").click();
+  await expect(other.locator("#confirm-backdrop")).toBeHidden();
+  await other.waitForTimeout(300);
+  await other.goto("/");
+  await expect(other.locator("#map-root .map-board .map-tile")).toHaveCount(50);
+  await expect(other.locator("#map-root .map-tile", { hasText: "Courts & Writs" })).toHaveAttribute("data-memory", "fresh");
+  await context.close();
+});

@@ -4216,35 +4216,136 @@
     return { items: items, addedCount: addedCount, updatedCount: updatedCount };
   }
 
-  // True on a new install where nothing was studied, planned or set up yet.
-  function isStarterSubjectUnused(current) {
-    const labels = Array.isArray(current.labels) ? current.labels : [];
-    const planner = current.planner || {};
-    const saved = [current.sessions, current.topics, current.revisionQueue, planner.items];
+  // Has the student set anything on this topic, or is it as the syllabus came?
+  function isTopicSetByHand(topic) {
     return (
-      labels.length === DEFAULT_LABELS.length &&
-      labels[0] === DEFAULT_LABELS[0] &&
-      !current.activeSession &&
-      Object.keys(current.labelTargets || {}).length === 0 &&
-      saved.every(function (list) {
-        return !Array.isArray(list) || list.length === 0;
+      topic.status !== DEFAULT_TOPIC_STATUS || topic.hidden === true || Boolean(topic.targetMinutes)
+    );
+  }
+
+  // True on a new install, also after starting the map, as long as nothing was studied,
+  // planned or changed. A backup then takes over instead of being added to it.
+  function isNewInstall(current, importedData) {
+    const lists = [
+      current.sessions,
+      current.mockTests,
+      current.revisionQueue,
+      current.planner ? current.planner.items : [],
+    ];
+    const isUsed = lists.some(function (list) {
+      return Array.isArray(list) && list.length > 0;
+    });
+    if (isUsed || current.activeSession) {
+      return false;
+    }
+    const labels = Array.isArray(current.labels) ? current.labels : [];
+    const topics = Array.isArray(current.topics) ? current.topics : [];
+    if (topics.length === 0) {
+      return (
+        labels.join() === DEFAULT_LABELS.join() &&
+        Object.keys(current.labelTargets || {}).length === 0
+      );
+    }
+    return (
+      importedData.topics.length > 0 &&
+      topics.every(function (topic) {
+        return topic.packTopicKey && topic.updatedAt === topic.createdAt && !isTopicSetByHand(topic);
+      }) &&
+      labels.every(function (label) {
+        return (
+          label === DEFAULT_LABELS[0] ||
+          topics.some(function (topic) {
+            return topic.subject === label;
+          })
+        );
       })
     );
   }
 
+  // The same topic has another id on every device. Finds the pairs: { idInBackup: idHere }.
+  function matchTopicIds(currentTopics, importedTopics) {
+    const hereByKey = Object.create(null);
+    const hereByName = Object.create(null);
+    const hereIds = Object.create(null);
+    const getName = function (topic) {
+      return topic.subject.toLowerCase() + "|" + topic.name.toLowerCase();
+    };
+    currentTopics.forEach(function (topic) {
+      hereIds[topic.id] = true;
+      hereByName[getName(topic)] = topic.id;
+      if (topic.packTopicKey) {
+        hereByKey[topic.packTopicKey] = topic.id;
+      }
+    });
+    const idMap = Object.create(null);
+    importedTopics.forEach(function (topic) {
+      const match = hereByKey[topic.packTopicKey] || hereByName[getName(topic)];
+      if (match && !hereIds[topic.id]) {
+        idMap[topic.id] = match;
+      }
+    });
+    return idMap;
+  }
+
+  // Copies saved data with other topic ids, wherever they are kept.
+  function replaceTopicIds(value, idMap) {
+    if (Array.isArray(value)) {
+      return value.map(function (item) {
+        return replaceTopicIds(item, idMap);
+      });
+    }
+    if (!value || typeof value !== "object") {
+      return value;
+    }
+    const copy = {};
+    Object.keys(value).forEach(function (key) {
+      if (key === "topicId") {
+        copy[key] = idMap[value[key]] || value[key];
+      } else if (key === "weakTopicIds" && Array.isArray(value[key])) {
+        copy[key] = value[key].map(function (id) {
+          return idMap[id] || id;
+        });
+      } else {
+        copy[key] = replaceTopicIds(value[key], idMap);
+      }
+    });
+    return copy;
+  }
+
   function mergeImportedBackup(currentState, validationResult) {
-    const current = currentState || {};
-    const importedData = validationResult.data;
+    let current = currentState || {};
+    let importedData = validationResult.data;
+    if (isNewInstall(current, importedData)) {
+      current = Object.assign({}, current, { labels: [], topics: [], labelTargets: {} });
+    }
+    const currentTopics = Array.isArray(current.topics) ? current.topics : [];
+    const idMap = matchTopicIds(currentTopics, importedData.topics);
+    if (Object.keys(idMap).length > 0) {
+      importedData = replaceTopicIds(importedData, idMap);
+      importedData.topics = importedData.topics.map(function (topic) {
+        return idMap[topic.id] ? Object.assign({}, topic, { id: idMap[topic.id] }) : topic;
+      });
+      // A topic nobody touched here takes what the backup says about it.
+      const joined = Object.create(null);
+      importedData.topics.forEach(function (topic) {
+        joined[topic.id] = topic;
+      });
+      const isJoined = Object.create(null);
+      Object.keys(idMap).forEach(function (id) {
+        isJoined[idMap[id]] = true;
+      });
+      current = Object.assign({}, current, {
+        topics: currentTopics.map(function (topic) {
+          return isJoined[topic.id] && !isTopicSetByHand(topic) ? joined[topic.id] : topic;
+        }),
+      });
+    }
     const sessionMerge = mergeSessions(
       current.sessions,
       importedData.sessions,
       validationResult.sessionMeta
     );
-    // "General" only stands in until there are real subjects, so an unused one makes way.
-    const mergedLabels = mergeLabels(
-      isStarterSubjectUnused(current) ? [] : current.labels,
-      importedData.labels
-    );
+    const mergedLabels = mergeLabels(current.labels, importedData.labels);
     const mergedExam = validationResult.hasExam
       ? importedData.exam
       : normalizeExam(current.exam);

@@ -5798,12 +5798,11 @@ body:not([data-ink]) .timer-actions[data-state="idle"] .btn-timer-primary { colo
   .syllabus-status-btn { flex: 1 1 auto; padding: 0 6px; font-size: 14px; white-space: nowrap; }
 }
 
-/* The top bar is a row of the map: the name in the subject column, the tabs as tiles above the topics */
+/* Top bar: name on the left, tabs in the centre, tools on the right */
 @media (min-width: 1024px) {
   :root { --top-nav-height: 68px; }
-  .top-nav-inner { grid-template-columns: 116px minmax(0, 1fr) 300px; gap: 0; }
-  .top-nav-links { display: flex; gap: 3px; margin: 0 44px 0 14px; }
-  .top-nav .nav-item { flex: 1; min-width: 0; height: 44px; background: var(--button-bg); color: var(--text); font-size: 16px; }
+  .top-nav-links { display: grid; grid-template-columns: repeat(4, 116px); gap: 3px; }
+  .top-nav .nav-item { height: 44px; padding: 0; background: var(--button-bg); color: var(--text); font-size: 16px; }
   .top-nav .nav-item:hover { background: var(--button-hover); }
   .top-nav .nav-item.is-active { background: var(--text); color: var(--bg); }
   .top-nav .nav-item:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }

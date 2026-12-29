@@ -5005,6 +5005,61 @@ describe("Planner", () => {
     expect(labelsAfter({ labels: ["History"] })).toEqual(["History", "Polity", "Economy"]);
   });
 
+  it("restores onto a map that was already started without doubling any topic", () => {
+    const pack = examPacks.getExamPackById("upsc");
+    const start = (at) => core.applyExamPackTopics([], pack, at).topics;
+    const old = start(now - 9e8).map((topic, index) =>
+      index === 1 ? { ...topic, status: "covered", updatedAt: now - 8e8 } : topic
+    );
+    old.push(core.normalizeTopic({ id: "own", subject: "Polity", name: "Local laws" }, now - 8e8));
+    const idOf = (list, index) => list[index].id;
+    const checked = core.validateAndMigrateBackup(
+      JSON.parse(
+        JSON.stringify(
+          core.buildBackupPayload({
+            goalMinutes: 60,
+            labels,
+            sessions: [session(60, { id: "old-1", topicId: idOf(old, 0) })],
+            topics: old,
+            planner: { items: [item({ topicId: idOf(old, 2) })] },
+            mockTests: [{ id: "m1", date: today, title: "Test", score: 80, maxScore: 200, weakTopicIds: [idOf(old, 0)] }],
+          })
+        )
+      )
+    );
+    expect(checked.valid).toBe(true);
+
+    // Only started: the backup takes over as it is.
+    const fresh = { labels, sessions: [], topics: start(now), labelTargets: { Polity: 60 } };
+    const taken = core.mergeImportedBackup(fresh, checked);
+    expect(taken.topics.map((topic) => topic.id)).toEqual(old.map((topic) => topic.id));
+
+    // Already studied here: topics are joined, and both histories stay.
+    const here = start(now);
+    here[3] = { ...here[3], status: "proficient", updatedAt: now };
+    const used = {
+      labels,
+      topics: here,
+      sessions: [session(30, { id: "new-1", topicId: idOf(here, 0) })],
+      planner: { items: [item({ id: "p2", topicId: idOf(here, 2) })] },
+    };
+    const merged = core.mergeImportedBackup(used, checked);
+    expect(merged.topics).toHaveLength(pack.topics.length + 1);
+    expect(new Set(merged.topics.map((topic) => topic.id)).size).toBe(merged.topics.length);
+    expect(merged.sessions.map((entry) => entry.topicId)).toEqual([idOf(here, 0), idOf(here, 0)]);
+    expect(core.getTopicMemory(merged.topics[0], merged.sessions, now).studiedMinutes).toBe(90);
+    expect(merged.planner.items.map((entry) => entry.topicId)).toEqual([idOf(here, 2), idOf(here, 2)]);
+    expect(merged.mockTests[0].weakTopicIds).toEqual([idOf(here, 0)]);
+    expect(merged.topics[1]).toMatchObject({ id: idOf(here, 1), status: "covered" });
+    expect(merged.topics[3].status).toBe("proficient");
+
+    // Restoring the same file again changes nothing, and the backup itself is not altered.
+    const again = core.mergeImportedBackup(merged, checked);
+    expect(again.topics).toEqual(merged.topics);
+    expect(again.sessions).toEqual(merged.sessions);
+    expect(checked.data.sessions[0].topicId).toBe(idOf(old, 0));
+  });
+
   it("shows subjects without topics on the map, in the student's order", () => {
     const map = core.buildSyllabusMap(topics, [], now, [], ["Sociology", "Economy", "Polity"]);
     expect(map.groups.slice(0, 3).map((group) => group.subject)).toEqual(["Sociology", "Economy", "Polity"]);
