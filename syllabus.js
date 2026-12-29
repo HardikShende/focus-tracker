@@ -195,46 +195,20 @@
     const titleBlock = document.createElement("div");
     titleBlock.className = "syllabus-title-block";
 
-    const titleCluster = document.createElement("div");
-    titleCluster.className = "syllabus-title-cluster";
-
-    const heading = document.createElement("h1");
+    const heading = el("h1", "map-days", "Subjects and topics");
     heading.id = "syllabus-heading";
-    heading.className = "view-title";
-    heading.textContent = "Subjects and topics";
-    titleCluster.appendChild(heading);
+    titleBlock.appendChild(heading);
 
-    const summary = document.createElement("span");
-    summary.id = "syllabus-coverage-summary";
-    summary.className = "syllabus-summary tabular-nums";
-    summary.textContent =
-      stats.covered +
-      stats.proficient +
-      " / " +
-      stats.total +
-      " covered · " +
-      stats.percentCovered +
-      "%";
-    titleCluster.appendChild(summary);
-    titleBlock.appendChild(titleCluster);
-
-    if (ctx.activePack && typeof ctx.activePack === "object") {
-      const packMeta = document.createElement("p");
+    const line = el("p", "map-line tabular-nums");
+    if (ctx.activePack && ctx.activePack.shortName) {
+      const packMeta = el("span", "", ctx.activePack.shortName + ", ");
       packMeta.id = "syllabus-pack-meta";
-      packMeta.className = "syllabus-pack-meta tabular-nums";
-      const parts = [];
-      if (ctx.activePack.shortName) {
-        parts.push(ctx.activePack.shortName);
-      }
-      if (ctx.activePack.pattern) {
-        parts.push(ctx.activePack.pattern);
-      }
-      if (ctx.activePack.typicalMonth) {
-        parts.push("Typical: " + ctx.activePack.typicalMonth);
-      }
-      packMeta.textContent = parts.join(" · ");
-      titleBlock.appendChild(packMeta);
+      line.appendChild(packMeta);
     }
+    const summary = el("span", "", stats.covered + stats.proficient + " of " + stats.total + " topics covered");
+    summary.id = "syllabus-coverage-summary";
+    line.appendChild(summary);
+    titleBlock.appendChild(line);
 
     header.appendChild(titleBlock);
 
@@ -280,7 +254,7 @@
     newSubject.maxLength = DFTCore.LIMITS.MAX_SUBJECT_LENGTH;
     newSubject.setAttribute("aria-label", "New subject");
     newSubject.setAttribute("autocomplete", "off");
-    const addSubject = el("button", "btn btn-primary btn-compact syllabus-add-btn", "Add subject");
+    const addSubject = el("button", "btn btn-secondary syllabus-add-btn", "Add subject");
     addSubject.type = "submit";
     subjectForm.appendChild(newSubject);
     subjectForm.appendChild(addSubject);
@@ -359,7 +333,7 @@
     const addBtn = document.createElement("button");
     addBtn.type = "submit";
     addBtn.id = "syllabus-add-btn";
-    addBtn.className = "btn btn-primary btn-compact syllabus-add-btn";
+    addBtn.className = "btn btn-secondary syllabus-add-btn";
     addBtn.textContent = "Add topic";
 
     const feedbackEl = document.createElement("p");
@@ -705,17 +679,6 @@
   function describeHours(memory) {
     const minutes = Math.round(memory.studiedMinutes);
     return (minutes < 60 ? minutes + " min" : formatHours(minutes)) + " of " + formatHours(memory.neededMinutes) + " hours";
-  }
-
-  // Why a topic is suggested, in one short line.
-  function describeNext(memory) {
-    if (memory.missed || memory.coverage >= 1) {
-      return describeMemory(memory);
-    }
-    if (memory.state === "new") {
-      return "Not started, about " + formatHours(memory.neededMinutes) + " hours";
-    }
-    return (memory.state === "fading" ? "Fading, " : "") + describeHours(memory);
   }
 
   // How a tile shows a topic: it fills with the hours studied, and the colour fades with
@@ -1073,8 +1036,18 @@
 
     function fillTopic(side) {
       const topic = selected.topic;
-      side.appendChild(el("p", "map-side-subject", topic.subject));
-      side.appendChild(el("h2", "map-side-title", topic.name));
+      const head = el("div", "topic-head");
+      const names = el("div", "");
+      names.appendChild(el("p", "map-side-subject", topic.subject));
+      names.appendChild(el("h2", "map-side-title", topic.name));
+      const close = mapButton("map-link topic-close", "×", function () {
+        mapState.selectedId = null;
+        redraw();
+      });
+      close.setAttribute("aria-label", "Close");
+      head.appendChild(names);
+      head.appendChild(close);
+      side.appendChild(head);
       const visits = selected.memory.visits;
       side.appendChild(
         el(
@@ -1113,23 +1086,17 @@
       );
       const links = el("div", "map-links");
       links.appendChild(
-        mapButton("map-link", "I studied this offline", function () {
+        mapButton("map-link is-wide", "I studied this offline", function () {
           ctx.onLogOffline(topic);
         })
       );
       if (selected.memory.coverage < 1) {
         links.appendChild(
-          mapButton("map-link", "I’ve finished this topic", function () {
+          mapButton("map-link is-wide", "I’ve finished this topic", function () {
             ctx.onSetKnown(topic.id, true);
           })
         );
       }
-      links.appendChild(
-        mapButton("map-link", "Close", function () {
-          mapState.selectedId = null;
-          redraw();
-        })
-      );
       side.appendChild(links);
     }
 
@@ -1353,7 +1320,7 @@
         : [];
       if (missed.length > 0) {
         actions.appendChild(
-          mapButton("map-link", "Move " + missed.length + " unfinished to today", function () {
+          mapButton("map-link is-wide", "Move " + missed.length + " unfinished to today", function () {
             ctx.onSavePlan(
               missed.reduce(function (items, item) {
                 return DFTCore.updatePlanItem(items, item.id, { date: todayDate });
@@ -1602,7 +1569,6 @@
     openPlanner: openPlanner,
     formatTime: formatTime,
     describeHours: describeHours,
-    describeNext: describeNext,
     paintMemory: paintMemory,
     renderMap: renderMap,
     render: render,

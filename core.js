@@ -2235,7 +2235,7 @@
           isFuture: isFuture,
           monthIndex: monthIndex,
           dayOfMonth: dayNum,
-          readout: monthNames[monthIndex] + " " + dayNum + " · " + fmtHours(seconds),
+          readout: dayNum + " " + monthNames[monthIndex] + ", " + fmtHours(seconds),
         });
       }
 
@@ -2286,8 +2286,8 @@
     const parts = dateString.split("-");
     const localDate = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 12, 0, 0, 0);
     const sameYear = localDate.getFullYear() === today.getFullYear();
-    const base = weekdays[localDate.getDay()] + " · " + months[localDate.getMonth()] + " " + localDate.getDate();
-    return sameYear ? base : base + ", " + localDate.getFullYear();
+    const base = weekdays[localDate.getDay()] + ", " + localDate.getDate() + " " + months[localDate.getMonth()];
+    return sameYear ? base : base + " " + localDate.getFullYear();
   }
 
   // Group stored sessions by date (newest first) with optional subject/date filtering and pagination.
@@ -2371,6 +2371,51 @@
   // 7-day subject breakdown: shows every label with logged time in the window
   // OR a weekly target set (even when 0m logged).
   // Sort: targeted labels first (lowest completion % first), then untargeted by logged time desc.
+  // The week as a map: one row per subject in the order of the syllabus, one number per day.
+  function getWeekGrid(sessions, labels, labelTargets, dates) {
+    const targets = labelTargets || {};
+    const rows = [];
+    const rowOf = Object.create(null);
+    const getRow = function (label) {
+      if (!rowOf[label]) {
+        rowOf[label] = {
+          label: label,
+          seconds: dates.map(function () {
+            return 0;
+          }),
+          total: 0,
+          targetSeconds: (targets[label] || 0) * 60,
+        };
+        rows.push(rowOf[label]);
+      }
+      return rowOf[label];
+    };
+    labels.forEach(getRow);
+    const dayTotals = dates.map(function () {
+      return 0;
+    });
+    sessions.forEach(function (session) {
+      const day = dates.indexOf(session.date);
+      if (day === -1 || !(session.durationSeconds > 0)) {
+        return;
+      }
+      const row = getRow(session.label);
+      row.seconds[day] += session.durationSeconds;
+      row.total += session.durationSeconds;
+      dayTotals[day] += session.durationSeconds;
+    });
+    return {
+      rows: rows.filter(function (row) {
+        return row.total > 0 || row.targetSeconds > 0;
+      }),
+      dayTotals: dayTotals,
+      // The longest stretch fills its tile. Two hours at least, so a short week stays honest.
+      fullSeconds: rows.reduce(function (most, row) {
+        return Math.max(most, Math.max.apply(null, row.seconds));
+      }, 2 * 3600),
+    };
+  }
+
   function calculateSubjectBreakdown(sessions, labels, labelTargets, dateStrings, referenceDate) {
     const allowedDates = Object.create(null);
     let maxWindowDate = "";
@@ -6943,6 +6988,7 @@
     formatStudyLogDateHeader: formatStudyLogDateHeader,
     groupSessionsForLog: groupSessionsForLog,
     calculateSubjectBreakdown: calculateSubjectBreakdown,
+    getWeekGrid: getWeekGrid,
     calculateModeSplit: calculateModeSplit,
     getLastNDaysDateStrings: getLastNDaysDateStrings,
     getElapsedWindowDays: getElapsedWindowDays,

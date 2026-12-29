@@ -145,7 +145,7 @@
             <button
               type="button"
               id="install-banner-button"
-              class="btn btn-primary btn-compact"
+              class="btn btn-secondary"
               aria-expanded="false"
               aria-controls="install-banner-guide"
             >Install</button>
@@ -334,38 +334,13 @@
 
               <!-- Physical Study Stamp Completion Debrief (Study Block & Stopwatch finish) -->
               <div id="block-complete-panel" class="block-complete-panel study-stamp" role="region" aria-label="Session logged" hidden>
-                <div id="stamp-tile" class="stamp-tile">
                 <div class="stamp-header">
-                  <span id="stamp-eyebrow" class="stamp-eyebrow">Session logged</span>
-                  <button type="button" id="block-complete-undo-button" class="stamp-undo-btn">
-                    Undo
-                  </button>
-                </div>
-
-                <div class="stamp-summary">
-                  <div class="stamp-subject-line">
-                    <div class="stamp-subject-row">
-                      <span id="stamp-subject-dot" class="subject-dot" aria-hidden="true" hidden></span>
-                      <span id="stamp-subject-name" class="stamp-subject-name"></span>
-                      <span id="stamp-mode-badge" class="session-mode-tag stamp-mode-badge" hidden></span>
-                    </div>
-                    <span id="stamp-streak" class="stamp-streak tabular-nums" hidden></span>
+                  <div class="stamp-words">
+                    <p id="stamp-eyebrow" class="stamp-eyebrow">Session logged</p>
+                    <h2 id="stamp-subject-name" class="stamp-subject-name"></h2>
+                    <p id="stamp-line" class="stamp-line tabular-nums"></p>
                   </div>
-
-                  <div id="stamp-duration" class="stamp-duration tabular-nums">0m</div>
-
-                  <div class="stamp-goal-wrap">
-                    <div class="stamp-goal-meta">
-                      <span>Daily goal</span>
-                      <span id="stamp-goal-ratio" class="tabular-nums">0 / 1h</span>
-                    </div>
-                    <div class="progress-track stamp-progress-track" aria-hidden="true">
-                      <div id="stamp-goal-fill" class="progress-fill"></div>
-                      <div id="stamp-goal-overtime-fill" class="progress-overtime-fill"></div>
-                    </div>
-                  </div>
-                </div>
-
+                  <button type="button" id="block-complete-undo-button" class="stamp-undo-btn">Undo</button>
                 </div>
 
                 <div class="stamp-confidence-group" role="group" aria-labelledby="stamp-confidence-label">
@@ -440,16 +415,17 @@
         <div class="view-inner view-inner-wide">
           <h1 id="insights-heading" class="visually-hidden">Progress</h1>
           <div class="insights-bar">
-          <!-- Insights Sub-Tabs (Overview | Revisions & Mocks | Study Log) -->
+          <!-- Four words, one question each. No boxes: navigation is words. -->
           <div id="insights-subtabs" class="insights-subtabs" role="tablist" aria-label="Insights sections">
-            <button type="button" class="mode-tab-btn insights-tab-btn" data-insights-tab="overview" role="tab" aria-selected="true" aria-controls="insights-tab-overview">Overview</button>
+            <button type="button" class="mode-tab-btn insights-tab-btn" data-insights-tab="overview" role="tab" aria-selected="true" aria-controls="insights-tab-overview">Syllabus</button>
+            <button type="button" class="mode-tab-btn insights-tab-btn" data-insights-tab="week" role="tab" aria-selected="false" aria-controls="insights-tab-week">Week</button>
             <button type="button" class="mode-tab-btn insights-tab-btn" data-insights-tab="revisions" role="tab" aria-selected="false" aria-controls="insights-tab-revisions">Mocks</button>
-            <button type="button" class="mode-tab-btn insights-tab-btn" data-insights-tab="log" role="tab" aria-selected="false" aria-controls="insights-tab-log">Study log</button>
+            <button type="button" class="mode-tab-btn insights-tab-btn" data-insights-tab="log" role="tab" aria-selected="false" aria-controls="insights-tab-log">Log</button>
           </div>
           <button type="button" id="share-button" class="map-link" hidden>Share</button>
           </div>
 
-          <!-- TAB 1: Overview -->
+          <!-- Syllabus: how much is covered, and will it be done in time? -->
           <div id="insights-tab-overview" class="insights-tab-panel" role="tabpanel">
             <!-- Like the map: the big number on the left, what to do about it on the right. -->
             <div class="progress-top">
@@ -479,45 +455,18 @@
             </section>
             </div>
 
-            <section id="insights-kpi-grid" class="week-section" aria-labelledby="week-heading">
-              <div>
-                <div class="panel-header"><h2 id="week-heading" class="panel-title">Last 7 days</h2></div>
-                <p class="week-line tabular-nums"><strong id="stat-week-total">0h</strong><span id="stat-week-sessions"></span><span id="stat-week-average"></span><span id="stat-streak"></span></p>
-              </div>
-            <div class="progress-columns">
-            <!-- Daily Trend (7 days) -->
-            <section id="chart-panel" class="panel chart-panel" aria-labelledby="chart-heading">
-              <div class="panel-header chart-panel-header">
-                <h3 id="chart-heading" class="visually-hidden">By day</h3>
-                <div class="chart-header-meta">
-                  <span id="chart-tooltip" class="chart-tooltip tabular-nums" aria-live="polite" hidden></span>
-                  <span id="chart-goal-note" class="panel-meta tabular-nums">Goal 1h</span>
-                </div>
-              </div>
-              <div id="weekly-chart-container" class="weekly-chart-container">
-                <!-- Plain SVG bar chart built safely in app.js -->
-              </div>
-              <p id="weekly-empty-note" class="empty-inline" hidden>
-                No sessions yet
-              </p>
-            </section>
+          </div>
 
-            <!-- Subject Targets (7 days) -->
-            <section id="subject-breakdown-panel" class="panel subject-breakdown-panel" aria-labelledby="subjects-heading" hidden>
-              <div class="panel-header">
-                <h3 id="subjects-heading" class="visually-hidden">By subject</h3>
-              </div>
-              <ul id="subject-breakdown-list" class="subject-breakdown-list" aria-label="7-day subject targets">
-                <!-- Populated by app.js -->
-              </ul>
+          <!-- Week: the last 7 days as a map, subjects down and days across -->
+          <div id="insights-tab-week" class="insights-tab-panel" role="tabpanel" hidden>
+            <div class="progress-top">
+            <div class="progress-main week-main">
+            <section id="week-panel" aria-labelledby="stat-week-total">
+              <h2 id="stat-week-total" class="map-days tabular-nums">0m</h2>
+              <p class="map-line week-line tabular-nums"><span id="stat-week-average"></span><span id="stat-week-sessions"></span><span id="stat-streak"></span></p>
+              <div id="week-grid" class="week-grid"></div>
+              <div id="day-detail" class="day-detail" aria-live="polite" hidden></div>
             </section>
-
-            </div>
-            </section>
-
-            <details id="progress-more" class="progress-more" hidden>
-            <summary>Every day, and how you studied</summary>
-            <div class="progress-more-body">
             <!-- One dot per day, up to 38 weeks -->
             <section id="heatmap-panel" class="panel heatmap-panel" aria-labelledby="heatmap-heading">
               <div class="panel-header heatmap-panel-header">
@@ -532,29 +481,23 @@
                 </div>
               </div>
               <p class="heat-note">A bigger dot is a longer day. Its colour is the subject you studied most. Tap one to see what you did.</p>
-              <div id="day-detail" class="day-detail" aria-live="polite" hidden></div>
             </section>
-
-            <!-- Study Balance (7 days, hidden when no modes logged) -->
+            </div>
+            <!-- Learn, Revise and Practice over the same 7 days -->
             <section id="session-modes-panel" class="panel session-modes-panel" aria-labelledby="modes-heading" hidden>
-              <div class="panel-header">
-                <h2 id="modes-heading" class="panel-title">How you studied</h2>
-                <span class="panel-meta">Last 7 days</span>
-              </div>
+              <div class="panel-header"><h2 id="modes-heading" class="panel-title">How you studied</h2></div>
               <p id="session-modes-summary" class="week-line"></p>
               <div id="session-modes-bar" class="mode-rows"></div>
             </section>
             </div>
-            </details>
+
           </div>
 
-          <!-- TAB 2: Revisions & Mocks -->
+          <!-- Mocks: are the scores going up? -->
           <div id="insights-tab-revisions" class="insights-tab-panel" role="tabpanel" hidden>
             <!-- Mock Tests Score Tracker & Trend Chart -->
             <section id="mock-tests-panel" class="panel mock-tests-panel" aria-labelledby="mock-tests-heading">
-              <div class="panel-header mock-tests-header">
-                <h2 id="mock-tests-heading" class="panel-title">Mock tests</h2>
-              </div>
+              <h2 id="mock-tests-heading" class="visually-hidden">Mock tests</h2>
               <div class="mock-controls">
                 <button type="button" id="log-mock-button" class="btn btn-secondary btn-compact">Log a mock</button>
                 <div class="mode-selector" role="group" aria-label="Paper">
@@ -562,10 +505,13 @@
                   <button type="button" class="mode-btn" data-mock-view="csat" aria-pressed="false">CSAT</button>
                 </div>
               </div>
-              <p id="mock-tests-empty" class="mock-empty-line"></p>
+              <div id="mock-tests-empty" hidden>
+                <p class="map-days">0 mocks</p>
+                <p id="mock-empty-line" class="map-line"></p>
+              </div>
               <div id="mock-tests-content" class="mock-tests-content" hidden>
-                <p id="mock-stat-latest" class="week-total tabular-nums">0%</p>
-                <p class="week-line tabular-nums"><span id="mock-stat-line"></span><span id="mock-stat-trend"></span><span id="mock-stat-avg"></span><span id="mock-stat-best"></span></p>
+                <p id="mock-stat-latest" class="map-days tabular-nums">0%</p>
+                <p class="map-line week-line tabular-nums"><span id="mock-stat-line"></span><span id="mock-stat-trend"></span><span id="mock-stat-avg"></span><span id="mock-stat-best"></span></p>
                 <div id="mock-chart-wrap" class="mock-chart-wrap" hidden>
                   <div class="mock-chart-meta">
                     <span id="mock-chart-tooltip" class="chart-tooltip tabular-nums" aria-live="polite" hidden></span>
@@ -579,15 +525,13 @@
 
           </div>
 
-          <!-- TAB 3: Study Log -->
+          <!-- Log: every session -->
           <div id="insights-tab-log" class="insights-tab-panel" role="tabpanel" hidden>
             <!-- Full Study Log & Session Notes -->
             <section id="study-log-panel" class="panel study-log-panel" aria-labelledby="study-log-heading">
-              <div class="panel-header study-log-header">
-                <div class="study-log-title-group">
-                  <h2 id="study-log-heading" class="panel-title">Study log</h2>
-                  <span id="study-log-count" class="panel-meta tabular-nums">0 sessions</span>
-                </div>
+              <div class="study-log-head">
+                <h2 id="study-log-heading" class="map-days tabular-nums">0m</h2>
+                <p id="study-log-count" class="map-line tabular-nums"></p>
               </div>
               <div class="study-log-controls">
                 <button type="button" id="log-session-button" class="btn btn-secondary btn-compact">
@@ -832,6 +776,8 @@
             </div>
                 </div>
               </section>
+            </div>
+            <div class="settings-column settings-more">
               <section class="settings-section" aria-labelledby="settings-data">
                 <div class="settings-section-header">
                   <h2 id="settings-data" class="settings-section-heading">Your data</h2>
@@ -870,6 +816,7 @@
               </button>
             </div>
             <p id="backup-feedback" class="feedback-line setting-feedback" aria-live="polite"></p>
+            <p id="storage-backup-status" class="storage-backup-status tabular-nums">Saved on this device. Last backup: never.</p>
                 </div>
               </section>
               <section class="settings-section" aria-labelledby="settings-help">
@@ -900,7 +847,6 @@
               </section>
             </div>
           </div>
-          <p id="storage-backup-status" class="storage-backup-status tabular-nums">Saved on this device. Last backup: never.</p>
         </div>
       </section>
     </div>
@@ -1019,7 +965,7 @@
             <input type="time" id="manual-session-time" class="text-input tabular-nums">
           </label>
           <label class="custom-field">
-            <span class="custom-field-label">Duration (min)</span>
+            <span class="custom-field-label">Minutes</span>
             <input
               type="number"
               id="manual-session-minutes"

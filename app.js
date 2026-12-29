@@ -111,18 +111,11 @@ const elements = {
   blockCompletePanel: document.getElementById("block-complete-panel"),
   manualTopicField: document.getElementById("manual-topic-field"),
   manualSessionTopic: document.getElementById("manual-session-topic"),
-  stampTile: document.getElementById("stamp-tile"),
   stampMemoryLine: document.getElementById("stamp-memory-line"),
+  stampLine: document.getElementById("stamp-line"),
   stampEyebrow: document.getElementById("stamp-eyebrow"),
-  stampStreak: document.getElementById("stamp-streak"),
-  stampSubjectDot: document.getElementById("stamp-subject-dot"),
   stampSubjectName: document.getElementById("stamp-subject-name"),
-  stampModeBadge: document.getElementById("stamp-mode-badge"),
   stampConfidenceButtons: document.querySelectorAll("[data-confidence]"),
-  stampDuration: document.getElementById("stamp-duration"),
-  stampGoalRatio: document.getElementById("stamp-goal-ratio"),
-  stampGoalFill: document.getElementById("stamp-goal-fill"),
-  stampGoalOvertimeFill: document.getElementById("stamp-goal-overtime-fill"),
   stampBreakButtons: document.querySelectorAll("[data-break-minutes]"),
   blockCompleteUndoButton: document.getElementById("block-complete-undo-button"),
   blockCompleteDoneButton: document.getElementById("block-complete-done-button"),
@@ -141,6 +134,7 @@ const elements = {
   insightsTabButtons: document.querySelectorAll("[data-insights-tab]"),
   insightsTabPanels: {
     overview: document.getElementById("insights-tab-overview"),
+    week: document.getElementById("insights-tab-week"),
     revisions: document.getElementById("insights-tab-revisions"),
     log: document.getElementById("insights-tab-log"),
   },
@@ -153,11 +147,11 @@ const elements = {
   coverageLine: document.getElementById("coverage-line"),
   coverageVerdict: document.getElementById("coverage-verdict"),
   coverageChart: document.getElementById("coverage-chart"),
-  insightsKpiGrid: document.getElementById("insights-kpi-grid"),
+  weekPanel: document.getElementById("week-panel"),
+  weekGrid: document.getElementById("week-grid"),
+  studyLogControls: document.querySelector(".study-log-controls"),
+  studyLogHeading: document.getElementById("study-log-heading"),
   heatmapPanel: document.getElementById("heatmap-panel"),
-  progressMore: document.getElementById("progress-more"),
-  chartPanel: document.getElementById("chart-panel"),
-  chartTooltip: document.getElementById("chart-tooltip"),
   logSessionButton: document.getElementById("log-session-button"),
   statWeekTotal: document.getElementById("stat-week-total"),
   statWeekSessions: document.getElementById("stat-week-sessions"),
@@ -182,15 +176,11 @@ const elements = {
   heatmapReadout: document.getElementById("heatmap-readout"),
   heatmapScroll: document.getElementById("heatmap-scroll"),
   heatmapContainer: document.getElementById("heatmap-container"),
-  subjectBreakdownPanel: document.getElementById("subject-breakdown-panel"),
-  subjectBreakdownList: document.getElementById("subject-breakdown-list"),
   sessionModesPanel: document.getElementById("session-modes-panel"),
   sessionModesBar: document.getElementById("session-modes-bar"),
-  chartGoalNote: document.getElementById("chart-goal-note"),
-  weeklyChartContainer: document.getElementById("weekly-chart-container"),
-  weeklyEmptyNote: document.getElementById("weekly-empty-note"),
   logMockButton: document.getElementById("log-mock-button"),
   mockTestsEmpty: document.getElementById("mock-tests-empty"),
+  mockEmptyLine: document.getElementById("mock-empty-line"),
   mockTestsContent: document.getElementById("mock-tests-content"),
   mockStatLatest: document.getElementById("mock-stat-latest"),
   mockStatBest: document.getElementById("mock-stat-best"),
@@ -1703,12 +1693,12 @@ function getChartDayLabel(dateString, isToday) {
   return {
     weekday: isToday ? "Today" : weekdayNames[localDate.getDay()],
     dayNumber: String(Number(parts[2])),
-    fullDate: localDate.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }),
+    fullDate: localDate.toLocaleDateString("en-GB", { weekday: "short", month: "short", day: "numeric" }),
   };
 }
 
 function formatFriendlyDate(date) {
-  return date.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+  return date.toLocaleDateString("en-GB", { weekday: "short", month: "short", day: "numeric" });
 }
 
 function formatTargetDateReadable(dateString) {
@@ -2469,7 +2459,7 @@ function undoBlockComplete() {
   }
 
   renderAll();
-  showToast("Undid " + stamp.label + " · " + Core.fmtSessionDur(stamp.durationSeconds), {
+  showToast("Undid " + stamp.label + ", " + Core.fmtSessionDur(stamp.durationSeconds), {
     durationMs: TOAST_INFO_DURATION_MS,
   });
 }
@@ -2516,7 +2506,7 @@ function deleteSession(sessionId) {
   persistSessionDelete(sessionId);
   renderAll();
 
-  showToast("Deleted " + deletedSession.label + " · " + Core.fmtSessionDur(deletedSession.durationSeconds), {
+  showToast("Deleted " + deletedSession.label + ", " + Core.fmtSessionDur(deletedSession.durationSeconds), {
     durationMs: TOAST_UNDO_DURATION_MS,
     onUndo: function () {
       const alreadyExists = state.sessions.some(function (session) {
@@ -2819,7 +2809,7 @@ function updateLabelTarget(labelName, rawHours, inputElement) {
   renderPlanLead();
   renderSequenceBuilder();
   if (state.currentView === "insights") {
-    renderSubjectBreakdown();
+    renderWeekGrid();
   }
   return true;
 }
@@ -3802,7 +3792,7 @@ function submitManualSessionForm(event) {
     closeSessionDialog();
     renderAll();
     showToast(
-      "Updated " + updatedResult.session.label + " · " + Core.fmtSessionDur(updatedResult.session.durationSeconds),
+      "Updated " + updatedResult.session.label + ", " + Core.fmtSessionDur(updatedResult.session.durationSeconds),
       { durationMs: TOAST_INFO_DURATION_MS }
     );
     return;
@@ -3825,7 +3815,7 @@ function submitManualSessionForm(event) {
   renderAll();
   maybeRequestPersistentStorage();
   showToast(
-    "Logged " + createdResult.session.label + " · " + Core.fmtSessionDur(createdResult.session.durationSeconds),
+    "Logged " + createdResult.session.label + ", " + Core.fmtSessionDur(createdResult.session.durationSeconds),
     { durationMs: TOAST_INFO_DURATION_MS }
   );
 }
@@ -4630,7 +4620,7 @@ function createHoursBar(labelText, targetInput) {
   bar.className = "hours-bar";
   bar.min = "0";
   bar.max = String(HOURS_BAR_MAX);
-  bar.step = "1";
+  bar.step = "0.5";
   bar.setAttribute("aria-label", "Weekly hours for " + labelText);
   const showHours = function (hours) {
     const shown = Math.min(HOURS_BAR_MAX, Number(hours) || 0);
@@ -5080,48 +5070,18 @@ function renderTimerControls() {
 
   if (isComplete) {
     const stamp = state.blockComplete;
-    const ink = Core.getSubjectInk(stamp.label, state.labels);
     elements.stampEyebrow.textContent =
       stamp.kind === "block" ? "Round done" : "Session logged";
-    elements.stampSubjectDot.setAttribute("data-ink", ink.id);
     renderStampTopic(stamp);
-
-    if (elements.stampModeBadge) {
-      elements.stampModeBadge.textContent = "";
-      elements.stampModeBadge.hidden = true;
-    }
     renderStampEditControls();
 
-    elements.stampDuration.textContent = Core.fmtSessionDur(stamp.durationSeconds);
-
-    const todayLogged = getTodayLoggedSeconds(getLocalDateString(new Date()));
-    const goalSeconds = state.goalMinutes * 60;
-    const goalProgress = Core.calculateDailyGoalRingProgress(
-      todayLogged * 1000,
-      0,
-      goalSeconds * 1000
-    );
-    elements.stampGoalRatio.textContent = Core.fmtRatio(todayLogged, goalSeconds);
-    elements.stampGoalFill.style.width = (goalProgress.baseFraction * 100).toFixed(1) + "%";
-    elements.stampGoalOvertimeFill.style.width =
-      (goalProgress.isOvertime ? goalProgress.overtimeFraction * 100 : 0).toFixed(1) + "%";
-
-    const streakInfo = Core.getStreakInfo(state.sessions, {
+    const streak = Core.getStreakInfo(state.sessions, {
       minMinutes: Core.STREAK_MIN_MINUTES,
       referenceDate: new Date(),
-    });
-    if (streakInfo.streak >= 1) {
-      elements.stampStreak.textContent = streakInfo.streak + "d streak";
-      elements.stampStreak.hidden = false;
-    } else {
-      elements.stampStreak.textContent = "";
-      elements.stampStreak.hidden = true;
-    }
-
-    for (let i = 0; i < elements.stampBreakButtons.length; i += 1) {
-      elements.stampBreakButtons[i].classList.remove("is-recommended");
-    }
-
+    }).streak;
+    elements.stampLine.textContent =
+      Core.fmtSessionDur(stamp.durationSeconds) + " logged" +
+      (streak >= 2 ? ". " + streak + " days in a row." : "");
     return;
   }
 
@@ -5425,9 +5385,13 @@ function renderKpiCards() {
 
   elements.statWeekTotal.textContent = Core.fmtHours(weekTotalSeconds);
   elements.statWeekSessions.textContent = weekSplit.hasOffline
-    ? Core.fmtHours(weekSplit.timedSeconds) + " timed, " + Core.fmtHours(weekSplit.offlineSeconds) + " offline"
+    ? Core.fmtHours(weekSplit.offlineSeconds) + " of it offline"
     : formatSessionCount(weekSessionCount);
-  elements.statWeekAverage.textContent = dailyAverage.label + " a day on average";
+  elements.statWeekAverage.textContent = "in the last 7 days, " + dailyAverage.label + " a day";
+  if (weekTotalSeconds === 0) {
+    elements.statWeekSessions.textContent = "";
+    elements.statWeekAverage.textContent = "studied in the last 7 days";
+  }
   const days = streakInfo.streak + (streakInfo.streak === 1 ? " day" : " days") + " in a row";
   elements.statStreak.classList.toggle("is-at-risk", streakInfo.atRiskToday);
   elements.statStreak.textContent = streakInfo.streak === 0
@@ -5441,7 +5405,7 @@ function getTrailingHeatmapWeeksCount() {
   const isMobile = window.innerWidth <= 640;
   const isDesktop = window.innerWidth >= 1024;
   state.lastHeatmapBucket = isMobile ? "mobile" : isDesktop ? "desktop-lg" : "desktop";
-  const baseWeeks = isMobile ? 13 : isDesktop ? 34 : 18;
+  const baseWeeks = isMobile ? 13 : isDesktop ? 26 : 18;
   const fullNeeded = Core.getHeatmapWeeksCount(state.sessions, new Date());
   if (fullNeeded <= Core.HEATMAP_DEFAULT_WEEKS) {
     // Check if any session actually falls older than baseWeeks so empty months aren't shown.
@@ -5476,27 +5440,28 @@ function renderAttention() {
   elements.attentionList.textContent = "";
   tiles.forEach(function (tile) {
     const item = document.createElement("li");
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "attention-btn";
-    button.setAttribute("data-ink", Core.getSubjectInk(tile.topic.subject, state.labels).id);
-    const words = document.createElement("span");
-    words.className = "attention-words";
+    item.className = "plan-row";
+    item.setAttribute("data-ink", Core.getSubjectInk(tile.topic.subject, state.labels).id);
+    const words = document.createElement("div");
+    words.className = "plan-words";
     const name = document.createElement("strong");
     name.textContent = tile.topic.name;
     const reason = document.createElement("span");
     reason.textContent = tile.untouchedMinutes
-      ? tile.topic.subject + " not started, " + Math.round(tile.untouchedMinutes / 60) + " hours to cover"
-      : tile.topic.subject + ". " + window.DFTSyllabus.describeNext(tile.memory);
+      ? tile.topic.subject + " not started, " + Math.round(tile.untouchedMinutes / 60) + "h to cover"
+      : tile.memory.missed
+        ? tile.topic.subject + ", wrong in a mock"
+        : tile.topic.subject + ", fading";
     words.append(name, reason);
-    const go = document.createElement("span");
-    go.className = "attention-go";
-    go.textContent = "Study";
-    button.append(words, go);
-    button.addEventListener("click", function () {
+    const start = document.createElement("button");
+    start.type = "button";
+    start.className = "plan-start";
+    start.textContent = "Start";
+    start.setAttribute("aria-label", "Start " + tile.topic.name);
+    start.addEventListener("click", function () {
       startTopicSession(tile.topic.id);
     });
-    item.appendChild(button);
+    item.append(words, start);
     elements.attentionList.appendChild(item);
   });
 }
@@ -5520,11 +5485,11 @@ function selectDay(dateString, panel) {
   state.selectedDay = state.selectedDay === dateString ? "" : dateString;
   panel.appendChild(elements.dayDetail);
   renderHeatmap();
-  renderWeeklyChart();
+  renderWeekGrid();
   renderDayDetail();
 }
 
-// What was studied on the day picked in the chart or the dots.
+// What was studied on the day picked in the week or the dots.
 function renderDayDetail() {
   const box = elements.dayDetail;
   box.textContent = "";
@@ -5686,90 +5651,81 @@ function renderHeatmap() {
   });
 }
 
-function renderSubjectBreakdown() {
-  const dateStrings = getLastSevenDateStrings();
-  const rows = Core.calculateSubjectBreakdown(
-    state.sessions,
-    state.labels,
-    state.labelTargets,
-    dateStrings,
-    new Date()
-  );
+// The last 7 days, drawn like the map: a tile fills with the time a subject got that day.
+function renderWeekGrid() {
+  const dates = getLastSevenDateStrings();
+  const week = Core.getWeekGrid(state.sessions, state.labels, state.labelTargets, dates);
+  const goalSeconds = state.goalMinutes * 60;
+  const focused = document.activeElement;
+  const focusedDate = elements.weekGrid.contains(focused) ? focused.getAttribute("data-date") : null;
+  const grid = elements.weekGrid;
+  const add = function (parent, tag, className, text) {
+    const node = document.createElement(tag);
+    node.className = className;
+    node.textContent = text || "";
+    parent.appendChild(node);
+    return node;
+  };
+  const isWide = window.matchMedia("(min-width: 1024px)").matches;
+  const format = isWide ? Core.fmtHours : Core.fmtCompactHours;
+  const toggleDay = function (date) {
+    selectDay(date, elements.weekPanel);
+  };
+  grid.textContent = "";
+  grid.classList.toggle("has-pick", dates.includes(state.selectedDay));
 
-  if (rows.length === 0) {
-    elements.subjectBreakdownList.textContent = "";
-    elements.subjectBreakdownPanel.hidden = true;
-    return;
-  }
-
-  let maxUntargetedSeconds = 1;
-  for (let i = 0; i < rows.length; i += 1) {
-    if (!rows[i].hasTarget && rows[i].loggedSeconds > maxUntargetedSeconds) {
-      maxUntargetedSeconds = rows[i].loggedSeconds;
+  const head = add(grid, "div", "week-row week-head");
+  add(head, "span", "week-goal", "Goal " + Core.fmtHours(goalSeconds) + " a day");
+  const days = add(head, "div", "week-cells");
+  dates.forEach(function (date, day) {
+    const isToday = day === dates.length - 1;
+    const label = getChartDayLabel(date, isToday);
+    const seconds = week.dayTotals[day];
+    const button = add(days, "button", "week-day");
+    button.type = "button";
+    button.setAttribute("data-date", date);
+    button.setAttribute("aria-pressed", state.selectedDay === date ? "true" : "false");
+    button.setAttribute("aria-label", label.fullDate + ", " + Core.fmtHours(seconds));
+    button.classList.toggle("is-reached", seconds >= goalSeconds);
+    add(button, "span", "week-day-name", label.weekday);
+    add(button, "strong", "week-day-total tabular-nums", seconds > 0 ? format(seconds) : "–");
+    button.addEventListener("click", function () {
+      toggleDay(date);
+    });
+    if (date === focusedDate) {
+      window.requestAnimationFrame(function () {
+        button.focus();
+      });
     }
-  }
+  });
 
-  elements.subjectBreakdownList.textContent = "";
-  for (let i = 0; i < rows.length; i += 1) {
-    const entry = rows[i];
-    const li = document.createElement("li");
-    li.className = "subject-row";
-
-    const meta = document.createElement("div");
-    meta.className = "subject-row-meta";
-
-    const nameWrap = document.createElement("div");
-    nameWrap.className = "subject-name-wrap";
-
-    nameWrap.appendChild(createSubjectDot(entry.label));
-
-    const nameEl = document.createElement("span");
-    nameEl.className = "subject-name";
-    nameEl.textContent = entry.label;
-    nameWrap.appendChild(nameEl);
-
-    const valueEl = document.createElement("span");
-    valueEl.className = "subject-value tabular-nums";
-    if (entry.hasTarget) {
-      const loggedStr =
-        Math.floor(Math.max(0, entry.loggedSeconds) / 60) <= 0
-          ? "0"
-          : Core.fmtHours(entry.loggedSeconds);
-      const targetStr = Core.fmtHours(entry.targetSeconds);
-      const strong = document.createElement("strong");
-      strong.textContent = loggedStr;
-      valueEl.appendChild(strong);
-      valueEl.appendChild(document.createTextNode(" / " + targetStr));
-    } else {
-      valueEl.textContent = Core.fmtHours(entry.loggedSeconds);
+  week.rows.forEach(function (row) {
+    const line = add(grid, "div", "week-row");
+    line.setAttribute("data-ink", Core.getSubjectInk(row.label, state.labels).id);
+    add(line, "span", "week-subject", row.label);
+    const cells = add(line, "div", "week-cells");
+    cells.setAttribute("aria-hidden", "true"); // The day buttons and the totals say it in words.
+    row.seconds.forEach(function (seconds, day) {
+      const cell = add(cells, "span", "week-cell tabular-nums");
+      cell.style.setProperty("--filled", (seconds / week.fullSeconds) * 100 + "%");
+      cell.classList.toggle("is-picked", state.selectedDay === dates[day]);
+      if (seconds > 0) {
+        cell.title = row.label + ", " + Core.fmtHours(seconds);
+        add(cell, "span", "", format(seconds));
+      }
+      cell.addEventListener("click", function () {
+        toggleDay(dates[day]);
+      });
+    });
+    const total = add(line, "span", "week-total-time tabular-nums");
+    add(total, "strong", "", row.total > 0 ? Core.fmtHours(row.total) : "0");
+    if (row.targetSeconds > 0) {
+      total.append(" of " + Core.fmtHours(row.targetSeconds));
     }
-
-    meta.appendChild(nameWrap);
-    meta.appendChild(valueEl);
-
-    const track = document.createElement("div");
-    track.className = "subject-track";
-    const fill = document.createElement("div");
-    const widthPercent = entry.hasTarget
-      ? entry.progressPercent
-      : Math.max(2, Math.round((entry.loggedSeconds / maxUntargetedSeconds) * 100));
-    const ink = Core.getSubjectInk(entry.label, state.labels);
-    fill.setAttribute("data-ink", ink.id);
-    fill.className = entry.hasTarget
-      ? "subject-fill is-targeted"
-      : "subject-fill is-untargeted";
-    fill.style.width = (entry.loggedSeconds > 0 ? Math.max(2, widthPercent) : 0) + "%";
-    track.appendChild(fill);
-
-    li.appendChild(meta);
-    li.appendChild(track);
-    elements.subjectBreakdownList.appendChild(li);
-  }
-
-  elements.subjectBreakdownPanel.hidden = false;
+  });
 }
 
-// One row per kind of study. Length is time, and the colours are the subjects in it.
+// One line per kind of study. It is no subject, so it is ink and not a colour.
 function renderSessionModes() {
   const dateStrings = getLastSevenDateStrings();
   const split = Core.calculateModeSplit(state.sessions, dateStrings);
@@ -5785,37 +5741,19 @@ function renderSessionModes() {
   elements.sessionModesSummary.textContent = describeModeSplit(split.entries);
 
   split.entries.forEach(function (entry) {
-    const totals = Object.create(null);
-    state.sessions.forEach(function (session) {
-      const mode = Core.normalizeSessionMode(session.mode) || "untagged";
-      if (mode === entry.mode && dateStrings.includes(session.date)) {
-        totals[session.label] = (totals[session.label] || 0) + session.durationSeconds;
-      }
-    });
-
     const row = document.createElement("div");
     row.className = "mode-row";
     const name = document.createElement("span");
-    name.className = "mode-row-name";
     name.textContent = entry.label;
-    const track = document.createElement("span");
-    track.className = "mode-row-track";
-    Object.keys(totals)
-      .sort(function (a, b) {
-        return totals[b] - totals[a];
-      })
-      .forEach(function (label) {
-        const part = document.createElement("span");
-        part.className = "mode-row-part";
-        part.setAttribute("data-ink", Core.getSubjectInk(label, state.labels).id);
-        part.style.width = (totals[label] / longest) * 100 + "%";
-        part.title = label + ", " + Core.fmtHours(totals[label]);
-        track.appendChild(part);
-      });
     const time = document.createElement("span");
     time.className = "mode-row-time tabular-nums";
     time.textContent = entry.seconds > 0 ? Core.fmtHours(entry.seconds) : "None";
-    row.append(name, track, time);
+    const track = document.createElement("span");
+    track.className = "mode-row-track";
+    const fill = document.createElement("span");
+    fill.style.width = (entry.seconds / longest) * 100 + "%";
+    track.appendChild(fill);
+    row.append(name, time, track);
     elements.sessionModesBar.appendChild(row);
   });
 }
@@ -5840,207 +5778,6 @@ function describeModeSplit(entries) {
     practice: "Mostly practice this week.",
   };
   return lines[top.mode] || "";
-}
-
-function renderWeeklyChart() {
-  const dateStrings = getLastSevenDateStrings();
-  const totalsByDate = Core.groupSecondsByDate(state.sessions);
-  const goalSeconds = state.goalMinutes * 60;
-  const goalLabel = "Goal " + Core.fmtHours(goalSeconds);
-
-  let maxSeconds = 0;
-  const entries = [];
-  for (let i = 0; i < dateStrings.length; i += 1) {
-    const dateString = dateStrings[i];
-    const seconds = totalsByDate[dateString] || 0;
-    const isToday = i === dateStrings.length - 1;
-    entries.push({
-      dateString: dateString,
-      seconds: seconds,
-      isToday: isToday,
-      labelInfo: getChartDayLabel(dateString, isToday),
-    });
-    if (seconds > maxSeconds) {
-      maxSeconds = seconds;
-    }
-  }
-
-  elements.chartGoalNote.textContent = goalLabel;
-  elements.weeklyEmptyNote.hidden = maxSeconds > 0;
-
-  const containerWidth = Math.max(280, Math.round(elements.weeklyChartContainer.clientWidth || 320));
-  const chartHeight = containerWidth >= 480 ? 300 : 220;
-  const padTop = 24;
-  const padBottom = 46;
-  const padSide = 4;
-  const plotWidth = containerWidth - padSide * 2;
-  const plotHeight = chartHeight - padTop - padBottom;
-  const slotWidth = plotWidth / 7;
-  const barWidth = Math.min(64, Math.max(20, Math.round(slotWidth * 0.62)));
-  const baselineY = padTop + plotHeight;
-  const scaleMax = Math.max(maxSeconds, goalSeconds, 60);
-
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("class", "weekly-chart-svg");
-  svg.setAttribute("viewBox", "0 0 " + containerWidth + " " + chartHeight);
-  svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "Daily trend over the last 7 days");
-
-  const baseLine = document.createElementNS(SVG_NS, "line");
-  baseLine.setAttribute("class", "chart-grid-line");
-  baseLine.setAttribute("x1", String(padSide));
-  baseLine.setAttribute("y1", String(baselineY));
-  baseLine.setAttribute("x2", String(containerWidth - padSide));
-  baseLine.setAttribute("y2", String(baselineY));
-  svg.appendChild(baseLine);
-
-  const goalY = baselineY - (goalSeconds / scaleMax) * plotHeight;
-  const showInlineGoalLabel = goalY >= padTop - 4 && goalY < baselineY - 8;
-  if (showInlineGoalLabel) {
-    const goalLine = document.createElementNS(SVG_NS, "line");
-    goalLine.setAttribute("class", "chart-goal-line");
-    goalLine.setAttribute("x1", String(padSide));
-    goalLine.setAttribute("y1", String(goalY.toFixed(1)));
-    goalLine.setAttribute("x2", String(containerWidth - padSide));
-    goalLine.setAttribute("y2", String(goalY.toFixed(1)));
-    svg.appendChild(goalLine);
-  }
-
-  let selectedTooltipText = "";
-
-  for (let i = 0; i < entries.length; i += 1) {
-    const entry = entries[i];
-    const centerX = padSide + slotWidth * i + slotWidth / 2;
-    const barX = centerX - barWidth / 2;
-    const rawHeight = (entry.seconds / scaleMax) * plotHeight;
-    const barHeight = entry.seconds > 0 ? Math.max(4, rawHeight) : 2;
-    const barY = baselineY - barHeight;
-    const readoutText = entry.labelInfo.fullDate + ", " + Core.fmtHours(entry.seconds);
-    const isSelected = state.selectedDay === entry.dateString;
-
-    const group = document.createElementNS(SVG_NS, "g");
-    group.setAttribute("class", isSelected ? "chart-bar-group is-selected" : "chart-bar-group");
-    group.setAttribute("tabindex", "0");
-    group.setAttribute("role", "button");
-    group.setAttribute("data-date", entry.dateString);
-    group.setAttribute("aria-label", readoutText);
-
-    const tooltip = document.createElementNS(SVG_NS, "title");
-    tooltip.textContent = readoutText;
-    group.appendChild(tooltip);
-
-    // Full-slot transparent hit target so small/zero bars remain easy to tap on touch screens.
-    const hitRect = document.createElementNS(SVG_NS, "rect");
-    hitRect.setAttribute("class", "chart-bar-hit");
-    hitRect.setAttribute("x", String((padSide + slotWidth * i).toFixed(1)));
-    hitRect.setAttribute("y", String(padTop));
-    hitRect.setAttribute("width", String(slotWidth.toFixed(1)));
-    hitRect.setAttribute("height", String((plotHeight + 38).toFixed(1)));
-    group.appendChild(hitRect);
-
-    if (entry.seconds === 0) {
-      const zero = document.createElementNS(SVG_NS, "rect");
-      zero.setAttribute("class", "chart-bar is-zero");
-      zero.setAttribute("x", barX.toFixed(1));
-      zero.setAttribute("y", String(baselineY - 2));
-      zero.setAttribute("width", String(barWidth));
-      zero.setAttribute("height", "2");
-      group.appendChild(zero);
-    }
-    // One block per subject, longest at the bottom.
-    let stackY = baselineY;
-    getSubjectTotals(entry.dateString).forEach(function (part) {
-      const partHeight = (part.seconds / entry.seconds) * barHeight;
-      stackY -= partHeight;
-      const block = document.createElementNS(SVG_NS, "rect");
-      block.setAttribute("class", "chart-stack");
-      block.setAttribute("data-ink", Core.getSubjectInk(part.label, state.labels).id);
-      block.setAttribute("x", barX.toFixed(1));
-      block.setAttribute("y", stackY.toFixed(1));
-      block.setAttribute("width", String(barWidth));
-      block.setAttribute("height", Math.max(1, partHeight - 2).toFixed(1));
-      block.setAttribute("rx", "4");
-      group.appendChild(block);
-    });
-
-    if (entry.seconds > 0) {
-      const isCompactChart = containerWidth <= 420;
-      const valueText = document.createElementNS(SVG_NS, "text");
-      let valueClasses = "chart-value-label";
-      if (entry.isToday) {
-        valueClasses += " is-today";
-      }
-      if (isCompactChart) {
-        valueClasses += " is-compact";
-      }
-      valueText.setAttribute("class", valueClasses);
-      valueText.setAttribute("x", String(centerX.toFixed(1)));
-      valueText.setAttribute("y", String(Math.max(12, barY - 8).toFixed(1)));
-      valueText.setAttribute("text-anchor", "middle");
-      valueText.textContent = isCompactChart
-        ? Core.fmtCompactHours(entry.seconds)
-        : Core.fmtHours(entry.seconds);
-      group.appendChild(valueText);
-    }
-
-    const dayText = document.createElementNS(SVG_NS, "text");
-    dayText.setAttribute("class", entry.isToday ? "chart-day-text is-today" : "chart-day-text");
-    dayText.setAttribute("x", String(centerX.toFixed(1)));
-    dayText.setAttribute("y", String(baselineY + 18));
-    dayText.setAttribute("text-anchor", "middle");
-    dayText.textContent = entry.labelInfo.weekday;
-    group.appendChild(dayText);
-
-    const numText = document.createElementNS(SVG_NS, "text");
-    numText.setAttribute("class", "chart-day-text");
-    numText.setAttribute("x", String(centerX.toFixed(1)));
-    numText.setAttribute("y", String(baselineY + 34));
-    numText.setAttribute("text-anchor", "middle");
-    numText.textContent = entry.labelInfo.dayNumber;
-    group.appendChild(numText);
-
-    const showHoverTooltip = function () {
-      elements.chartTooltip.textContent = readoutText;
-      elements.chartTooltip.hidden = false;
-    };
-    const restoreTooltip = function () {
-      if (selectedTooltipText) {
-        elements.chartTooltip.textContent = selectedTooltipText;
-        elements.chartTooltip.hidden = false;
-      } else {
-        elements.chartTooltip.textContent = "";
-        elements.chartTooltip.hidden = true;
-      }
-    };
-    const toggleSelectBar = function () {
-      selectDay(entry.dateString, elements.chartPanel);
-    };
-
-    group.addEventListener("mouseenter", showHoverTooltip);
-    group.addEventListener("mouseleave", restoreTooltip);
-    group.addEventListener("focus", showHoverTooltip);
-    group.addEventListener("blur", restoreTooltip);
-    group.addEventListener("click", toggleSelectBar);
-    group.addEventListener("keydown", function (event) {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        toggleSelectBar();
-      }
-    });
-
-    svg.appendChild(group);
-  }
-
-  if (selectedTooltipText) {
-    elements.chartTooltip.textContent = selectedTooltipText;
-    elements.chartTooltip.hidden = false;
-  } else {
-    elements.chartTooltip.textContent = "";
-    elements.chartTooltip.hidden = true;
-  }
-
-  elements.weeklyChartContainer.textContent = "";
-  elements.weeklyChartContainer.appendChild(svg);
 }
 
 function getAllLogFilterSubjects() {
@@ -6079,6 +5816,9 @@ function renderStudyLog() {
     elements.logSubjectFilter.value = state.logFilterSubject;
   }
 
+  // Nothing to filter yet: only the button to log study is useful.
+  elements.studyLogControls.classList.toggle("is-empty", state.sessions.length === 0);
+
   const hasDateFilter = Core.isValidDateString(state.logFilterDate);
   if (elements.logDateFilter.value !== (hasDateFilter ? state.logFilterDate : "")) {
     elements.logDateFilter.value = hasDateFilter ? state.logFilterDate : "";
@@ -6101,7 +5841,15 @@ function renderStudyLog() {
     referenceDate: new Date(),
   });
 
-  elements.studyLogCount.textContent = formatSessionCount(grouped.totalMatchingCount);
+  const matchingSeconds = Core.calculateTotalSeconds(state.sessions.filter(function (session) {
+    return (state.logFilterSubject === "all" || session.label === state.logFilterSubject) &&
+      (!hasDateFilter || session.date === state.logFilterDate);
+  }));
+  elements.studyLogHeading.textContent = Core.fmtHours(matchingSeconds);
+  elements.studyLogCount.textContent =
+    "studied in " + formatSessionCount(grouped.totalMatchingCount) +
+    (state.logFilterSubject === "all" ? "" : " of " + state.logFilterSubject) +
+    (hasDateFilter ? " on " + Core.formatReadableDate(state.logFilterDate) : "");
   elements.studyLogGroups.textContent = "";
 
   if (grouped.groups.length === 0) {
@@ -6117,7 +5865,7 @@ function renderStudyLog() {
     } else {
       elements.studyLogEmpty.textContent =
         state.logFilterSubject === "all"
-          ? "No sessions logged yet"
+          ? "Finish a session on the timer, or log what you studied from a book."
           : "No sessions for " + state.logFilterSubject;
       elements.studyLogClearDateEmpty.hidden = true;
     }
@@ -6141,21 +5889,10 @@ function renderStudyLog() {
 
     const meta = document.createElement("span");
     meta.className = "study-log-date-meta tabular-nums";
-    meta.textContent = Core.fmtHours(group.totalSeconds) + " · " + formatSessionCount(group.sessionCount);
+    meta.textContent = Core.fmtHours(group.totalSeconds) + ", " + formatSessionCount(group.sessionCount);
 
     header.appendChild(dateLabel);
     header.appendChild(meta);
-
-    // The day as one row of tiles, like a subject on the map.
-    const strip = document.createElement("div");
-    strip.className = "study-log-strip";
-    strip.setAttribute("aria-hidden", "true");
-    group.sessions.slice().reverse().forEach(function (session) {
-      const part = document.createElement("span");
-      part.setAttribute("data-ink", Core.getSubjectInk(session.label, state.labels).id);
-      part.style.flexGrow = String(session.durationSeconds);
-      strip.appendChild(part);
-    });
 
     const list = document.createElement("ul");
     list.className = "session-list";
@@ -6164,7 +5901,6 @@ function renderStudyLog() {
     }
 
     section.appendChild(header);
-    section.appendChild(strip);
     section.appendChild(list);
     elements.studyLogGroups.appendChild(section);
   }
@@ -6172,7 +5908,7 @@ function renderStudyLog() {
   if (grouped.remainingCount > 0) {
     elements.studyLogPagination.hidden = false;
     elements.studyLogShowMore.textContent =
-      "Show more (" + grouped.remainingCount + " remaining)";
+      "Show older sessions";
   } else {
     elements.studyLogPagination.hidden = true;
   }
@@ -6360,7 +6096,7 @@ function renderMockTests() {
   elements.mockViewButtons.forEach(function (button) {
     button.setAttribute("aria-pressed", button.getAttribute("data-mock-view") === state.mockView ? "true" : "false");
   });
-  elements.mockTestsEmpty.textContent = isCsat
+  elements.mockEmptyLine.textContent = isCsat
     ? "Log a CSAT test and your scores appear here. CSAT needs 33% to qualify."
     : "Log a full mock or a sectional test and your score trend appears here.";
 
@@ -6489,9 +6225,9 @@ function renderMockTests() {
     actionsWrap.appendChild(editBtn);
     actionsWrap.appendChild(delBtn);
 
-    right.appendChild(scoreEl);
     right.appendChild(actionsWrap);
 
+    li.appendChild(scoreEl);
     li.appendChild(main);
     li.appendChild(right);
     elements.mockTestsList.appendChild(li);
@@ -6613,7 +6349,7 @@ function renderMockTrendChart(stats) {
     const pt = points[i];
     const px = toX(i);
     const py = toY(pt.percent);
-    const readout = pt.title + " · " + pt.percent + "% (" + pt.score + "/" + pt.maxScore + ")";
+    const readout = pt.title + ", " + pt.percent + "% (" + pt.score + "/" + pt.maxScore + ")";
     const isSelected = state.selectedMockId === pt.id;
     if (isSelected) {
       selectedTooltip = readout;
@@ -6897,7 +6633,7 @@ function renderInsightsSubTabs() {
     btn.setAttribute("aria-selected", isActive ? "true" : "false");
     btn.setAttribute("tabindex", isActive ? "0" : "-1");
   }
-  const tabKeys = ["overview", "revisions", "log"];
+  const tabKeys = Object.keys(elements.insightsTabPanels);
   for (let i = 0; i < tabKeys.length; i += 1) {
     const key = tabKeys[i];
     if (elements.insightsTabPanels[key]) {
@@ -6920,9 +6656,6 @@ function renderInsights() {
 
   elements.shareButton.hidden = !canShareStudy();
   elements.insightsEmptyCard.hidden = hasSessions;
-  elements.insightsKpiGrid.hidden = !hasSessions;
-  elements.progressMore.hidden = !hasSessions;
-  elements.chartPanel.hidden = !hasSessions;
   elements.studyLogPanel.hidden = false;
 
   if (state.insightsTab === "revisions") {
@@ -6935,23 +6668,23 @@ function renderInsights() {
     return;
   }
 
-  // Overview tab
-  renderCoverage();
-  renderAttention();
-  if (!hasSessions) {
-    elements.subjectBreakdownPanel.hidden = true;
-    elements.sessionModesPanel.hidden = true;
-
-    elements.insightsEmptyExam.hidden = true;
+  if (state.insightsTab === "week") {
+    elements.heatmapPanel.hidden = !hasSessions;
+    renderKpiCards();
+    renderWeekGrid();
+    renderDayDetail();
+    renderSessionModes();
+    if (hasSessions) {
+      renderHeatmap();
+    }
     return;
   }
 
-  renderKpiCards();
-  renderDayDetail();
-  renderHeatmap();
-  renderSubjectBreakdown();
-  renderWeeklyChart();
-  renderSessionModes();
+  renderCoverage();
+  renderAttention();
+  if (!hasSessions) {
+    elements.insightsEmptyExam.hidden = true;
+  }
 }
 
 function getTopicById(topicId) {
@@ -7215,7 +6948,6 @@ function renderStampTopic(stamp) {
     return item.id === stamp.sessionId;
   });
   const topic = session && session.topicId ? getTopicById(session.topicId) : null;
-  elements.stampTile.setAttribute("data-ink", Core.getSubjectInk(stamp.label, state.labels).id);
   elements.stampSubjectName.textContent = topic ? topic.name : stamp.label;
   elements.stampMemoryLine.hidden = !topic;
   if (topic) {
@@ -8319,7 +8051,9 @@ function setupEventListeners() {
       window.clearTimeout(state.resizeTimerId);
     }
     state.resizeTimerId = window.setTimeout(function () {
-      if (state.insightsTab === "overview" && state.sessions.length > 0) {
+      if (state.insightsTab === "overview") {
+        renderCoverage();
+      } else if (state.insightsTab === "week" && state.sessions.length > 0) {
         const nextBucket =
           window.innerWidth <= 640
             ? "mobile"
@@ -8329,9 +8063,9 @@ function setupEventListeners() {
         if (nextBucket !== state.lastHeatmapBucket) {
           renderHeatmap();
         }
-        renderWeeklyChart();
-      } else if (state.insightsTab === "revisions" && state.mockTests.length >= 2) {
-        renderMockTrendChart(Core.getMockTestStats(state.mockTests));
+        renderWeekGrid();
+      } else if (state.insightsTab === "revisions") {
+        renderMockTests();
       }
       state.resizeTimerId = null;
     }, 100);

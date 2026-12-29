@@ -1,6 +1,6 @@
 // Service Worker for Paperlamp
 // Bump CACHE_NAME whenever any app-shell asset changes so old caches are removed.
-const CACHE_NAME = "dft-shell-v68";
+const CACHE_NAME = "dft-shell-v70";
 
 const APP_SHELL_CORE = [
   "/",
@@ -29,6 +29,28 @@ const STATIC_ASSETS = [
 ];
 
 const APP_SHELL_ASSETS = APP_SHELL_CORE.concat(STATIC_ASSETS);
+
+// On a weak connection the page opens from the saved copy after this long.
+const NETWORK_WAIT_MS = 3000;
+// Once the page itself came from the saved copy, its files do too, so old and new never mix.
+const SAVED_COPY_MS = 10000;
+let useSavedCopyUntil = 0;
+
+function openFromNetworkOrSavedCopy(networkFetch) {
+  return new Promise(function (resolve, reject) {
+    const timer = setTimeout(function () {
+      caches.match("/index.html").then(function (cached) {
+        if (cached) {
+          useSavedCopyUntil = Date.now() + SAVED_COPY_MS;
+          resolve(cached);
+        }
+      }, function () {});
+    }, NETWORK_WAIT_MS);
+    networkFetch.then(resolve, reject).finally(function () {
+      clearTimeout(timer);
+    });
+  });
+}
 
 function isCoreShellPath(pathname) {
   return APP_SHELL_CORE.indexOf(pathname) !== -1;
@@ -90,12 +112,20 @@ self.addEventListener("fetch", function (event) {
   // index.html, style.css, core.js, storage.js, app.js, and manifest never drift out of sync.
   if (isNavigation || isCoreShellPath(requestUrl.pathname)) {
     const cacheKey = isNavigation ? "/index.html" : requestUrl.pathname;
+    if (!isNavigation && Date.now() < useSavedCopyUntil) {
+      event.respondWith(
+        caches.match(cacheKey).then(function (cached) {
+          return cached || fetch(request);
+        })
+      );
+      return;
+    }
     const networkFetch = isNavigation
       ? fetch(request)
       : fetch(new Request(requestUrl.pathname + requestUrl.search, { cache: "no-cache" }));
 
     event.respondWith(
-      networkFetch
+      (isNavigation ? openFromNetworkOrSavedCopy(networkFetch) : networkFetch)
         .then(function (networkResponse) {
           if (networkResponse && networkResponse.ok && networkResponse.type === "basic") {
             const copy = networkResponse.clone();

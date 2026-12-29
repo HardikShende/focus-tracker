@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const http = require("node:http");
 
 async function dismissOnboardingIfVisible(page) {
   await expect(page.locator("body")).toHaveAttribute("data-hydrated", "ready");
@@ -286,7 +287,7 @@ test.describe("v3-local stabilization smoke tests (desktop 1440x900 & mobile 390
 
     // Verify Study Balance & Overview show the mode & total
     await page.locator('[data-nav="insights"]').first().click();
-    await page.locator("#progress-more summary").click();
+    await page.locator('[data-insights-tab="week"]').click();
     await expect(page.locator("#session-modes-panel")).toBeVisible();
     await expect(page.locator("#session-modes-bar")).toContainText("Practice");
     await expect(page.locator("#stat-streak")).toContainText("Study 15 minutes in a day to start a streak");
@@ -373,20 +374,18 @@ test.describe("v3-local stabilization smoke tests (desktop 1440x900 & mobile 390
     const focusOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
     expect(focusOverflow).toBe(true);
 
-    // Insights Overview: explicitly select Overview sub-tab & verify circular heatmap dots
+    // Week: the grid of the last 7 days & circular dots
     await page.locator('[data-nav="insights"]').last().click();
-    await page.locator('[data-insights-tab="overview"]').click();
-    await expect(page.locator("#heatmap-panel")).toBeHidden();
-    await page.locator("#progress-more summary").click();
+    await page.locator('[data-insights-tab="week"]').click();
     await expect(page.locator("#heatmap-panel")).toBeVisible();
     const isCircularDot = await page.locator(".heat-cell").first().evaluate((el) => getComputedStyle(el).borderRadius === "50%");
     expect(isCircularDot).toBe(true);
-    await expect(page.locator("#weekly-chart-container svg")).toContainText("10h30");
+    await expect(page.locator(".week-day").last()).toContainText("10h30");
     const insightsOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
     expect(insightsOverflow).toBe(true);
 
-    // Tapping a day in the chart or the dots shows what was studied
-    await page.locator("#weekly-chart-container .chart-bar-group").last().click();
+    // Tapping a day in the week or the dots shows what was studied
+    await page.locator(".week-day").last().click();
     await expect(page.locator("#day-detail")).toContainText("Long day study");
     await expect(page.locator(".heat-cell.is-selected")).toHaveCount(1);
     await page.locator(".heat-cell.is-selected").click();
@@ -548,7 +547,7 @@ test("nav tabs show Map/Timer/Progress/Profile and Syllabus tracker persists add
   await page.locator('.top-nav-links [data-nav="map"]').click();
   await page.goto("/?view=syllabus");
   await expect(page.locator("#syllabus-heading")).toHaveText("Subjects and topics");
-  await expect(page.locator("#syllabus-coverage-summary")).toHaveText("0 / 50 covered · 0%");
+  await expect(page.locator("#syllabus-coverage-summary")).toHaveText("0 of 50 topics covered");
   await page.evaluate(() => { state.topics = []; state.labels = ["General"]; renderAll(); });
 
   // Add two topics under General
@@ -556,14 +555,14 @@ test("nav tabs show Map/Timer/Progress/Profile and Syllabus tracker persists add
   await page.locator("#syllabus-add-btn").click();
   await page.locator("#syllabus-topic-input").fill("Probability");
   await page.locator("#syllabus-add-btn").click();
-  await expect(page.locator("#syllabus-coverage-summary")).toHaveText("0 / 2 covered · 0%");
+  await expect(page.locator("#syllabus-coverage-summary")).toHaveText("0 of 2 topics covered");
 
   // Change Linear Algebra status: Covered -> Proficient
   const laRow = page.locator(".syllabus-topic-row", { hasText: "Linear Algebra" });
   await laRow.locator(".syllabus-topic-info").click();
   await laRow.locator('[data-topic-status="covered"]').click();
   await expect(laRow.locator('[data-topic-status="covered"]')).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("#syllabus-coverage-summary")).toHaveText("1 / 2 covered · 50%");
+  await expect(page.locator("#syllabus-coverage-summary")).toHaveText("1 of 2 topics covered");
   await laRow.locator('[data-topic-status="proficient"]').click();
   await expect(laRow.locator('[data-topic-status="proficient"]')).toHaveAttribute("aria-pressed", "true");
 
@@ -578,7 +577,7 @@ test("nav tabs show Map/Timer/Progress/Profile and Syllabus tracker persists add
   await page.locator(".syllabus-topic-row", { hasText: "Probability" }).locator(".syllabus-hide-btn").click();
   await expect(page.locator(".syllabus-topic-row")).toHaveCount(1);
   await expect(page.locator("#syllabus-show-hidden-btn")).toHaveText("Show hidden (1)");
-  await expect(page.locator("#syllabus-coverage-summary")).toHaveText("1 / 1 covered · 100%");
+  await expect(page.locator("#syllabus-coverage-summary")).toHaveText("1 of 1 topics covered");
   await expect
     .poll(() => page.evaluate(() => new Promise((resolve) => {
       const openRequest = indexedDB.open("dft_db");
@@ -636,14 +635,14 @@ test("UPSC set-up fills the topic editor, preserves Covered status on re-apply a
 
   await expect(page.locator("#syllabus-pack-meta")).toContainText("UPSC Prelims");
   await expect(page.locator(".syllabus-topic-row")).toHaveCount(50);
-  await expect(page.locator("#syllabus-coverage-summary")).toHaveText("0 / 50 covered · 0%");
+  await expect(page.locator("#syllabus-coverage-summary")).toHaveText("0 of 50 topics covered");
 
   // Mark one topic Covered and wait for IndexedDB commit
   const targetRow = page.locator(".syllabus-topic-row", { hasText: "Courts & Writs" });
   await targetRow.locator(".syllabus-topic-info").click();
   await targetRow.locator('[data-topic-status="covered"]').click();
   await expect(targetRow.locator('[data-topic-status="covered"]')).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("#syllabus-coverage-summary")).toHaveText("1 / 50 covered · 2%");
+  await expect(page.locator("#syllabus-coverage-summary")).toHaveText("1 of 50 topics covered");
 
   // Set up UPSC again and verify zero duplicates and Covered status preserved
   await page.evaluate(() => startUpscMap());
@@ -884,7 +883,6 @@ for (const width of [1280, 360]) {
     });
     await expect(page.locator("#coverage-verdict")).toContainText("won’t finish before the exam");
     await expect(page.locator("#coverage-chart svg")).toBeVisible();
-    await expect(page.locator("#subject-breakdown-list")).toContainText("Polity");
     for (const view of ["insights", "settings"]) {
       await page.locator(`[data-nav="${view}"]:visible`).click();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -893,7 +891,7 @@ for (const width of [1280, 360]) {
     // The topic editor agrees with Progress.
     await page.locator('[data-nav="map"]:visible').click();
     await page.getByRole("button", { name: "Edit subjects" }).click();
-    await expect(page.locator("#syllabus-coverage-summary")).toHaveText("0 / 50 covered · 0%");
+    await expect(page.locator("#syllabus-coverage-summary")).toHaveText("0 of 50 topics covered");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.locator("#syllabus-back-btn").click();
     await expect(page.locator("body")).toHaveAttribute("data-view", "map");
@@ -1683,8 +1681,10 @@ test("every page tells the same story: totals, topics, a finished goal and a for
   });
   await page.locator('.top-nav-links [data-nav="insights"]').click();
   await expect(page.locator("#coverage-verdict")).toContainText("haven’t started CSAT");
-  await expect(page.locator("#attention-list")).toContainText("CSAT not started, 34 hours to cover");
+  await expect(page.locator("#attention-list")).toContainText("CSAT not started, 34h to cover");
   await expect(page.locator("#heatmap-panel")).toBeHidden();
+  await page.locator('[data-insights-tab="week"]').click();
+  await expect(page.locator(".week-day").last()).toContainText(total);
   await page.locator('[data-insights-tab="log"]').click();
   const row = page.locator("#study-log-groups .session-row").first();
   await expect(row.locator(".session-label")).toHaveText("Constitution & Preamble");
@@ -1797,3 +1797,121 @@ test("Share stays in its place on a phone while Progress opens", async ({ page }
   }));
   expect(tops).toEqual([6]);
 });
+
+for (const width of [1280, 360]) {
+  test(`week (${width}px): one row per subject in map order, filled by the hours of each day`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.clock.install({ time: new Date("2027-01-20T20:00:00") });
+    await page.goto("/");
+    await page.locator("#map-begin").click();
+    await page.evaluate(() => {
+      const add = (id, label, daysAgo, hours) => {
+        const at = Date.now() - daysAgo * 86400000;
+        state.sessions.push({ id, label, topicId: null, date: Core.getLocalDateString(new Date(at)), createdAt: at, durationSeconds: hours * 3600, mode: "learn", note: "" });
+      };
+      add("a", "Economy", 0, 1);
+      add("b", "Polity", 0, 3);
+      add("c", "Polity", 1, 1.5);
+      invalidateTodayLoggedCache();
+    });
+    await page.locator('[data-nav="insights"]:visible').click();
+    await page.locator('[data-insights-tab="week"]').click();
+    await expect(page.locator("#stat-week-total")).toHaveText("5h 30m");
+    const rows = page.locator(".week-row[data-ink]");
+    await expect(rows.locator(".week-subject")).toHaveText(["Polity", "Economy", "History", "Geography", "Environment", "Science & Tech", "Current Affairs", "CSAT"]);
+    await expect(rows.first().locator(".week-total-time")).toHaveText("4h 30m of 4h 30m");
+    const fills = await rows.first().locator(".week-cell").evaluateAll((cells) => cells.map((cell) => cell.style.getPropertyValue("--filled")));
+    expect(fills).toEqual(["0%", "0%", "0%", "0%", "0%", "50%", "100%"]);
+    // Day names stand exactly above their tiles.
+    const lefts = (selector) => page.locator(selector).evaluateAll((nodes) => nodes.slice(0, 7).map((node) => Math.round(node.getBoundingClientRect().left)));
+    expect(await lefts(".week-day")).toEqual(await lefts(".week-cell"));
+    // A day opens by mouse or keyboard, keeps the focus, and closes again.
+    await page.locator(".week-cell").nth(5).click();
+    await expect(page.locator("#day-detail")).toContainText("19 Jan 2027, 1h 30m");
+    await expect(page.locator(".week-day").nth(5)).toHaveAttribute("aria-pressed", "true");
+    await page.locator(".week-day").nth(5).press("Enter");
+    await expect(page.locator("#day-detail")).toBeHidden();
+    await page.clock.runFor(100);
+    await expect(page.locator(".week-day").nth(5)).toBeFocused();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+}
+
+test("on a connection that hangs, the page opens from the saved copy", async ({ page }) => {
+  // Passes requests on to the test server, until the connection "hangs" and nothing is answered.
+  let isHanging = false;
+  const server = http.createServer((request, response) => {
+    if (isHanging) return;
+    http.get("http://127.0.0.1:4173" + request.url, (file) => {
+      response.writeHead(file.statusCode, file.headers);
+      file.pipe(response);
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = "http://127.0.0.1:" + server.address().port + "/";
+  try {
+    await page.goto(address);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+    isHanging = true;
+    await page.goto(address, { timeout: 15_000 });
+    await expect(page.locator("body")).toHaveAttribute("data-hydrated", "ready");
+    await expect(page.locator("#map-begin")).toBeVisible();
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+for (const width of [1024, 1100, 1200, 1280]) {
+  test(`map (${width}px): no topic name is cut`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/");
+    await page.locator("#map-begin").click();
+    const cut = await page.locator(".map-tile").evaluateAll((tiles) => tiles.filter((tile) => {
+      const name = tile.querySelector(".map-tile-name");
+      const words = document.createRange();
+      words.selectNodeContents(name);
+      return words.getBoundingClientRect().right > tile.getBoundingClientRect().right || name.scrollHeight > name.clientHeight + 1;
+    }).map((tile) => tile.textContent));
+    expect(cut).toEqual([]);
+  });
+}
+
+test("weekly hours in halves: the handle sits at the end of its bar", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("#map-begin").click();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await answerHours(page, 4);
+  await page.locator('[data-nav="settings"]:visible').click();
+  const bars = await page.locator(".hours-bar").evaluateAll((nodes) =>
+    nodes.map((bar) => [(Number(bar.value) / Number(bar.max)) * 100, parseFloat(bar.style.getPropertyValue("--filled"))])
+  );
+  expect(bars.length).toBe(8);
+  bars.forEach(([handle, filled]) => expect(handle).toBeCloseTo(filled, 5));
+});
+
+for (const width of [390, 1280]) {
+  test(`after a session (${width}px): the clock is lit, and everything below shares its edges`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.clock.install({ time: new Date("2027-01-20T09:00:00") });
+    await page.goto("/?view=focus");
+    await page.locator("#primary-timer-button").click();
+    await page.clock.runFor(25 * 60000);
+    await page.locator("#primary-timer-button").click();
+    await page.locator("#finish-timer-button").click();
+    await expect(page.locator("#timer-display")).toHaveText("25:00");
+    await expect(page.locator("#timer-ring-shell")).toBeVisible();
+    await expect(page.locator("#stamp-line")).toHaveText("25m logged");
+    const edges = (selector) => page.locator(selector).evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      return [Math.round(box.left), Math.round(box.right)];
+    });
+    const panel = await edges("#block-complete-panel");
+    expect(await edges("#block-complete-done-button")).toEqual(panel);
+    expect(await edges(".stamp-break-row")).toEqual(panel);
+    if (width < 1024) {
+      expect(await edges("#timer-ring-shell")).toEqual(panel);
+    }
+  });
+}

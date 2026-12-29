@@ -37,7 +37,7 @@ The app is being rebuilt for UPSC Prelims aspirants. The home screen is the syll
 - The map's tools (Edit subjects, Mark what I know, Share) sit under the map.
 - Restoring a backup joins topics that are the same on both sides (`matchTopicIds`), because every device gives them other ids. On an install where nothing was done yet, the backup takes over (`isNewInstall`).
 - In full screen, `#zen-exit-pill` shows only after a move or a tap (`wakeZen`), then fades.
-- Profile shows weekly hours as bars you drag (`createHoursBar`), saved in `labelTargets`. Switches are "On"/"Off" tiles.
+- Profile shows weekly hours as bars you drag (`createHoursBar`), saved in `labelTargets`. They move in half hours, like the saved numbers. On wide screens Your data and Help sit under the bars. Switches are "On"/"Off" tiles.
 - `#subject-popover` is the one place to pick subject, topic, Learn/Revise/Practice and a note. Besides Up next, nothing else goes on the idle timer: no offline logging, no countdown.
 - UPSC Prelims is the only exam on offer. `exam-packs.js` still holds other packs for old data, but nothing in the interface may offer them.
 - Background sound is removed for now. The saved `audioPrefs` setting stays so old backups still load.
@@ -47,12 +47,17 @@ The app is being rebuilt for UPSC Prelims aspirants. The home screen is the syll
 - Open tabs share one timer: after a "timer" sync a tab shows what is stored. Timed session ids come from the start time, so two tabs cannot save the same session twice.
 - A Pomodoro is any list of study and break blocks. With nothing selected you see ready plans; Custom, or a tap on the clock, opens the Study, Break and Rounds numbers that shape all of it; tapping a block swaps them for that block's minutes and type. Plus adds one block after the selected one. Changes go through `setPomodoroSteps`; the list logic is in `core.js` (`addSequenceBlock`, `setSequenceRounds`, `setSequenceBreaks`, `setSequenceStepType`).
 - A topic is covered by hours, never by one session: `getTopicMemory` returns `coverage` (hours studied out of hours needed) and `strength` (how well it is remembered). A tile fills with coverage and fades with strength. Hours needed are twice the topic's weight, an estimate, unless the student sets `targetMinutes`. A topic marked as known counts as covered. "Done" after a session only adds its minutes, it never marks the topic as covered. A day under 10 minutes adds hours but does not refresh the topic.
-- Progress opens with `getCoverageForecast` in `core.js`: the share of the syllabus covered, in hours, and whether the current pace finishes before the revision weeks. In the first week it gives no verdict (status `early`). Beside it is what to fix first (`getFixFirst`: wrong in a mock, subjects never opened, then the most faded) and below it the last 7 days. Every day and how you studied are behind one tap (`#progress-more`). The forecast names subjects that were never started (`getUntouchedSubjects`). Tapping a day in either chart opens `renderDayDetail`.
+- Progress opens with `getCoverageForecast` in `core.js`: the share of the syllabus covered, in hours, and whether the current pace finishes before the revision weeks. In the first week it gives no verdict (status `early`). Beside it is what to fix first (`getFixFirst`: wrong in a mock, subjects never opened, then the most faded). The forecast names subjects that were never started (`getUntouchedSubjects`).
+- Progress is four words, never boxed tabs: Syllabus, Week, Mocks and Log (`insightsTab`: overview, week, revisions, log). Each opens like the map: one big number, one line, then the picture, with a 300px right side. Do not put two of them on one page.
+- Week is drawn like the map (`getWeekGrid`, `renderWeekGrid`): a row per subject in syllabus order, a column per day, tiles that fill with time. No stacked or rainbow bars: a colour belongs to one row. "How you studied" is ink because it is not a subject. Tapping a day here or in "Every day" opens `renderDayDetail`.
 - Colour: the interface is ink on paper with no accent colour. The only colours are the eight subject colours (`--ink-*`, read as `--tile`), soft in both themes, always with the subject's name nearby.
 - A mock is GS or CSAT (`paper`), and the two are never shown together. CSAT is measured against 33%, the mark that qualifies.
-- After a session there is only "How clear was it?", a break, Done and Undo.
+- After a session the clock itself stays, fully lit, with the time studied (on phones too). Beside or under it: one line of words, "How clear was it?", a break, Done and Undo. No second goal bar: Today is already on the page.
 - Mocks store the topics answered wrong in `weakTopicIds`. They are tapped on the map itself (`pickWrongTopics`). `getTopicMemory` dims those topics until they are studied again.
 - The share image says how long you studied (today or the last 7 days), which subjects and which topics. Its content is `buildShareCard` in `core.js`, drawn by `renderShareCanvas` in `app.js`. No web address on it.
+- A topic you can start is always the same row (`.plan-row` with `.plan-start`), on the map and in "Fix these first". Dates are written "18 Dec" or "Fri, 18 Dec", never with a dot between.
+- Between 1024px and 1239px long subjects use two rows on the map, so no topic name is cut. A browser test checks this.
+- On a connection that hangs, `sw.js` opens the saved copy after 3 seconds, and takes the other files from it too, so old and new never mix.
 - Topic history comes from sessions that carry a `topicId`. Do not store a second copy of it.
 - `officialExamDate` in `exam-packs.js` may only hold a date the exam body has announced.
 - `/?view=focus` (or `syllabus`, `insights`, `settings`) opens a view directly.
@@ -65,7 +70,7 @@ IndexedDB is the primary persistent store. `storage.js` migrates legacy `dft_*` 
 The app is intended to be hosted at the site root over HTTP(S). Service workers do not run from `file://`; opening `index.html` directly can show the app but does not provide PWA caching. The manifest and service worker use root-absolute URLs and root scope, so root hosting is required. When changing app-shell assets, update the service worker cache version in `sw.js`.
 
 ## Tests
-Run unit and storage tests with `npm test` (Vitest only). Run browser smoke tests with `npm run test:e2e`; the Playwright config starts the local HTTP server automatically. Install the browser once with `npx playwright install chromium`. Add core logic and storage tests in `tests/focus-tracker.test.js`, and browser flow tests in `tests/smoke.spec.js`.
+Run unit and storage tests with `npm test` (Vitest only). Run browser smoke tests with `npm run test:e2e` (much faster: `npm run test:e2e -- --workers=8 --fully-parallel`); the Playwright config starts the local HTTP server automatically. Install the browser once with `npx playwright install chromium`. Add core logic and storage tests in `tests/focus-tracker.test.js`, and browser flow tests in `tests/smoke.spec.js`.
 
 ## Locked Product Decisions
 1. **Name:** lowercase `paperlamp` wordmark, no logo mark beside it. The app icon is a "p" on a lit tile.

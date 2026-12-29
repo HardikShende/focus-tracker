@@ -859,7 +859,7 @@ describe("Exam OS upgrade: ring overtime, decimal formatting, heatmap, countdown
 
     const flat = grid.weeks.flat();
     expect(flat.find((c) => c.date === "2026-12-18").level).toBe(2);
-    expect(flat.find((c) => c.date === "2026-12-18").readout).toBe("Dec 18 · 5h");
+    expect(flat.find((c) => c.date === "2026-12-18").readout).toBe("18 Dec, 5h");
     expect(flat.find((c) => c.date === "2026-12-19").level).toBe(4);
     expect(flat.find((c) => c.date === "2026-12-20").level).toBe(1);
     expect(flat.find((c) => c.date === "2026-12-20").isToday).toBe(true);
@@ -903,7 +903,7 @@ describe("Exam OS upgrade: ring overtime, decimal formatting, heatmap, countdown
 
     const allGrouped = core.groupSessionsForLog(sessions, { subject: "all", referenceDate: refDate });
     expect(allGrouped.totalMatchingCount).toBe(3);
-    expect(allGrouped.groups.map((g) => g.headerLabel)).toEqual(["Today", "Yesterday", "Fri · Dec 18"]);
+    expect(allGrouped.groups.map((g) => g.headerLabel)).toEqual(["Today", "Yesterday", "Fri, 18 Dec"]);
 
     const polityOnly = core.groupSessionsForLog(sessions, { subject: "Polity", referenceDate: refDate });
     expect(polityOnly.totalMatchingCount).toBe(2);
@@ -4772,6 +4772,26 @@ describe("What to fix first", () => {
     const map = mapOf(others.map((topic) => study(topic, 1)), [{ weakTopicIds: [csat[1].id], ...day(0) }]);
     const ids = core.getFixFirst(map, 5).map((tile) => tile.topic.id);
     expect(ids.filter((id) => csat.some((topic) => topic.id === id))).toEqual([csat[1].id]);
+  });
+});
+
+describe("The week as a grid", () => {
+  const dates = ["2027-01-19", "2027-01-20"];
+  const study = (label, date, hours) => ({ label, date, durationSeconds: hours * 3600 });
+
+  it("keeps the order of the subjects and adds up per subject and per day", () => {
+    const sessions = [study("Economy", dates[1], 1), study("Polity", dates[1], 3), study("Polity", dates[0], 1), study("Old", dates[0], 1), study("Polity", "2027-01-01", 9)];
+    const grid = core.getWeekGrid(sessions, ["Polity", "Economy", "Art"], { Polity: 300 }, dates);
+    expect(grid.rows.map((row) => row.label)).toEqual(["Polity", "Economy", "Old"]);
+    expect(grid.rows[0]).toMatchObject({ seconds: [3600, 10800], total: 14400, targetSeconds: 18000 });
+    expect(grid.dayTotals).toEqual([7200, 14400]);
+    expect(grid.fullSeconds).toBe(10800);
+  });
+
+  it("never lets a short session fill its tile, and keeps planned subjects at zero", () => {
+    const grid = core.getWeekGrid([study("Polity", dates[0], 0.5)], ["Polity", "CSAT"], { CSAT: 60 }, dates);
+    expect(grid.fullSeconds).toBe(7200);
+    expect(grid.rows.map((row) => row.total)).toEqual([1800, 0]);
   });
 });
 
