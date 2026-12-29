@@ -1,5 +1,5 @@
 // ==========================================================================
-// Cadence — Syllabus Tracker UI Module (classic script, zero build step)
+// Paperlamp — Syllabus Tracker UI Module (classic script, zero build step)
 // Renders topic-level syllabus grouped by subject with add, status, reorder,
 // and hide/unhide controls using safe DOM creation (never innerHTML).
 // ==========================================================================
@@ -206,18 +206,6 @@
       backBtn.textContent = "Back to map";
       backBtn.addEventListener("click", ctx.onBack);
       headerActions.appendChild(backBtn);
-    }
-
-    if (typeof ctx.onOpenExamPacks === "function") {
-      const packsBtn = document.createElement("button");
-      packsBtn.type = "button";
-      packsBtn.id = "syllabus-exam-packs-btn";
-      packsBtn.className = "btn btn-secondary btn-compact";
-      packsBtn.textContent = "Change exam";
-      packsBtn.addEventListener("click", function () {
-        ctx.onOpenExamPacks();
-      });
-      headerActions.appendChild(packsBtn);
     }
 
     if (stats.hiddenCount > 0) {
@@ -618,7 +606,6 @@
       !ctx.exam.date
         ? null
         : Math.round((new Date(ctx.exam.date + "T00:00:00") - today) / 86400000);
-    const canProject = !ctx.isPreview && daysLeft !== null && daysLeft > 0;
     const map = DFTCore.buildSyllabusMap(ctx.topics, ctx.sessions, now, ctx.mockTests);
     const marking = mapState.marking && !ctx.isPreview;
 
@@ -641,17 +628,13 @@
     const heading = el("h1", "map-days");
     heading.id = "map-heading";
     const line = el("p", "map-line");
-    const showToday = function () {
-      if (daysLeft !== null && daysLeft >= 0) {
-        heading.textContent = daysLeft === 0 ? "Exam day" : plural(daysLeft, "day");
-        line.textContent =
-          "to " + ctx.exam.name + ", " + DFTCore.formatReadableDate(ctx.exam.date);
-      } else {
-        heading.textContent = "Your syllabus";
-        line.textContent = "Set your exam date in Profile to see your pace.";
-      }
-    };
-    showToday();
+    if (daysLeft !== null && daysLeft >= 0) {
+      heading.textContent = daysLeft === 0 ? "Exam day" : plural(daysLeft, "day");
+      line.textContent = "to " + ctx.exam.name + ", " + DFTCore.formatReadableDate(ctx.exam.date);
+    } else {
+      heading.textContent = "Your syllabus";
+      line.textContent = "Set your exam date in Profile to see your pace.";
+    }
     intro.appendChild(heading);
     intro.appendChild(line);
     header.appendChild(intro);
@@ -663,7 +646,7 @@
       button.setAttribute("data-memory", memory.state);
       button.setAttribute("aria-label", tile.topic.name + ". " + describeMemory(memory));
       button.style.setProperty("--glow", Math.round(20 + memory.strength * 80) + "%");
-      button.classList.toggle("is-bright", memory.strength > 0.45);
+      button.classList.toggle("is-bright", memory.strength > 0.74);
     };
 
     if (marking) {
@@ -671,50 +654,6 @@
       line.textContent = "Tap every topic you’ve already studied. Tap again to undo.";
     }
 
-    // Drag forward in time to see what fades if studying stops today.
-    if (canProject && map.started > 0 && !marking) {
-      const future = el("div", "map-future");
-      const label = el("label", "", "What if I stop studying?");
-      label.setAttribute("for", "map-future-range");
-      const range = el("input", "map-future-range");
-      range.type = "range";
-      range.id = "map-future-range";
-      range.min = "0";
-      range.max = String(daysLeft);
-      range.value = "0";
-      range.addEventListener("input", function () {
-        const days = Number(range.value);
-        const later = DFTCore.buildSyllabusMap(
-          ctx.topics,
-          ctx.sessions,
-          now + days * 86400000,
-          ctx.mockTests
-        );
-        later.groups.forEach(function (group) {
-          group.tiles.forEach(paintTile);
-        });
-        if (days === 0) {
-          showToday();
-          label.textContent = "What if I stop studying?";
-        } else {
-          heading.textContent = later.fresh + " still lit";
-          label.textContent =
-            (days === daysLeft ? "Exam day: " : "In " + plural(days, "day") + ": ") +
-            later.fresh + " still lit";
-          line.textContent =
-            (days === daysLeft ? "on exam day" : "in " + plural(days, "day")) +
-            ", if you stop studying now. Today it’s " + map.fresh + ".";
-        }
-        range.setAttribute("aria-valuetext", heading.textContent + " " + line.textContent);
-      });
-      const ends = el("div", "map-future-ends");
-      ends.appendChild(el("span", "", "Today"));
-      ends.appendChild(el("span", "", "Exam day"));
-      future.appendChild(label);
-      future.appendChild(range);
-      future.appendChild(ends);
-      header.appendChild(future);
-    }
     container.appendChild(header);
 
     // Map
@@ -799,7 +738,6 @@
       });
       begin.id = "map-begin";
       side.appendChild(begin);
-      side.appendChild(mapButton("map-link", "I’m preparing for another exam", ctx.onOtherExam));
     } else if (marking) {
       side.appendChild(el("h2", "map-side-title", plural(map.started, "topic") + " lit"));
       side.appendChild(
@@ -846,6 +784,11 @@
         })
       );
       side.appendChild(
+        mapButton("map-link map-offline", "I studied this offline", function () {
+          ctx.onLogOffline(topic);
+        })
+      );
+      side.appendChild(
         mapButton("map-link", "Close", function () {
           mapState.selectedId = null;
           redraw();
@@ -858,22 +801,29 @@
       side.appendChild(next);
       next.appendChild(el("h2", "map-side-title", "Study next"));
       const list = el("ul", "map-next");
-      DFTCore.pickNextTopics(map, 3).forEach(function (tile) {
+      const addItem = function (subject, name, reason, onClick) {
         const item = el("li", "");
-        const button = mapButton("map-next-btn", "", function () {
-          ctx.onStudy(tile.topic.id);
-        });
-        const dot = createSubjectDot(tile.topic.subject, ctx.getSubjectInk);
-        button.appendChild(dot);
+        const button = mapButton("map-next-btn", "", onClick);
+        button.appendChild(createSubjectDot(subject, ctx.getSubjectInk));
         const words = el("span", "map-next-words");
-        words.appendChild(el("strong", "", tile.topic.name));
-        words.appendChild(
-          el("span", "", tile.topic.subject + ". " + describeMemory(tile.memory))
-        );
+        words.appendChild(el("strong", "", name));
+        words.appendChild(el("span", "", subject + ". " + reason));
         button.appendChild(words);
         button.appendChild(el("span", "map-next-go", "Start"));
         item.appendChild(button);
         list.appendChild(item);
+      };
+      // Revisions the student planned for today come before the app's own picks.
+      const planned = ctx.dueRevisions.slice(0, 2);
+      planned.forEach(function (revision) {
+        addItem(revision.subject, revision.topic, "You planned to revise this", function () {
+          ctx.onStartRevision(revision);
+        });
+      });
+      DFTCore.pickNextTopics(map, 3).slice(0, 3 - planned.length).forEach(function (tile) {
+        addItem(tile.topic.subject, tile.topic.name, describeMemory(tile.memory), function () {
+          ctx.onStudy(tile.topic.id);
+        });
       });
       next.appendChild(list);
       const more = el("div", "map-more");
@@ -908,6 +858,7 @@
   }
 
   return {
+    describeMemory: describeMemory,
     renderMap: renderMap,
     render: render,
   };

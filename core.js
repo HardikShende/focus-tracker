@@ -29,6 +29,7 @@
     MOCK_TESTS: "dft_mock_tests",
     REVISION_QUEUE: "dft_revision_queue",
     AUDIO_PREFS: "dft_audio_prefs",
+    CLOCK_SCALE: "dft_clock_scale",
     SEQUENCE_STEPS: "dft_sequence_steps",
     LAST_STUDY_MODE: "dft_last_study_mode",
     LAST_BACKUP_AT: "dft_last_backup_at",
@@ -39,6 +40,7 @@
     ONBOARDING_COMPLETED: "dft_onboarding_completed",
     INSTALL_BANNER_DISMISSED: "dft_install_banner_dismissed",
     BREAK_SESSION: "dft_break_session",
+    SEQUENCE_RUN: "dft_sequence_run",
     TOPICS: "dft_topics",
     WEEKLY_REVIEWS: "dft_weekly_reviews",
     ACTIVE_PACK_ID: "dft_active_pack_id",
@@ -1287,7 +1289,7 @@
     if (rawTheme === "light" || rawTheme === "dark" || rawTheme === "system") {
       return rawTheme;
     }
-    return "dark";
+    return "light";
   }
 
   function normalizeKeepAwake(rawValue) {
@@ -1302,6 +1304,12 @@
       return rawValue;
     }
     return true;
+  }
+
+  // Clock size on the timer, as a percentage of the normal size.
+  function normalizeClockScale(value) {
+    const size = Number(value);
+    return Number.isFinite(size) && size >= 70 && size <= 140 ? Math.round(size) : 100;
   }
 
   function normalizeAudioPrefs(rawPrefs) {
@@ -1841,8 +1849,12 @@
     );
 
     // Attribute finished sessions to their local start date so overnight runs land on the day started.
+    // The id comes from the start time, so two open tabs save one session, not two.
     const savedSession = {
-      id: createUuid(opts.crypto),
+      id:
+        typeof previousActiveSession.startedAtOriginal === "number"
+          ? "timed-" + previousActiveSession.startedAtOriginal
+          : createUuid(opts.crypto),
       date: getLocalDateString(new Date(sessionStartMs)),
       label: previousActiveSession.label,
       durationSeconds: durationSeconds,
@@ -4613,6 +4625,46 @@
     };
   }
 
+  // A Pomodoro in progress: every step, and which one is on.
+  function normalizeSequenceRun(rawRun) {
+    if (
+      !rawRun ||
+      !Array.isArray(rawRun.steps) ||
+      rawRun.steps.length === 0 ||
+      !Number.isInteger(rawRun.currentIndex)
+    ) {
+      return null;
+    }
+    const steps = normalizeSequenceSteps(rawRun.steps);
+    if (rawRun.currentIndex < 0 || rawRun.currentIndex >= steps.length) {
+      return null;
+    }
+    return { steps: steps, currentIndex: rawRun.currentIndex };
+  }
+
+  // Only trust a saved run when its current step is the round or break that is really on.
+  function matchSequenceRun(rawRun, activeSession, breakSession) {
+    const run = normalizeSequenceRun(rawRun);
+    if (!run) {
+      return null;
+    }
+    const step = run.steps[run.currentIndex];
+    const targetMs = step.minutes * 60 * 1000;
+    const timer = step.type === "break" ? breakSession : activeSession;
+    return timer && timer.targetDurationMs === targetMs ? run : null;
+  }
+
+  // When a running countdown reaches zero, whatever the time is now.
+  function getCountdownEndMs(session, nowMs) {
+    if (!session || session.status !== "running" || typeof session.targetDurationMs !== "number") {
+      return nowMs;
+    }
+    return Math.min(
+      nowMs,
+      session.startedAt + session.targetDurationMs - (session.elapsedBeforePauseMs || 0)
+    );
+  }
+
   function advanceSequenceRun(sequenceRun) {
     if (!sequenceRun || !Array.isArray(sequenceRun.steps) || sequenceRun.steps.length === 0) {
       return { done: true, nextRun: null, nextStep: null };
@@ -6070,6 +6122,10 @@
     normalizeKeepAwake: normalizeKeepAwake,
     normalizeSoundEnabled: normalizeSoundEnabled,
     normalizeAudioPrefs: normalizeAudioPrefs,
+    normalizeClockScale: normalizeClockScale,
+    normalizeSequenceRun: normalizeSequenceRun,
+    matchSequenceRun: matchSequenceRun,
+    getCountdownEndMs: getCountdownEndMs,
     addLocalDays: addLocalDays,
     getRecommendedBreakMinutes: getRecommendedBreakMinutes,
     getBreakCountdownState: getBreakCountdownState,

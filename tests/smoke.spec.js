@@ -40,15 +40,15 @@ async function startAndSaveSession(page) {
   await expect(page.locator("#study-log-count")).toContainText("1 session");
 }
 
-test("timer view opens in Dark mode with zero onboarding overlay and wordmark-only brand", async ({ page }) => {
+test("timer view opens in Light mode with zero onboarding overlay and wordmark-only brand", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?view=focus");
   await expect(page.locator("body")).toHaveAttribute("data-hydrated", "ready");
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await expect(page.locator("#onboarding-backdrop")).toHaveCount(0);
   await expect(page.locator(".cadence-mark")).toHaveCount(0);
   await expect(page.locator(".top-nav-brand svg")).toHaveCount(0);
-  await expect(page.locator(".top-nav-brand")).toHaveText("cadence");
+  await expect(page.locator(".top-nav-brand")).toHaveText("paperlamp");
   await expect(page.locator("#focus-heading")).toBeVisible();
   await expect(page.locator("#primary-timer-button")).toBeEnabled();
   await expect(page.locator("#subject-selector-label")).toHaveText("General");
@@ -72,7 +72,9 @@ test("install banner dismissal persists across reloads after first logged sessio
   // Deferred post-session banner stays hidden until >= 1 logged session
   await expect(page.locator("#install-banner")).toBeHidden();
 
-  await page.locator("#panel-log-session-footer-btn").click();
+  await page.locator('[data-nav="insights"]:visible').click();
+  await page.locator('[data-insights-tab="log"]').click();
+  await page.locator("#log-session-button").click();
   await page.locator("#manual-session-minutes").fill("25");
   await page.locator("#manual-session-save-button").click();
 
@@ -152,11 +154,11 @@ test("service worker controls the page and app shell loads offline", async ({ pa
     .toBe(true);
   await context.setOffline(true);
   await page.reload({ waitUntil: "commit", timeout: 10_000 });
-  await expect(page.locator("body")).toContainText("Cadence");
+  await expect(page.locator("body")).toContainText("paperlamp");
   await expect(page.locator("#primary-timer-button")).toHaveCount(1);
 });
 
-test("GATE CS preset hydrates on reload, leaves date empty, wraps on desktop, scrolls on mobile, and updates Settings CTA", async ({ page }) => {
+test("UPSC set-up from Profile survives a reload, and no other exam can be picked", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?view=focus");
 
@@ -166,36 +168,42 @@ test("GATE CS preset hydrates on reload, leaves date empty, wraps on desktop, sc
     await skipBtn.click();
   }
 
-  // Navigate to Settings, verify feedback link inside Data & Shortcuts, and apply GATE CS preset
+  // Navigate to Settings, verify feedback link inside Data & Shortcuts, and set up UPSC
   await page.locator('[data-nav="settings"]').first().click();
   const ctaLink = page.locator("a.setting-link-btn");
   await expect(ctaLink).toHaveText("Send");
   await expect(ctaLink).toHaveAttribute("href", "https://tally.so/r/2jkqp9");
 
-  await page.locator("#open-presets-button-settings").click();
-  await page.locator(".preset-card", { hasText: "GATE CS" }).click();
+  await expect(page.locator("body")).not.toContainText("Change exam");
+  await page.locator("#upsc-setup-button").click();
+  await expect(page.locator("#upsc-setup-row")).toBeHidden();
 
-  // Target date must NOT be auto-populated with a fabricated offset date
-  await expect(page.locator("#exam-name-input")).toHaveValue("GATE CS");
-  await expect(page.locator("#exam-date-input")).toHaveValue("");
+  // The date is the one UPSC announced
+  await expect(page.locator("#exam-name")).toHaveText("UPSC Prelims");
+  await expect(page.locator("#exam-date-input")).toHaveValue("2027-05-23");
+  await page.locator("#exam-date-input").fill("2027-05-30");
+  await expect(page.locator("#exam-date-display")).toContainText("30 May 2027");
 
   // Go to Focus and hard-reload: saved exam, subjects, and 6h daily goal must hydrate immediately
   await page.locator('[data-nav="focus"]').first().click();
   await page.reload();
   await expect(page.locator("body")).toHaveAttribute("data-hydrated", "ready");
-  await expect(page.locator("#focus-exam-countdown")).toHaveText("GATE CS");
-  await expect(page.locator("#panel-goal-ratio-button")).toHaveText("0 / 6h");
+  await expect(page.locator("#exam-name")).toHaveText("UPSC Prelims");
+  await expect(page.locator("#panel-goal-ratio-button")).toHaveText("0 / 8h");
+  await expect(page.locator("#exam-date-input")).toHaveValue("2027-05-30");
 
-  // Single compact Subject Selector popover lists all 8 GATE CS subjects
+  // Single compact Subject Selector popover lists all 8 UPSC subjects
   await page.locator("#subject-selector-button").click();
   await expect(page.locator("#subject-popover")).toBeVisible();
   await expect(page.locator("#subject-popover-list .subject-option")).toHaveCount(8);
 
   // Mobile (390x844): selector stays compact and switches subject cleanly
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.locator("#subject-popover-list .subject-option", { hasText: "Aptitude" }).click();
+  await page.locator("#subject-popover-list .subject-option", { hasText: "CSAT" }).click();
+  await page.locator(".topic-option").first().click();
   await expect(page.locator("#subject-popover")).toBeHidden();
-  await expect(page.locator("#subject-selector-label")).toHaveText("Aptitude");
+  await expect(page.locator("#topic-selector-label")).not.toHaveText("Choose a topic");
+  await expect(page.locator("#subject-selector-label")).toHaveText("CSAT");
 });
 
 test.describe("v3-local stabilization smoke tests (desktop 1440x900 & mobile 390x844)", () => {
@@ -222,7 +230,7 @@ test.describe("v3-local stabilization smoke tests (desktop 1440x900 & mobile 390
 
     // Default explicit active mode pill on Focus (Learn)
     await expect(page.locator('[data-mode="learn"]')).toHaveAttribute("aria-pressed", "true");
-    await page.locator("#focus-options-summary").click();
+    await page.locator("#subject-selector-button").click();
     await page.locator('[data-mode="practice"]').click();
     await expect(page.locator('[data-mode="practice"]')).toHaveAttribute("aria-pressed", "true");
 
@@ -230,11 +238,14 @@ test.describe("v3-local stabilization smoke tests (desktop 1440x900 & mobile 390
     await page.locator('[data-timer-mode="sequence"]').click();
     await expect(page.locator("#pomodoro-presets [data-seq-preset]")).toHaveCount(3);
     await expect(page.locator("#sequence-auto-plan-btn")).toBeHidden();
-    await expect(page.locator("#mode-selector")).toBeVisible();
+    await expect(page.locator("#subject-popover")).toBeHidden();
 
     // Back to Stopwatch -> start, run >10s, finish, edit mode & note inside SESSION LOGGED
     await page.locator('[data-timer-mode="stopwatch"]').click();
+    await page.locator("#subject-selector-button").click();
+    await expect(page.locator("#mode-selector")).toBeVisible();
     await page.locator("#session-note-input").fill("Initial note");
+    await page.keyboard.press("Escape");
     await page.locator("#primary-timer-button").click();
     await expect(page.locator("#finish-timer-button")).toBeVisible();
     await page.waitForTimeout(10_200);
@@ -252,8 +263,8 @@ test.describe("v3-local stabilization smoke tests (desktop 1440x900 & mobile 390
     // Verify Study Balance & Overview show updated mode & total
     await page.locator('[data-nav="insights"]').first().click();
     await expect(page.locator("#session-modes-panel")).toBeVisible();
-    await expect(page.locator("#session-modes-legend")).toContainText("Revise");
-    await expect(page.locator("#stat-best-streak")).toContainText("≥15m/day");
+    await expect(page.locator("#session-modes-bar")).toContainText("Revise");
+    await expect(page.locator("#stat-streak")).toContainText("Study 15 minutes in a day to start a streak");
 
     // Timed sessions are strictly immutable in Study Log: NO Edit button, Delete only
     await page.locator('[data-insights-tab="log"]').click();
@@ -316,15 +327,16 @@ test.describe("v3-local stabilization smoke tests (desktop 1440x900 & mobile 390
     expect(errors).toEqual([]);
   });
 
-  test("mobile (390x844): Due for Revision + Log offline visible, no horizontal overflow, heatmap & Daily Trend clean", async ({ page }) => {
+  test("mobile (390x844): due revision on Progress, no horizontal overflow, heatmap & Daily Trend clean", async ({ page }) => {
     const errors = attachErrorListeners(page);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/?view=focus");
     await skipOnboardingIfVisible(page);
 
     // Seed a due-today revision & 10h+ sessions across last 7 days via offline log and revision modal
-    await expect(page.locator("#panel-log-session-footer-btn")).toBeVisible();
-    await page.locator("#panel-log-session-footer-btn").click();
+    await page.locator('[data-nav="insights"]').last().click();
+    await page.locator('[data-insights-tab="log"]').click();
+    await page.locator("#log-session-button").click();
     await page.locator("#manual-session-minutes").fill("630");
     await page.locator("#manual-session-note").fill("Long day study");
     await page.locator("#manual-session-save-button").click();
@@ -337,12 +349,8 @@ test.describe("v3-local stabilization smoke tests (desktop 1440x900 & mobile 390
     await page.locator("#revision-due-input").fill(todayLocal);
     await page.locator("#revision-form button[type='submit']").click();
 
-    // Back to Focus: mobile shows Due for Revision with Start & check button + Log offline, zero overflow
+    await expect(page.locator("#revision-queue-list")).toContainText("Operating Systems Scheduling");
     await page.locator('[data-nav="focus"]').last().click();
-    await expect(page.locator("#panel-revision-section")).toBeVisible();
-    await expect(page.locator("#panel-revision-list")).toContainText("Operating Systems Scheduling");
-    await expect(page.locator("#panel-revision-list .revision-start-btn")).toBeVisible();
-    await expect(page.locator("#panel-log-session-footer-btn")).toBeVisible();
     const focusOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
     expect(focusOverflow).toBe(true);
 
@@ -355,6 +363,13 @@ test.describe("v3-local stabilization smoke tests (desktop 1440x900 & mobile 390
     await expect(page.locator("#weekly-chart-container svg")).toContainText("10h30");
     const insightsOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
     expect(insightsOverflow).toBe(true);
+
+    // Tapping a day in the chart or the dots shows what was studied
+    await page.locator("#weekly-chart-container .chart-bar-group").last().click();
+    await expect(page.locator("#day-detail")).toContainText("Long day study");
+    await expect(page.locator(".heat-cell.is-selected")).toHaveCount(1);
+    await page.locator(".heat-cell.is-selected").click();
+    await expect(page.locator("#day-detail")).toBeHidden();
 
     // Settings mobile: Keyboard shortcuts hidden
     await page.locator('[data-nav="settings"]').last().click();
@@ -378,25 +393,15 @@ test.describe("Pass 1: Exam-Aware Focus Loop (desktop 1440x900 & mobile 390x844)
     return errors;
   }
 
-  test("desktop: Next Up cold-start gating, Mock -> Queue loop, Load hydration, running hide & Sequence Auto-plan", async ({ page }) => {
+  test("desktop: mock to planned revision to auto-planned Pomodoro", async ({ page }) => {
     const errors = attachErrorListeners(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/?view=focus");
     await dismissOnboardingIfVisible(page);
 
-    // Cold start: Next Up is hidden
-    await expect(page.locator("#focus-next-up")).toBeHidden();
-
-    // Apply GATE CS preset so subjects and weekly targets exist
+    // Set up UPSC so subjects and weekly targets exist
     await page.locator('[data-nav="settings"]').first().click();
-    await page.locator("#open-presets-button-settings").click();
-    await page.locator(".preset-card", { hasText: "GATE CS" }).click();
-
-    // Back to Focus: Next Up appears with largest weekly target deficit
-    await page.locator('[data-nav="focus"]').first().click();
-    await expect(page.locator("#focus-next-up")).toBeVisible();
-    await expect(page.locator("#focus-next-up")).toContainText("Algorithms & DS");
-    await expect(page.locator("#focus-next-up")).toContainText("7h left");
+    await page.locator("#upsc-setup-button").click();
 
     // Log a mock test
     const tomorrowLocal = await page.evaluate(() => {
@@ -408,7 +413,7 @@ test.describe("Pass 1: Exam-Aware Focus Loop (desktop 1440x900 & mobile 390x844)
     await page.locator('[data-nav="insights"]').first().click();
     await page.locator('[data-insights-tab="revisions"]').click();
     await page.locator("#log-mock-button").click();
-    await page.locator("#mock-title-input").fill("GATE Mock 1");
+    await page.locator("#mock-title-input").fill("Mock 1");
     await page.locator("#mock-score-input").fill("58");
     await page.locator("#mock-max-input").fill("100");
     await page.locator("#mock-note-input").fill("Deadlocks and Bankers algorithm");
@@ -416,63 +421,44 @@ test.describe("Pass 1: Exam-Aware Focus Loop (desktop 1440x900 & mobile 390x844)
     await expect(page.locator("#mock-weak-field")).toBeVisible();
     await expect(page.locator(".mock-queue-summary")).toBeHidden();
     await page.locator("#mock-save-button").click();
-    await expect(page.locator("#toast-message")).toHaveText("Logged GATE Mock 1");
+    await expect(page.locator("#toast-message")).toHaveText("Logged Mock 1");
 
     // Click "+ Queue" on the Mock Test row -> modal pre-fills mock note & +1d due date
     await page.locator("#mock-tests-list .mock-queue-btn").first().click();
     await expect(page.locator("#revision-dialog-backdrop")).toBeVisible();
     await expect(page.locator("#revision-topic-input")).toHaveValue("Deadlocks and Bankers algorithm");
     await expect(page.locator("#revision-due-input")).toHaveValue(tomorrowLocal);
-    // Change to today so it surfaces immediately in #focus-next-up
-    await page.locator("#revision-subject-select").selectOption("Operating Systems");
+    // Change to today so it is due immediately
+    await page.locator("#revision-subject-select").selectOption("Polity");
     await page.locator("#revision-due-input").fill(todayLocal);
     await page.locator("#revision-form button[type='submit']").click();
     await expect(page.locator("#revision-queue-counts")).toContainText("1 due · 0 upcoming");
 
-    // Back to Focus: Due for Revision shows the due-today revision, so Next Up skips duplicating it
-    // and surfaces the top weekly target deficit (Algorithms & DS · 7h left)
+    // The map offers a revision planned for today before its own suggestions
+    await page.locator('[data-nav="map"]').first().click();
+    await expect(page.locator(".map-next-btn").first()).toContainText("Deadlocks and Bankers algorithm");
+    await expect(page.locator(".map-next-btn").first()).toContainText("You planned to revise this");
     await page.locator('[data-nav="focus"]').first().click();
-    await expect(page.locator("#panel-revision-section")).toBeVisible();
-    await expect(page.locator("#panel-revision-list")).toContainText("Deadlocks and Bankers algorithm");
-    await expect(page.locator("#focus-next-up")).toBeVisible();
-    await expect(page.locator("#focus-next-up")).toContainText("Algorithms & DS");
-    await expect(page.locator("#focus-next-up")).toContainText("7h left");
 
-    // Use fills in the subject and mode without starting
-    await page.locator("#focus-next-up-load").click();
-    await expect(page.locator("#subject-selector-label")).toHaveText("Algorithms & DS");
-    await expect(page.locator('[data-mode="learn"]')).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator("#primary-timer-button")).toHaveText("Start");
-
-    // Next Up hides when timer starts
-    await page.locator("#primary-timer-button").click();
-    await expect(page.locator("#focus-next-up")).toBeHidden();
-    await page.locator("#discard-timer-button").click();
-    await page.locator("#confirm-ok-button").click();
-    await expect(page.locator("#focus-next-up")).toBeVisible();
-
-    // Switch to Sequence: Next Up hides, Auto-plan builds backlog sequence with valid arrow states
+    // Auto-plan builds backlog sequence with valid arrow states
     await page.locator('[data-timer-mode="sequence"]').click();
-    await expect(page.locator("#focus-next-up")).toBeHidden();
     await expect(page.locator("#sequence-auto-plan-btn")).toBeEnabled();
     await page.locator("#sequence-auto-plan-btn").click();
     const blocks = page.locator("#pomodoro-strip .pomodoro-block:not(.is-add)");
     await expect(blocks).toHaveText(["25", "5", "50", "10", "50"]);
-    await expect(blocks.nth(0)).toHaveAttribute("aria-label", /Operating Systems/);
+    await expect(blocks.nth(0)).toHaveAttribute("aria-label", /Polity/);
     await blocks.nth(2).click();
-    await expect(page.locator("#subject-selector-label")).toHaveText("Algorithms & DS");
+    await expect(page.locator("#subject-selector-label")).toHaveText("Economy");
     await expect(page.locator("#toast-message")).toContainText("Planned 3 blocks from due revision & weekly targets");
 
     expect(errors).toEqual([]);
   });
 
-  test("mobile (390x844): Next Up, Load, Auto-plan & Mock + Queue have zero horizontal overflow", async ({ page }) => {
+  test("mobile (390x844): Auto-plan & Mock + revision have zero horizontal overflow", async ({ page }) => {
     const errors = attachErrorListeners(page);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/?view=focus");
     await dismissOnboardingIfVisible(page);
-
-    await expect(page.locator("#focus-next-up")).toBeHidden();
 
     // Add a mock test & queue it for today
     await page.locator('[data-nav="insights"]').last().click();
@@ -501,28 +487,15 @@ test.describe("Pass 1: Exam-Aware Focus Loop (desktop 1440x900 & mobile 390x844)
     await page.locator("#revision-due-input").fill(todayLocal);
     await page.locator("#revision-form button[type='submit']").click();
 
-    // Focus: Due for Revision shows Sectional Mock; Next Up does not duplicate it on cold history
+    await expect(page.locator("#revision-queue-list")).toContainText("Sectional Mock");
     await page.locator('[data-nav="focus"]').last().click();
-    await expect(page.locator("#panel-revision-section")).toBeVisible();
-    await expect(page.locator("#panel-revision-list")).toContainText("Sectional Mock");
-    await expect(page.locator("#focus-next-up")).toBeHidden();
     const focusOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
     expect(focusOverflow).toBe(true);
 
-    // Apply GATE CS preset so Next Up surfaces the top weekly deficit while Due for Revision stays separate
+    // Set up UPSC so there are weekly targets to plan from
     await page.locator('[data-nav="settings"]').last().click();
-    await page.locator("#open-presets-button-settings").click();
-    await page.locator(".preset-card", { hasText: "GATE CS" }).click();
+    await page.locator("#upsc-setup-button").click();
     await page.locator('[data-nav="focus"]').last().click();
-    await expect(page.locator("#focus-next-up")).toBeVisible();
-    await expect(page.locator("#focus-next-up")).toContainText("Algorithms & DS");
-
-    await page.locator("#focus-next-up-load").click();
-    await page.locator("#primary-timer-button").click();
-    await expect(page.locator("#focus-next-up")).toBeHidden();
-    await page.locator("#discard-timer-button").click();
-    await page.locator("#confirm-ok-button").click();
-
     // Sequence Auto-plan with zero overflow and valid edge arrow disabled states
     await page.locator('[data-timer-mode="sequence"]').click();
     await page.locator("#sequence-auto-plan-btn").click();
@@ -672,33 +645,29 @@ test("nav tabs show Map/Timer/Progress/Profile and Syllabus tracker persists add
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
-test("GATE CS exam pack populates Syllabus, preserves Covered status on re-apply and reload with zero duplicates", async ({ page }) => {
+test("UPSC set-up fills the topic editor, preserves Covered status on re-apply and reload with zero duplicates", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?view=focus");
   await dismissOnboardingIfVisible(page);
 
   await page.locator('.top-nav-links [data-nav="map"]').click();
   await page.goto("/?view=syllabus");
-  await page.locator("#syllabus-exam-packs-btn").click();
-  await expect(page.locator("#presets-backdrop")).toBeVisible();
-  await expect(page.locator(".preset-card", { hasText: "GATE CS" })).toContainText("65 Qs · 100 marks · 3h · 28 topics");
-  await page.locator(".preset-card", { hasText: "GATE CS" }).click();
+  await page.evaluate(() => startUpscMap());
 
-  await expect(page.locator("#syllabus-pack-meta")).toHaveText("GATE CS · 65 Qs · 100 marks · 3h · Typical: February");
-  await expect(page.locator(".syllabus-topic-row")).toHaveCount(28);
-  await expect(page.locator("#syllabus-coverage-summary")).toHaveText("0 / 28 covered · 0%");
+  await expect(page.locator("#syllabus-pack-meta")).toContainText("UPSC Prelims");
+  await expect(page.locator(".syllabus-topic-row")).toHaveCount(50);
+  await expect(page.locator("#syllabus-coverage-summary")).toHaveText("0 / 50 covered · 0%");
 
   // Mark one topic Covered and wait for IndexedDB commit
-  const targetRow = page.locator(".syllabus-topic-row", { hasText: "Asymptotic Analysis & Recurrences" });
+  const targetRow = page.locator(".syllabus-topic-row", { hasText: "Courts & Writs" });
   await targetRow.locator(".syllabus-topic-info").click();
   await targetRow.locator('[data-topic-status="covered"]').click();
   await expect(targetRow.locator('[data-topic-status="covered"]')).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("#syllabus-coverage-summary")).toHaveText("1 / 28 covered · 4%");
+  await expect(page.locator("#syllabus-coverage-summary")).toHaveText("1 / 50 covered · 2%");
 
-  // Re-apply GATE CS and verify zero duplicates and Covered status preserved
-  await page.locator("#syllabus-exam-packs-btn").click();
-  await page.locator(".preset-card", { hasText: "GATE CS" }).click();
-  await expect(page.locator(".syllabus-topic-row")).toHaveCount(28);
+  // Set up UPSC again and verify zero duplicates and Covered status preserved
+  await page.evaluate(() => startUpscMap());
+  await expect(page.locator(".syllabus-topic-row")).toHaveCount(50);
   await expect(targetRow.locator('[data-topic-status="covered"]')).toHaveAttribute("aria-pressed", "true");
 
   await expect
@@ -711,8 +680,8 @@ test("GATE CS exam pack populates Syllabus, preserves Covered status on re-apply
         request.onsuccess = () => {
           database.close();
           const all = request.result || [];
-          const match = all.find((t) => t.name === "Asymptotic Analysis & Recurrences");
-          resolve(all.length === 28 && Boolean(match && match.status === "covered"));
+          const match = all.find((t) => t.name === "Courts & Writs");
+          resolve(all.length === 50 && Boolean(match && match.status === "covered"));
         };
         request.onerror = () => {
           database.close();
@@ -727,10 +696,10 @@ test("GATE CS exam pack populates Syllabus, preserves Covered status on re-apply
   await dismissOnboardingIfVisible(page);
   await page.locator('.top-nav-links [data-nav="map"]').click();
   await page.goto("/?view=syllabus");
-  await expect(page.locator("#syllabus-pack-meta")).toHaveText("GATE CS · 65 Qs · 100 marks · 3h · Typical: February");
-  await expect(page.locator(".syllabus-topic-row")).toHaveCount(28);
+  await expect(page.locator("#syllabus-pack-meta")).toContainText("UPSC Prelims");
+  await expect(page.locator(".syllabus-topic-row")).toHaveCount(50);
   await expect(
-    page.locator(".syllabus-topic-row", { hasText: "Asymptotic Analysis & Recurrences" }).locator('[data-topic-status="covered"]')
+    page.locator(".syllabus-topic-row", { hasText: "Courts & Writs" }).locator('[data-topic-status="covered"]')
   ).toHaveAttribute("aria-pressed", "true");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
@@ -783,10 +752,6 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
     await expect(page.locator("body")).toHaveAttribute("data-view", "map");
     await expect(target).toHaveAttribute("data-memory", "fresh");
 
-    await page.locator("#map-future-range").focus();
-    await page.keyboard.press("End");
-    await expect(page.locator("#map-heading")).toHaveText("0 still lit");
-    await expect(target).toHaveAttribute("data-memory", "fading");
     await page.reload();
     await expect(target).toHaveAttribute("data-memory", "fresh");
     expect(errors).toEqual([]);
@@ -799,7 +764,9 @@ test("a topic chosen on the timer, or in an offline log, lights up on the map", 
   await page.locator("#map-begin").click();
   await page.locator('.top-nav-links [data-nav="focus"]').click();
 
-  await page.locator("#focus-topic-select").selectOption({ label: "Courts & Writs" });
+  await page.locator("#subject-selector-button").click();
+  await page.locator(".topic-option", { hasText: "Courts & Writs" }).click();
+  await expect(page.locator("#topic-selector-label")).toHaveText("Courts & Writs");
   await page.locator("#primary-timer-button").click();
   await page.clock.runFor(60000);
   await page.reload();
@@ -853,7 +820,8 @@ for (const size of [{ width: 1280, height: 800 }, { width: 360, height: 640 }]) 
     await page.locator("#custom-duration-form button").click();
     await page.locator("#subject-selector-button").click();
     await page.locator("#subject-popover-list [role=option]", { hasText: "Geography" }).click();
-    await page.locator("#focus-topic-select").selectOption({ label: "Climate & Oceans" });
+    await page.locator(".topic-option", { hasText: "Climate & Oceans" }).click();
+    await expect(page.locator("#subject-popover")).toBeHidden();
     await page.locator("#round-earlier").click();
     await expect(blocks).toHaveText(["37", "5", "45", "5", "45"]);
     await blocks.nth(1).click();
@@ -978,7 +946,169 @@ for (const width of [1280, 360]) {
     await expect(page.locator("#ticket-scope-group")).toBeHidden();
     const download = page.waitForEvent("download");
     await page.locator("#ticket-download-button").click();
-    expect((await download).suggestedFilename()).toMatch(/^cadence-\d{4}-\d{2}-\d{2}\.png$/);
+    expect((await download).suggestedFilename()).toMatch(/^paperlamp-\d{4}-\d{2}-\d{2}\.png$/);
     expect(errors).toEqual([]);
   });
 }
+
+for (const size of [{ width: 1280, height: 800 }, { width: 360, height: 640 }]) {
+  test(`timer (${size.width}px): only the time sits in the box, Start wears the subject's colour, and the size is kept`, async ({ page }) => {
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.setViewportSize(size);
+    await page.goto("/");
+    await page.locator("#map-begin").click();
+    await page.locator('[data-nav="focus"]:visible').click();
+    const clock = page.locator("#timer-display");
+    const start = page.locator("#primary-timer-button");
+    const colour = () => start.evaluate((button) => getComputedStyle(button).backgroundColor);
+    const inside = () =>
+      page.evaluate(() => {
+        const page = document.documentElement;
+        const today = document.querySelector("#right-panel").getBoundingClientRect();
+        const tabs = document.querySelector(".tab-bar").getBoundingClientRect();
+        const floor = tabs.height > 0 ? tabs.top : window.innerHeight;
+        return page.scrollWidth <= window.innerWidth && today.bottom <= floor + 1;
+      });
+
+    const box = page.locator("#timer-ring-shell");
+    expect((await box.innerText()).trim()).toBe("00:00");
+    expect((await box.boundingBox()).width).toBeLessThanOrEqual(660);
+    expect(await inside()).toBe(true);
+
+    const polity = await colour();
+    await page.locator("#subject-selector-button").click();
+    await page.locator("#subject-popover-list [role=option]", { hasText: "Geography" }).click();
+    await page.locator(".topic-option", { hasText: "Climate & Oceans" }).click();
+    expect(await colour()).not.toBe(polity);
+
+    const before = (await clock.boundingBox()).height;
+    await page.locator("#clock-size-button").click();
+    await page.locator("#clock-size-slider").fill("70");
+    await page.keyboard.press("Escape");
+    expect((await clock.boundingBox()).height).toBeLessThan(before * 0.8);
+    await page.waitForTimeout(300);
+    await page.goto("/?view=focus");
+    await expect(page.locator("#clock-size-slider")).toHaveValue("70");
+    expect((await clock.boundingBox()).height).toBeLessThan(before * 0.8);
+
+    await page.locator('[data-timer-mode="sequence"]').click();
+    await page.locator('[data-seq-preset="25-5-4"]').click();
+    expect(await inside()).toBe(true);
+    // Starting leaves the box where it was, with nothing but the time in it.
+    const boxBefore = await box.boundingBox();
+    await start.click();
+    await expect(page.locator("#timer-status")).toBeVisible();
+    await expect(page.locator("#minutes-plus")).toBeHidden();
+    expect(await box.evaluate((node) => node.contains(document.querySelector("#timer-status")))).toBe(false);
+    expect(Math.abs((await box.boundingBox()).y - boxBefore.y)).toBeLessThan(3);
+    await page.locator("#zen-toggle-button").click();
+    await expect(page.locator("body")).toHaveClass(/is-zen/);
+    await expect(page.locator("#top-nav")).toBeHidden();
+    await page.locator("#zen-exit-pill").click();
+    await expect(page.locator("body")).not.toHaveClass(/is-zen/);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("someone who once picked another exam can move to UPSC, and only UPSC topics stay on the map", async ({ page }) => {
+  await page.goto("/?view=settings");
+  await expect(page.locator("body")).toHaveAttribute("data-hydrated", "ready");
+  await page.evaluate(() => {
+    const preset = window.DFTCore.EXAM_PRESETS.find((item) => item.id === "gate");
+    applyExamPreset(Object.assign({ packId: "gate" }, preset));
+  });
+  await expect(page.locator("#exam-name")).toContainText("GATE");
+  await page.locator("#upsc-setup-button").click();
+  await expect(page.locator("#exam-name")).toHaveText("UPSC Prelims");
+  await expect(page.locator("#upsc-setup-row")).toBeHidden();
+  await page.locator('[data-nav="map"]:visible').click();
+  await expect(page.locator("#map-root")).toContainText("Courts & Writs");
+  await expect(page.locator("#map-root")).not.toContainText("Sorting, Searching & Hashing");
+});
+
+test.describe("timer stays honest and never gets stuck", () => {
+  async function openTimer(page) {
+    await page.clock.install({ time: new Date("2026-12-29T18:00:00") });
+    await page.goto("/?view=focus");
+    await expect(page.locator("body")).toHaveAttribute("data-hydrated", "ready");
+  }
+
+  async function startPomodoro(page) {
+    await page.locator('[data-timer-mode="sequence"]').click();
+    await page.locator('[data-seq-preset="25-5-4"]').click();
+    await page.locator("#primary-timer-button").click();
+  }
+
+  async function passTime(page, seconds) {
+    await page.clock.fastForward(seconds * 1000);
+    await page.clock.runFor(1500);
+  }
+
+  test("a Pomodoro finished in the first seconds leaves Stopwatch free to pick", async ({ page }) => {
+    await openTimer(page);
+    await startPomodoro(page);
+    await page.locator("#finish-timer-button").click();
+    await expect(page.locator("#toast-message")).toHaveText("Too short to save");
+    await page.locator('[data-timer-mode="stopwatch"]').click();
+    await expect(page.locator('[data-timer-mode="stopwatch"]')).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("#timer-display")).toHaveText("00:00");
+  });
+
+  test("Stopwatch is still picked after a session and its break", async ({ page }) => {
+    await openTimer(page);
+    await page.locator("#primary-timer-button").click();
+    await passTime(page, 1500);
+    await page.locator("#finish-timer-button").click();
+    await page.locator("[data-break-minutes]").first().click();
+    await passTime(page, 400);
+    await expect(page.locator('[data-timer-mode="stopwatch"]')).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("a reload in the middle of a Pomodoro keeps the remaining rounds", async ({ page }) => {
+    await openTimer(page);
+    await startPomodoro(page);
+    await passTime(page, 600);
+    await page.waitForTimeout(200);
+    await page.reload();
+    await expect(page.locator("body")).toHaveAttribute("data-hydrated", "ready");
+    await expect(page.locator("#sequence-step-indicator")).toContainText("Round 1 of 4");
+    await passTime(page, 910);
+    await expect(page.locator("#sequence-step-indicator")).toContainText("Break after round 1");
+  });
+
+  test("rounds that end while the phone sleeps are all counted, once each", async ({ page }) => {
+    await openTimer(page);
+    await startPomodoro(page);
+    await passTime(page, 3 * 3600);
+    await expect(page.locator("#toast-message")).toHaveText("4 rounds finished while you were away");
+    const saved = await page.evaluate(() => state.sessions.map((session) => session.durationSeconds));
+    expect(saved).toEqual([1500, 1500, 1500, 1500]);
+  });
+
+  test("two open tabs save a round once and stop together", async ({ context, page }) => {
+    await openTimer(page);
+    const other = await context.newPage();
+    await other.goto("/?view=focus");
+    await expect(other.locator("body")).toHaveAttribute("data-hydrated", "ready");
+    await startPomodoro(page);
+    const tick = async () => {
+      for (let i = 0; i < 4; i += 1) {
+        await page.clock.runFor(200);
+        await page.waitForTimeout(60);
+      }
+    };
+    await tick();
+    await expect(other.locator("#finish-timer-button")).toBeVisible();
+    await page.clock.fastForward(1510 * 1000);
+    await tick();
+    for (const tab of [page, other]) {
+      expect(await tab.evaluate(() => state.sessions.length)).toBe(1);
+      expect(await tab.evaluate(() => state.sequenceRun.currentIndex)).toBe(1);
+    }
+    await page.locator("#end-sequence-button").click();
+    await tick();
+    await expect(other.locator("#primary-timer-button")).toHaveText("Start");
+    await expect(other.locator("#primary-timer-button")).toBeVisible();
+  });
+});

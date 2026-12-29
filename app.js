@@ -8,7 +8,7 @@ const STORAGE_KEYS = Core.STORAGE_KEYS;
 const DEFAULT_LABELS = Core.DEFAULT_LABELS;
 const DEFAULT_GOAL_MINUTES = Core.DEFAULT_GOAL_MINUTES;
 const DEFAULT_COUNTDOWN_MINUTES = Core.DEFAULT_COUNTDOWN_MINUTES;
-const DEFAULT_TITLE = "Cadence";
+const DEFAULT_TITLE = "Paperlamp";
 
 const TOAST_UNDO_DURATION_MS = 6000;
 const TOAST_INFO_DURATION_MS = 3000;
@@ -37,25 +37,16 @@ const elements = {
   mapRoot: document.getElementById("map-root"),
 
   // Top Navigation Bar
-  topNavStreak: document.getElementById("top-nav-streak"),
-  topNavStreakText: document.getElementById("top-nav-streak-text"),
 
   // Focus view
   zenToggleButton: document.getElementById("zen-toggle-button"),
   zenExitPill: document.getElementById("zen-exit-pill"),
-  ambientAudioButton: document.getElementById("ambient-audio-button"),
-  ambientActiveDot: document.getElementById("ambient-active-dot"),
-  ambientPopover: document.getElementById("ambient-popover"),
-  ambientModeButtons: document.querySelectorAll("[data-ambient-mode]"),
-  ambientVolumeSlider: document.getElementById("ambient-volume-slider"),
-  ambientVolumeValue: document.getElementById("ambient-volume-value"),
-  ambientAutopauseToggle: document.getElementById("ambient-autopause-toggle"),
-  focusExamCountdown: document.getElementById("focus-exam-countdown"),
+  clockSizeButton: document.getElementById("clock-size-button"),
+  clockSizePopover: document.getElementById("clock-size-popover"),
   timerModeToggle: document.getElementById("timer-mode-toggle"),
   timerModeButtons: document.querySelectorAll("[data-timer-mode]"),
   subjectSelectorWrap: document.getElementById("subject-selector-wrap"),
   subjectSelectorButton: document.getElementById("subject-selector-button"),
-  subjectSelectorDot: document.getElementById("subject-selector-dot"),
   subjectSelectorLabel: document.getElementById("subject-selector-label"),
   subjectPopover: document.getElementById("subject-popover"),
   subjectPopoverList: document.getElementById("subject-popover-list"),
@@ -78,7 +69,6 @@ const elements = {
   sequenceStepIndicator: document.getElementById("sequence-step-indicator"),
   sequenceBuilder: document.getElementById("sequence-builder"),
   sequencePresetButtons: document.querySelectorAll("[data-seq-preset]"),
-  sequenceAutoPlanSep: document.getElementById("sequence-auto-plan-sep"),
   sequenceAutoPlanBtn: document.getElementById("sequence-auto-plan-btn"),
   minutesMinus: document.getElementById("minutes-minus"),
   minutesPlus: document.getElementById("minutes-plus"),
@@ -91,13 +81,7 @@ const elements = {
   breakAll: document.getElementById("break-all"),
   roundRemove: document.getElementById("round-remove"),
   roundDone: document.getElementById("round-done"),
-  focusOptionsSummary: document.getElementById("focus-options-summary"),
   todaySegments: document.getElementById("today-segments"),
-  focusNextUp: document.getElementById("focus-next-up"),
-  focusNextUpDot: document.getElementById("focus-next-up-dot"),
-  focusNextUpText: document.getElementById("focus-next-up-text"),
-  focusNextUpReason: document.getElementById("focus-next-up-reason"),
-  focusNextUpLoad: document.getElementById("focus-next-up-load"),
   focusIntentRow: document.getElementById("focus-intent-row"),
   focusIntentDivider: document.getElementById("focus-intent-divider"),
   modeButtons: document.querySelectorAll("[data-mode]"),
@@ -110,8 +94,6 @@ const elements = {
   finishTimerButton: document.getElementById("finish-timer-button"),
   discardTimerButton: document.getElementById("discard-timer-button"),
   blockCompletePanel: document.getElementById("block-complete-panel"),
-  focusTopicField: document.getElementById("focus-topic-field"),
-  focusTopicSelect: document.getElementById("focus-topic-select"),
   manualTopicField: document.getElementById("manual-topic-field"),
   manualSessionTopic: document.getElementById("manual-session-topic"),
   stampTile: document.getElementById("stamp-tile"),
@@ -141,18 +123,12 @@ const elements = {
   breakCompleteCue: document.getElementById("break-complete-cue"),
 
   // Desktop right Today rail
-  panelRevisionSection: document.getElementById("panel-revision-section"),
-  panelRevisionCount: document.getElementById("panel-revision-count"),
-  panelRevisionList: document.getElementById("panel-revision-list"),
   panelGoalRatioButton: document.getElementById("panel-goal-ratio-button"),
   panelGoalBar: document.getElementById("panel-goal-bar"),
   panelGoalFill: document.getElementById("panel-goal-fill"),
   panelGoalOvertimeFill: document.getElementById("panel-goal-overtime-fill"),
-  panelLogSessionFooterBtn: document.getElementById("panel-log-session-footer-btn"),
-  viewFullLogButton: document.getElementById("view-full-log-button"),
 
   // Insights view
-  insightsExamCountdown: document.getElementById("insights-exam-countdown"),
   insightsShareTicketButton: document.getElementById("insights-share-ticket-button"),
   insightsTabButtons: document.querySelectorAll("[data-insights-tab]"),
   insightsTabPanels: {
@@ -177,9 +153,19 @@ const elements = {
   statWeekTotal: document.getElementById("stat-week-total"),
   statWeekSessions: document.getElementById("stat-week-sessions"),
   statWeekAverage: document.getElementById("stat-week-average"),
-  statWeekGoal: document.getElementById("stat-week-goal"),
+  sessionModesSummary: document.getElementById("session-modes-summary"),
+  examName: document.getElementById("exam-name"),
+  examDays: document.getElementById("exam-days"),
+  upscSetupRow: document.getElementById("upsc-setup-row"),
+  upscSetupButton: document.getElementById("upsc-setup-button"),
+  editSubjectsButton: document.getElementById("edit-subjects-button"),
+  attentionPanel: document.getElementById("attention-panel"),
+  attentionList: document.getElementById("attention-list"),
+  dayDetail: document.getElementById("day-detail"),
+  clockSizeSlider: document.getElementById("clock-size-slider"),
+  topicSelectorLabel: document.getElementById("topic-selector-label"),
+  topicOptions: document.getElementById("topic-options"),
   statStreak: document.getElementById("stat-streak"),
-  statBestStreak: document.getElementById("stat-best-streak"),
   heatmapReadout: document.getElementById("heatmap-readout"),
   heatmapScroll: document.getElementById("heatmap-scroll"),
   heatmapContainer: document.getElementById("heatmap-container"),
@@ -187,7 +173,6 @@ const elements = {
   subjectBreakdownList: document.getElementById("subject-breakdown-list"),
   sessionModesPanel: document.getElementById("session-modes-panel"),
   sessionModesBar: document.getElementById("session-modes-bar"),
-  sessionModesLegend: document.getElementById("session-modes-legend"),
   chartGoalNote: document.getElementById("chart-goal-note"),
   weeklyChartContainer: document.getElementById("weekly-chart-container"),
   weeklyEmptyNote: document.getElementById("weekly-empty-note"),
@@ -228,13 +213,9 @@ const elements = {
   themeButtons: document.querySelectorAll("[data-theme-choice]"),
   keepAwakeToggle: document.getElementById("keep-awake-toggle"),
   soundEnabledToggle: document.getElementById("sound-enabled-toggle"),
-  examNameInput: document.getElementById("exam-name-input"),
   examDateTrigger: document.getElementById("exam-date-trigger"),
   examDateDisplay: document.getElementById("exam-date-display"),
   examDateInput: document.getElementById("exam-date-input"),
-  examDateReadable: document.getElementById("exam-date-readable"),
-  examClearButton: document.getElementById("exam-clear-button"),
-  openPresetsButtonSettings: document.getElementById("open-presets-button-settings"),
   examFeedback: document.getElementById("exam-feedback"),
   settingsLabelsList: document.getElementById("settings-labels-list"),
   settingsAddLabelForm: document.getElementById("settings-add-label-form"),
@@ -268,17 +249,6 @@ const elements = {
   customBlockMinutes: document.getElementById("custom-block-minutes"),
   customDurationFeedback: document.getElementById("custom-duration-feedback"),
 
-  // Exam Presets dialog
-  presetsBackdrop: document.getElementById("presets-backdrop"),
-  presetsGrid: document.getElementById("presets-grid"),
-  presetsCloseButton: document.getElementById("presets-close-button"),
-  customPresetForm: document.getElementById("custom-preset-form"),
-  customExamName: document.getElementById("custom-exam-name"),
-  customExamDate: document.getElementById("custom-exam-date"),
-  customExamGoal: document.getElementById("custom-exam-goal"),
-  customExamSubjects: document.getElementById("custom-exam-subjects"),
-  customPresetFeedback: document.getElementById("custom-preset-feedback"),
-  customPresetBack: document.getElementById("custom-preset-back"),
 
   // Shortcuts dialog
   openShortcutsButton: document.getElementById("open-shortcuts-button"),
@@ -380,7 +350,10 @@ const state = {
   sessionNoteDraft: "",
   exam: null,
   labelTargets: {},
-  themePreference: "dark",
+  themePreference: "light",
+  clockScale: 100,
+  isEditingSubjects: false,
+  selectedDay: "",
   keepAwake: true,
   soundEnabled: true,
   audioPrefs: { mode: "off", volume: 0.45, autoPause: true },
@@ -398,12 +371,6 @@ const state = {
   pendingRevisionId: null,
   pendingTopicId: null,
   litTopicId: null,
-  ambientUnlocked: false,
-  ambientBuffers: {},
-  ambientSource: null,
-  ambientFilter: null,
-  ambientGain: null,
-  ambientCurrentMode: "off",
   blockComplete: null,
   breakSession: null,
   breakCompleteCueTimeoutId: null,
@@ -412,7 +379,6 @@ const state = {
   logFilterSubject: "all",
   logFilterDate: "",
   logVisibleLimit: LOG_INITIAL_LIMIT,
-  selectedChartDate: "",
   editingSessionId: null,
   editingMockId: null,
   editingLabelName: null,
@@ -428,7 +394,6 @@ const state = {
   ticketBlob: null,
   ticketObjectUrl: "",
   heatmapDefaultReadout: "",
-  heatmapPinnedReadout: "",
   wakeLockSentinel: null,
   rafId: null,
   completionTimeoutId: null,
@@ -441,6 +406,8 @@ const state = {
   wasGoalReached: false,
   goalPulseTimeoutId: null,
   isFinishingCountdown: false,
+  lateRounds: 0,
+  pendingTimerSaves: 0,
   lastRenderedTitle: "",
   lastRenderedClockText: "",
   lastRenderedMetaText: "",
@@ -477,14 +444,14 @@ const storageClient = Storage.createStorageClient({
   onVersionChange: function (message) {
     addStorageWarning(
       message ||
-        "Cadence was updated in another tab. Reload this page to keep saving your data safely."
+        "Paperlamp was updated in another tab. Reload this page to keep saving your data safely."
     );
     renderStorageWarning();
   },
   onBlocked: function (message) {
     addStorageWarning(
       message ||
-        "Database access is blocked by another open Cadence tab. Close other Cadence tabs and reload to load your saved data."
+        "Database access is blocked by another open Paperlamp tab. Close other Paperlamp tabs and reload to load your saved data."
     );
     renderStorageWarning();
   },
@@ -511,7 +478,52 @@ function broadcastSync(scope) {
   }
 }
 
-async function reloadStateFromStorage() {
+// Another tab changed the timer: show the same one, or stop when it was finished there.
+function showStoredTimer(rawActive, settings) {
+  const previous = state.activeSession;
+  state.activeSession = Core.normalizeActiveSession(rawActive);
+  state.breakSession =
+    state.activeSession === null ? Core.normalizeBreakSession(settings.breakSession) : null;
+  state.sequenceRun = Core.matchSequenceRun(
+    settings.sequenceRun,
+    state.activeSession,
+    state.breakSession
+  );
+  state.isFinishingCountdown = false;
+
+  if (state.activeSession === null) {
+    ensureValidSelectedLabel();
+    if (previous !== null) {
+      state.sessionNoteDraft = "";
+      elements.sessionNoteInput.value = "";
+    }
+  } else {
+    state.blockComplete = null;
+    if (!previous || previous.startedAtOriginal !== state.activeSession.startedAtOriginal) {
+      state.selectedLabel = state.activeSession.label;
+      state.selectedMode =
+        Core.normalizeSessionMode(state.activeSession.mode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
+      state.sessionNoteDraft = state.activeSession.note || "";
+      elements.sessionNoteInput.value = state.sessionNoteDraft;
+    }
+  }
+
+  stopAnimationLoop();
+  clearCompletionTimeout();
+  const isRunning =
+    state.breakSession !== null ||
+    (state.activeSession !== null && state.activeSession.status === "running");
+  if (!isRunning) {
+    releaseWakeLock();
+    exitImmersiveMode();
+  } else if (document.hidden) {
+    scheduleCompletionTimeout(Date.now());
+  } else {
+    startAnimationLoop();
+  }
+}
+
+async function reloadStateFromStorage(isTimerSync) {
   try {
     const results = await Promise.all([
       storageClient.getSessions(),
@@ -575,26 +587,12 @@ async function reloadStateFromStorage() {
       updateThemeColorMeta();
     }
 
-    // Never clobber an active running or paused timer in this tab.
-    const previousActive = state.activeSession;
-    state.activeSession = Core.resolveCrossTabActiveSession(state.activeSession, remoteActive);
-    if (state.activeSession === null) {
+    if (isTimerSync && state.pendingTimerSaves === 0) {
+      showStoredTimer(remoteActive, remoteSettings);
+    } else if (state.activeSession === null) {
       ensureValidSelectedLabel();
-    } else if (previousActive === null && state.activeSession !== null) {
-      state.selectedLabel = state.activeSession.label;
-      state.selectedMode =
-        Core.normalizeSessionMode(state.activeSession.mode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
-      state.sessionNoteDraft = state.activeSession.note || "";
-      elements.sessionNoteInput.value = state.sessionNoteDraft;
-      if (state.activeSession.timerMode === "countdown") {
-        state.timerMode = "countdown";
-      }
-      if (state.activeSession.status === "running" && !document.hidden) {
-        startAnimationLoop();
-      }
     }
 
-    elements.examNameInput.value = state.exam ? state.exam.name : "";
     elements.examDateInput.value = state.exam ? state.exam.date : "";
     state.lastRenderedMetaText = "";
     syncGoalPickerInputs();
@@ -604,13 +602,18 @@ async function reloadStateFromStorage() {
   }
 }
 
-function scheduleCrossTabReload() {
+let syncIncludesTimer = false;
+
+function scheduleCrossTabReload(scope) {
+  syncIncludesTimer = syncIncludesTimer || scope === "timer";
   if (syncReloadTimeoutId !== null) {
     window.clearTimeout(syncReloadTimeoutId);
   }
   syncReloadTimeoutId = window.setTimeout(function () {
     syncReloadTimeoutId = null;
-    reloadStateFromStorage();
+    const isTimerSync = syncIncludesTimer;
+    syncIncludesTimer = false;
+    reloadStateFromStorage(isTimerSync);
   }, 60);
 }
 
@@ -622,7 +625,7 @@ function initCrossTabSync() {
     syncChannel = new window.BroadcastChannel("cadence_sync");
     syncChannel.addEventListener("message", function (event) {
       if (Core.isCrossTabSyncMessage(event.data, TAB_SYNC_ID)) {
-        scheduleCrossTabReload();
+        scheduleCrossTabReload(event.data.scope);
       }
     });
   } catch (error) {
@@ -654,11 +657,25 @@ function saveLabels(labels) {
   }));
 }
 
-function saveActiveSession(session) {
-  return persistPromise(storageClient.saveActiveSession(session).then(function (ok) {
-    if (ok) broadcastSync("activeSession");
+// Tells other open tabs once the timer is stored. They then show exactly what is stored.
+function saveTimer(saving) {
+  state.pendingTimerSaves += 1;
+  const settle = function () {
+    state.pendingTimerSaves -= 1;
+  };
+  saving.then(settle, settle);
+  return persistPromise(saving.then(function (ok) {
+    if (ok) broadcastSync("timer");
     return ok;
   }));
+}
+
+function saveTimerSetting(key, value) {
+  return saveTimer(storageClient.saveSetting(key, value));
+}
+
+function saveActiveSession(session) {
+  return saveTimer(storageClient.saveActiveSession(session));
 }
 
 function persistSessionPut(session) {
@@ -704,14 +721,6 @@ function saveSoundEnabled(enabled) {
   }));
 }
 
-function saveAudioPrefs(prefs) {
-  const normalized = Core.normalizeAudioPrefs(prefs);
-  return persistPromise(storageClient.saveSetting("audioPrefs", normalized).then(function (ok) {
-    if (ok) broadcastSync("audioPrefs");
-    return ok;
-  }));
-}
-
 function saveMockTests(mockTests) {
   return persistPromise(storageClient.saveSetting("mockTests", mockTests).then(function (ok) {
     if (ok) broadcastSync("mockTests");
@@ -727,7 +736,7 @@ function saveRevisionQueue(revisionQueue) {
 }
 
 // ==========================================================================
-// 3b. Signature "Cadence" Completion Chime (100% offline Web Audio API)
+// 3b. Signature "Paperlamp" Completion Chime (100% offline Web Audio API)
 // ==========================================================================
 function getAudioContextClass() {
   return window.AudioContext || window.webkitAudioContext || null;
@@ -857,266 +866,16 @@ function playMechanicalClick(kind) {
   }
 }
 
-// ==========================================================================
-// 3c. Procedural Offline Ambient Audio (zero MP3s, zero ScriptProcessorNode)
-// Synthesizes seamless 7-second crossfaded AudioBuffers looped via AudioBufferSourceNode.
-// ==========================================================================
-function buildSeamlessAmbientBuffer(ctx, mode) {
-  const sampleRate = ctx.sampleRate || 44100;
-  const loopSeconds = 7;
-  const fadeSeconds = 1;
-  const loopLength = Math.floor(sampleRate * loopSeconds);
-  const fadeLength = Math.floor(sampleRate * fadeSeconds);
-  const totalGenLength = loopLength + fadeLength;
-  const raw = new Float32Array(totalGenLength);
-
-  if (mode === "brown") {
-    let lastOut = 0;
-    for (let i = 0; i < totalGenLength; i += 1) {
-      const white = Math.random() * 2 - 1;
-      lastOut = (lastOut + 0.02 * white) / 1.02;
-      raw[i] = lastOut * 3.2;
-    }
-  } else if (mode === "rain") {
-    // Pink-ish noise bed + occasional soft droplet envelopes
-    let b0 = 0;
-    let b1 = 0;
-    let b2 = 0;
-    let dropEnv = 0;
-    for (let i = 0; i < totalGenLength; i += 1) {
-      const white = Math.random() * 2 - 1;
-      b0 = 0.997 * b0 + white * 0.029;
-      b1 = 0.985 * b1 + white * 0.032;
-      b2 = 0.950 * b2 + white * 0.048;
-      let sample = (b0 + b1 + b2 + white * 0.08) * 1.4;
-      if (Math.random() < 0.00045) {
-        dropEnv = 0.35 + Math.random() * 0.45;
-      }
-      if (dropEnv > 0.001) {
-        sample += white * dropEnv * 0.4;
-        dropEnv *= 0.993;
-      }
-      raw[i] = sample;
-    }
-  } else {
-    // "library": warm low room air + very subtle HVAC hum
-    let lastOut = 0;
-    for (let i = 0; i < totalGenLength; i += 1) {
-      const white = Math.random() * 2 - 1;
-      lastOut = (lastOut + 0.015 * white) / 1.015;
-      const t = i / sampleRate;
-      const hum =
-        Math.sin(2 * Math.PI * 60 * t) * 0.016 +
-        Math.sin(2 * Math.PI * 120 * t) * 0.007;
-      raw[i] = lastOut * 2.2 + hum;
-    }
-  }
-
-  // Equal-power crossfade tail back into the head so the loop seam is inaudible.
-  const buffer = ctx.createBuffer(1, loopLength, sampleRate);
-  const out = buffer.getChannelData(0);
-  for (let i = 0; i < loopLength; i += 1) {
-    if (i < fadeLength) {
-      const phase = (i / fadeLength) * (Math.PI / 2);
-      const fadeIn = Math.sin(phase);
-      const fadeOut = Math.cos(phase);
-      out[i] = raw[i] * fadeIn + raw[loopLength + i] * fadeOut;
-    } else {
-      out[i] = raw[i];
-    }
-  }
-
-  // Soft peak clamp to guarantee zero clipping
-  let peak = 0;
-  for (let i = 0; i < loopLength; i += 1) {
-    const abs = Math.abs(out[i]);
-    if (abs > peak) {
-      peak = abs;
-    }
-  }
-  if (peak > 0.85) {
-    const scale = 0.85 / peak;
-    for (let i = 0; i < loopLength; i += 1) {
-      out[i] *= scale;
-    }
-  }
-
-  return buffer;
-}
-
-function getAmbientBuffer(ctx, mode) {
-  if (!state.ambientBuffers[mode]) {
-    state.ambientBuffers[mode] = buildSeamlessAmbientBuffer(ctx, mode);
-  }
-  return state.ambientBuffers[mode];
-}
-
-function stopAmbientSourceNodes(ctx) {
-  if (state.ambientSource) {
-    try {
-      state.ambientSource.stop();
-      state.ambientSource.disconnect();
-    } catch (err) {
-      // Ignore already-stopped source.
-    }
-    state.ambientSource = null;
-  }
-  if (state.ambientFilter) {
-    try {
-      state.ambientFilter.disconnect();
-    } catch (err) {
-      // Ignore disconnect errors.
-    }
-    state.ambientFilter = null;
-  }
-  if (state.ambientGain && ctx) {
-    try {
-      state.ambientGain.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
-    } catch (err) {
-      // Ignore gain errors.
-    }
-  }
-  state.ambientCurrentMode = "off";
-}
-
-function ensureAmbientChain(ctx, mode) {
-  if (state.ambientCurrentMode === mode && state.ambientSource && state.ambientGain) {
-    return;
-  }
-  stopAmbientSourceNodes(ctx);
-
-  const source = ctx.createBufferSource();
-  source.buffer = getAmbientBuffer(ctx, mode);
-  source.loop = true;
-
-  const filter = ctx.createBiquadFilter();
-  if (mode === "brown") {
-    filter.type = "lowpass";
-    filter.frequency.value = 420;
-    filter.Q.value = 0.7;
-  } else if (mode === "rain") {
-    filter.type = "lowpass";
-    filter.frequency.value = 1600;
-    filter.Q.value = 0.5;
-  } else {
-    filter.type = "lowpass";
-    filter.frequency.value = 300;
-    filter.Q.value = 0.8;
-  }
-
-  if (!state.ambientGain) {
-    state.ambientGain = ctx.createGain();
-    state.ambientGain.gain.setValueAtTime(0, ctx.currentTime);
-    state.ambientGain.connect(ctx.destination);
-  } else {
-    state.ambientGain.gain.setValueAtTime(0, ctx.currentTime);
-  }
-
-  source.connect(filter);
-  filter.connect(state.ambientGain);
-  source.start();
-
-  state.ambientSource = source;
-  state.ambientFilter = filter;
-  state.ambientCurrentMode = mode;
-}
-
-function computeAmbientTargetGain() {
-  const prefs = state.audioPrefs;
-  if (!prefs || prefs.mode === "off") {
-    return 0;
-  }
-  if (prefs.autoPause) {
-    const isStudyRunning =
-      state.activeSession !== null &&
-      state.activeSession.status === "running" &&
-      state.breakSession === null;
-    if (!isStudyRunning) {
-      return 0;
-    }
-  }
-  return Math.max(0, Math.min(1, prefs.volume)) * 0.45;
-}
-
-function syncAmbientAudioPlayback() {
-  if (!state.ambientUnlocked) {
-    return;
-  }
-  const prefs = state.audioPrefs;
-  const ctx = state.audioContext;
-  if (!ctx || ctx.state === "closed") {
-    return;
-  }
-  try {
-    if (prefs.mode === "off") {
-      if (state.ambientGain) {
-        state.ambientGain.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
-      }
-      if (state.ambientSource) {
-        const oldSource = state.ambientSource;
-        state.ambientSource = null;
-        state.ambientCurrentMode = "off";
-        window.setTimeout(function () {
-          try {
-            oldSource.stop();
-            oldSource.disconnect();
-          } catch (err) {
-            // Ignore cleanup errors.
-          }
-        }, 280);
-      }
-      return;
-    }
-
-    ensureAmbientChain(ctx, prefs.mode);
-    const targetGain = computeAmbientTargetGain();
-    state.ambientGain.gain.setTargetAtTime(targetGain, ctx.currentTime, 0.08);
-  } catch (err) {
-    // Fail silently if Web Audio graph fails.
-  }
-}
-
-function renderAmbientControls() {
-  const prefs = state.audioPrefs;
-  const isActive = prefs.mode !== "off";
-  elements.ambientActiveDot.hidden = !isActive;
-
-  for (let i = 0; i < elements.ambientModeButtons.length; i += 1) {
-    const btn = elements.ambientModeButtons[i];
-    const mode = btn.getAttribute("data-ambient-mode");
-    btn.setAttribute("aria-pressed", mode === prefs.mode ? "true" : "false");
-  }
-
-  const pct = Math.round(prefs.volume * 100);
-  elements.ambientVolumeSlider.value = String(pct);
-  elements.ambientVolumeValue.textContent = pct + "%";
-  elements.ambientAutopauseToggle.setAttribute("aria-checked", prefs.autoPause ? "true" : "false");
-}
-
-function toggleAmbientPopover(forceOpen) {
+function toggleClockSizePopover(forceOpen) {
   const shouldOpen =
-    typeof forceOpen === "boolean" ? forceOpen : elements.ambientPopover.hidden;
-  elements.ambientPopover.hidden = !shouldOpen;
-  elements.ambientAudioButton.setAttribute("aria-expanded", shouldOpen ? "true" : "false");
+    typeof forceOpen === "boolean" ? forceOpen : elements.clockSizePopover.hidden;
+  elements.clockSizePopover.hidden = !shouldOpen;
+  elements.clockSizeButton.setAttribute("aria-expanded", shouldOpen ? "true" : "false");
 }
 
-function setAmbientMode(mode) {
-  const next = Core.normalizeAudioPrefs({
-    mode: mode,
-    volume: state.audioPrefs.volume,
-    autoPause: state.audioPrefs.autoPause,
-  });
-  state.audioPrefs = next;
-  saveAudioPrefs(next);
-  renderAmbientControls();
-
-  if (next.mode !== "off") {
-    const ctx = unlockAudioContext();
-    if (ctx) {
-      state.ambientUnlocked = true;
-    }
-  }
-  syncAmbientAudioPlayback();
+function renderClockScale() {
+  document.body.style.setProperty("--clock-scale", String(state.clockScale / 100));
+  elements.clockSizeSlider.value = String(state.clockScale);
 }
 
 function setZenMode(enabled) {
@@ -1126,11 +885,18 @@ function setZenMode(enabled) {
   elements.zenToggleButton.setAttribute("aria-pressed", next ? "true" : "false");
   elements.zenToggleButton.setAttribute(
     "aria-label",
-    next ? "Exit Zen Mode (Esc)" : "Enter Zen Mode (F)"
+    next ? "Leave full screen (Esc)" : "Full screen (F)"
   );
   if (next) {
-    toggleAmbientPopover(false);
+    toggleClockSizePopover(false);
     closeInlineAddLabel();
+  }
+  if (next && !document.fullscreenElement && document.documentElement.requestFullscreen) {
+    document.documentElement.requestFullscreen().catch(function () {
+      // The page still fills the window when the browser refuses.
+    });
+  } else if (!next && document.fullscreenElement) {
+    document.exitFullscreen();
   }
 }
 
@@ -1176,10 +942,7 @@ function saveSequenceSteps(steps) {
 }
 
 function saveBreakSession(breakSession) {
-  return persistPromise(storageClient.saveSetting("breakSession", breakSession).then(function (ok) {
-    if (ok) broadcastSync("breakSession");
-    return ok;
-  }));
+  return saveTimerSetting("breakSession", breakSession);
 }
 
 function saveLastStudyMode(mode) {
@@ -1405,26 +1168,33 @@ function getActiveTimerMode() {
   return Core.normalizeTimerMode(state.timerMode) === "stopwatch" ? "stopwatch" : "sequence";
 }
 
-function startSequenceStepAt(sequenceRun) {
+// The run is saved, so a reload or a closed tab picks up at the right round.
+function setSequenceRun(run) {
+  if (run === null && state.sequenceRun === null) {
+    return;
+  }
+  state.sequenceRun = run;
+  saveTimerSetting("sequenceRun", run);
+}
+
+// "startMs" is in the past when rounds ended while the phone slept or the tab was closed.
+function startSequenceStepAt(sequenceRun, startMs) {
   if (!sequenceRun || !Array.isArray(sequenceRun.steps) || sequenceRun.steps.length === 0) {
-    state.sequenceRun = null;
+    setSequenceRun(null);
     renderAll();
     return;
   }
   const idx = Math.max(0, Math.min(sequenceRun.steps.length - 1, sequenceRun.currentIndex || 0));
   const step = sequenceRun.steps[idx];
-  state.sequenceRun = {
-    steps: sequenceRun.steps,
-    currentIndex: idx,
-  };
-  state.timerMode = "sequence";
+  const startedAt = typeof startMs === "number" ? startMs : Date.now();
+  setSequenceRun({ steps: sequenceRun.steps, currentIndex: idx });
   state.blockComplete = null;
   hideBreakCompleteCue();
   closeDurationDialog();
   closeInlineAddLabel();
 
   if (step.type === "break") {
-    startBreak(step.minutes);
+    startBreak(step.minutes, startedAt);
     return;
   }
 
@@ -1439,7 +1209,7 @@ function startSequenceStepAt(sequenceRun) {
   elements.sessionNoteInput.value = stepNote;
   state.activeSession = Core.createRunningSession(
     labelToUse,
-    Date.now(),
+    startedAt,
     modeToUse,
     {
       timerMode: "countdown",
@@ -1480,9 +1250,6 @@ function startSequence(override) {
   state.sequenceSteps = normalized;
   saveSequenceSteps(normalized);
   unlockAudioContext();
-  if (state.audioPrefs.mode !== "off") {
-    state.ambientUnlocked = true;
-  }
   state.selectedStepId = null;
   state.pendingRevisionId = null;
   const steps = normalized.map(function (step) {
@@ -1496,11 +1263,12 @@ function startSequence(override) {
       delete step.revisionId;
     }
   });
+  state.lateRounds = 0;
   startSequenceStepAt({ steps: steps, currentIndex: 0 });
 }
 
 function endSequence() {
-  state.sequenceRun = null;
+  setSequenceRun(null);
   if (state.breakSession !== null) {
     state.breakSession = null;
     saveBreakSession(null);
@@ -1513,7 +1281,6 @@ function endSequence() {
   clearCompletionTimeout();
   releaseWakeLock();
   exitImmersiveMode();
-  state.timerMode = "sequence";
   renderAll();
 }
 
@@ -2114,9 +1881,6 @@ function startSession() {
   }
 
   unlockAudioContext();
-  if (state.audioPrefs.mode !== "off") {
-    state.ambientUnlocked = true;
-  }
   state.blockComplete = null;
   hideBreakCompleteCue();
   closeDurationDialog();
@@ -2161,9 +1925,12 @@ function startSession() {
   renderAll();
 }
 
-function startBreak(minutes) {
+// A round that ended longer ago than this ended while nobody was looking: no chime for it.
+const LATE_FINISH_MS = 90 * 1000;
+
+function startBreak(minutes, startMs) {
   const breakMins = Math.max(1, Math.round(Number(minutes) || 5));
-  const nowMs = Date.now();
+  const nowMs = typeof startMs === "number" ? startMs : Date.now();
   const targetDurationMs = breakMins * 60 * 1000;
 
   unlockAudioContext();
@@ -2184,7 +1951,7 @@ function startBreak(minutes) {
   releaseWakeLock();
   exitImmersiveMode();
   if (document.hidden) {
-    scheduleCompletionTimeout(nowMs);
+    scheduleCompletionTimeout(Date.now());
   } else {
     startAnimationLoop();
   }
@@ -2195,6 +1962,9 @@ function finishBreak(completedNaturally) {
   if (state.breakSession === null) {
     return;
   }
+  const nowMs = Date.now();
+  const endMs = completedNaturally ? Math.min(nowMs, state.breakSession.breakEndsAt) : nowMs;
+  const isLate = nowMs - endMs > LATE_FINISH_MS;
   state.breakSession = null;
   saveBreakSession(null);
   stopAnimationLoop();
@@ -2203,30 +1973,28 @@ function finishBreak(completedNaturally) {
   if (state.sequenceRun !== null) {
     const adv = Core.advanceSequenceRun(state.sequenceRun);
     if (adv.done) {
-      state.sequenceRun = null;
-      state.timerMode = "sequence";
+      setSequenceRun(null);
       renderAll();
-      showToast("Sequence complete", { durationMs: TOAST_INFO_DURATION_MS });
-      if (completedNaturally && state.soundEnabled) {
+      showToast("All rounds done", { durationMs: TOAST_INFO_DURATION_MS });
+      if (completedNaturally && !isLate && state.soundEnabled) {
         playBreakCompleteChime();
       }
       return;
     }
-    if (completedNaturally && state.soundEnabled) {
+    if (completedNaturally && !isLate && state.soundEnabled) {
       playBreakCompleteChime();
     }
-    startSequenceStepAt(adv.nextRun);
-    if (completedNaturally) {
+    startSequenceStepAt(adv.nextRun, endMs);
+    if (completedNaturally && !isLate) {
       const nextStep = adv.nextStep;
       const msg = nextStep.type === "study"
-        ? "Break complete — starting " + nextStep.minutes + "m " + nextStep.label
-        : "Starting " + nextStep.minutes + "m Break";
+        ? "Break over. " + nextStep.minutes + " minutes of " + nextStep.label
+        : nextStep.minutes + " minute break";
       showToast(msg, { durationMs: TOAST_INFO_DURATION_MS });
     }
     return;
   }
 
-  state.timerMode = "countdown";
   renderAll();
 
   if (completedNaturally) {
@@ -2248,7 +2016,6 @@ function keepGoingFromBlockComplete() {
 
   const modeToUse =
     Core.normalizeSessionMode(previous.mode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
-  state.timerMode = "countdown";
   state.selectedLabel = previous.label || state.labels[0];
   state.selectedMode = modeToUse;
   state.lastStudyMode = modeToUse;
@@ -2426,9 +2193,6 @@ function resumeSession() {
 
   // Save any note edits made while paused before hiding the input field.
   persistActiveNoteNow();
-  if (state.audioPrefs.mode !== "off" && unlockAudioContext()) {
-    state.ambientUnlocked = true;
-  }
   state.activeSession = Core.resumePausedSession(state.activeSession, Date.now());
   state.isFinishingCountdown = false;
   saveActiveSession(state.activeSession);
@@ -2466,7 +2230,10 @@ function finishSession(options) {
     state.noteSaveTimeoutId = null;
   }
 
-  const outcome = Core.computeFinishOutcome(state.activeSession, Date.now(), {
+  const nowMs = Date.now();
+  const endMs = isCompletedBlock ? Core.getCountdownEndMs(state.activeSession, nowMs) : nowMs;
+  const isLate = nowMs - endMs > LATE_FINISH_MS;
+  const outcome = Core.computeFinishOutcome(state.activeSession, endMs, {
     crypto: window.crypto,
     note: currentNote,
   });
@@ -2491,6 +2258,7 @@ function finishSession(options) {
   exitImmersiveMode();
 
   if (!outcome.shouldSave) {
+    setSequenceRun(null);
     renderAll();
     showToast("Too short to save", { durationMs: TOAST_INFO_DURATION_MS });
     return;
@@ -2527,16 +2295,24 @@ function finishSession(options) {
     // If running inside a Sequence, advance straight to the next scheduled step (or complete).
     if (state.sequenceRun !== null) {
       const adv = Core.advanceSequenceRun(state.sequenceRun);
-      if (state.soundEnabled) {
+      if (state.soundEnabled && !isLate) {
         playBlockCompleteChime();
+      }
+      state.lateRounds = isLate ? state.lateRounds + 1 : 0;
+      if (isLate) {
+        showToast(
+          state.lateRounds === 1
+            ? "A round finished while you were away"
+            : state.lateRounds + " rounds finished while you were away",
+          { durationMs: TOAST_INFO_DURATION_MS }
+        );
       }
       maybeRequestPersistentStorage();
       if (!adv.done) {
-        startSequenceStepAt(adv.nextRun);
+        startSequenceStepAt(adv.nextRun, endMs);
         return;
       }
-      state.sequenceRun = null;
-      state.timerMode = "sequence";
+      setSequenceRun(null);
       const resolvedMode =
         Core.normalizeSessionMode(previousActiveSession.mode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
       state.selectedLabel = sessionLabel;
@@ -2558,7 +2334,9 @@ function finishSession(options) {
       };
       hideBreakCompleteCue();
       renderAll();
-      showToast("Sequence complete", { durationMs: TOAST_INFO_DURATION_MS });
+      if (!isLate) {
+        showToast("All rounds done", { durationMs: TOAST_INFO_DURATION_MS });
+      }
       return;
     }
 
@@ -2581,20 +2359,17 @@ function finishSession(options) {
       scheduledRevisionDays: null,
       completedRevisionSnapshot: completedRevisionSnapshot,
     };
-    state.timerMode = "countdown";
     hideBreakCompleteCue();
     renderAll();
     maybeRequestPersistentStorage();
-    if (state.soundEnabled) {
+    if (state.soundEnabled && !isLate) {
       playBlockCompleteChime();
     }
     return;
   }
 
   // Manual finish exits any active sequence so user sees the debrief stamp.
-  if (state.sequenceRun !== null) {
-    state.sequenceRun = null;
-  }
+  setSequenceRun(null);
 
   state.sessions.push(savedSession);
   invalidateTodayLoggedCache();
@@ -2715,9 +2490,6 @@ function undoBlockComplete() {
       Core.normalizeSessionMode(stamp.previousActiveSession.mode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
     state.sessionNoteDraft = stamp.previousActiveSession.note || "";
     elements.sessionNoteInput.value = state.sessionNoteDraft;
-    if (stamp.previousActiveSession.timerMode === "countdown") {
-      state.timerMode = "countdown";
-    }
     saveActiveSession(state.activeSession);
 
     if (state.activeSession.status === "running") {
@@ -2759,7 +2531,7 @@ function discardSession() {
   }
 
   state.activeSession = null;
-  state.sequenceRun = null;
+  setSequenceRun(null);
   state.sessionNoteDraft = "";
   elements.sessionNoteInput.value = "";
   state.isFinishingCountdown = false;
@@ -2907,7 +2679,6 @@ function addCustomLabel(rawInput, feedbackElement) {
   renderLabels();
   renderTimerLive(Date.now());
   renderSequenceBuilder();
-  renderNextUp();
   if (state.currentView === "insights") {
     renderStudyLog();
   }
@@ -3001,7 +2772,6 @@ function deleteLabel(labelToDelete) {
   renderLabels();
   renderTimerLive(Date.now());
   renderSequenceBuilder();
-  renderNextUp();
   if (state.currentView === "insights") {
     renderSubjectBreakdown();
     renderStudyLog();
@@ -3030,63 +2800,25 @@ function updateLabelTarget(labelName, rawHours, inputElement) {
   saveLabelTargets(state.labelTargets);
   setFeedback(elements.settingsLabelFeedback, "", "");
   renderSequenceBuilder();
-  renderNextUp();
   if (state.currentView === "insights") {
     renderSubjectBreakdown();
   }
   return true;
 }
 
-function updateExamFromInputs() {
-  const rawName = elements.examNameInput.value.trim();
-  const rawDate = elements.examDateInput.value.trim();
-  const hasAnyValue = rawName.length > 0 || rawDate.length > 0;
-  elements.examClearButton.hidden = !(hasAnyValue || state.exam !== null);
-  renderExamReadableDate();
-
-  // Never wipe a saved exam while the name is momentarily cleared during editing.
-  if (rawName.length === 0) {
-    setFeedback(elements.examFeedback, "", "");
-    return;
-  }
-
-  const normalized = Core.normalizeExam({ name: rawName, date: rawDate });
+function updateExamDate() {
+  const normalized = Core.normalizeExam({
+    name: state.exam ? state.exam.name : getExamPack("upsc").shortName,
+    date: elements.examDateInput.value.trim(),
+  });
   if (!normalized) {
-    setFeedback(elements.examFeedback, "Enter a valid target date.", "error");
+    setFeedback(elements.examFeedback, "Enter a valid date.", "error");
     return;
   }
-
   state.exam = normalized;
   saveExam(state.exam);
   setFeedback(elements.examFeedback, "", "");
-  renderExamCountdown();
-  renderKpiCards();
-}
-
-function handleExamInputsBlur() {
-  const rawName = elements.examNameInput.value.trim();
-  const rawDate = elements.examDateInput.value.trim();
-
-  if (rawName.length === 0 && rawDate.length === 0) {
-    clearExam();
-    return;
-  }
-
-  if (rawName.length > 0) {
-    updateExamFromInputs();
-  }
-}
-
-function clearExam() {
-  elements.examNameInput.value = "";
-  elements.examDateInput.value = "";
-  elements.examClearButton.hidden = true;
-  state.exam = null;
-  saveExam(null);
-  setFeedback(elements.examFeedback, "", "");
-  renderExamReadableDate();
-  renderExamCountdown();
-  renderKpiCards();
+  renderExamSettings();
 }
 
 function getExamPack(packId) {
@@ -3115,10 +2847,17 @@ function commitExamPreset(plan, packId) {
   saveLabels(state.labels);
   saveLabelTargets(state.labelTargets);
 
-  let toastMessage = "Applied " + state.exam.name;
+  let toastMessage = state.exam.name + " is ready";
   const pack = getExamPack(packId);
   if (pack) {
     const packMerge = Core.applyExamPackTopics(state.topics, pack, Date.now());
+    // Topics from any other exam stay saved, but leave the map.
+    const packKeys = getPackTopicKeys(pack.id);
+    packMerge.topics = packMerge.topics.map(function (topic) {
+      return topic.packTopicKey && !packKeys.has(topic.packTopicKey)
+        ? Object.assign({}, topic, { hidden: true })
+        : topic;
+    });
     state.topics = packMerge.topics;
     state.activePackId = pack.id;
     state.activePackVersion = pack.version;
@@ -3142,17 +2881,15 @@ function commitExamPreset(plan, packId) {
     );
     toastMessage =
       packMerge.addedCount > 0
-        ? "Applied " + state.exam.name + " · " + packMerge.addedCount + " topics added"
-        : "Applied " + state.exam.name + " · progress preserved";
+        ? state.exam.name + " is ready, " + packMerge.addedCount + " topics added"
+        : state.exam.name + " is ready, your progress is kept";
   }
 
   if (state.activeSession === null) {
     state.selectedLabel = state.labels[0];
   }
 
-  elements.examNameInput.value = state.exam.name;
   elements.examDateInput.value = state.exam.date;
-  elements.examClearButton.hidden = false;
   syncGoalPickerInputs();
   renderAll();
   showToast(toastMessage, { durationMs: TOAST_INFO_DURATION_MS });
@@ -3174,22 +2911,18 @@ function applyExamPreset(presetConfig) {
   }
 
   const packId = presetConfig && typeof presetConfig.packId === "string" ? presetConfig.packId : null;
-  closePresetsDialog();
-
   if (plan.unmatchedSessionSubjects.length > 0) {
     const shown = plan.unmatchedSessionSubjects.slice(0, 3);
     const remaining = plan.unmatchedSessionSubjects.length - shown.length;
     const subjectSummary =
       remaining > 0 ? shown.join(", ") + " +" + remaining + " more" : shown.join(", ");
     openConfirmDialog({
-      title: "Switch exam preset?",
+      title: "Use the UPSC syllabus?",
       message:
-        "Switching to " +
-        plan.exam.name +
-        " replaces your active subject list and weekly targets. Past sessions under " +
+        "This replaces your subjects, topics and weekly hours. Past sessions under " +
         subjectSummary +
-        " stay safe in your Study Log.",
-      confirmLabel: "Switch preset",
+        " stay in your Study log.",
+      confirmLabel: "Use UPSC",
       destructive: false,
       onConfirm: function () {
         commitExamPreset(plan, packId);
@@ -3236,7 +2969,7 @@ function exportBackupJson() {
     const jsonText = JSON.stringify(backupData, null, 2);
     const blob = new Blob([jsonText], { type: "application/json" });
     const objectUrl = URL.createObjectURL(blob);
-    const fileName = "cadence-backup-" + getLocalDateString(new Date()) + ".json";
+    const fileName = "paperlamp-backup-" + getLocalDateString(new Date()) + ".json";
 
     const link = document.createElement("a");
     link.href = objectUrl;
@@ -3264,7 +2997,7 @@ function exportSessionsCsv() {
     const csvText = Core.sessionsToCsv(state.sessions);
     const blob = new Blob([csvText], { type: "text/csv;charset=utf-8" });
     const objectUrl = URL.createObjectURL(blob);
-    const fileName = "cadence-sessions-" + getLocalDateString(new Date()) + ".csv";
+    const fileName = "paperlamp-sessions-" + getLocalDateString(new Date()) + ".csv";
 
     const link = document.createElement("a");
     link.href = objectUrl;
@@ -3620,7 +3353,6 @@ function getActiveOpenDialog() {
     elements.ticketBackdrop,
     elements.sessionDialogBackdrop,
     elements.durationBackdrop,
-    elements.presetsBackdrop,
     elements.shortcutsBackdrop,
   ];
   for (let i = 0; i < stack.length; i += 1) {
@@ -3729,7 +3461,7 @@ function getInstallGuideSteps(platform) {
   }
   return [
     [["strong", "Open browser menu"], ["text", " or click the install icon in the address bar"]],
-    [["strong", 'Choose "Install Cadence"'], ["text", " to launch standalone"]],
+    [["strong", 'Choose "Install Paperlamp"'], ["text", " to launch standalone"]],
   ];
 }
 
@@ -3770,102 +3502,6 @@ function populateInstallGuide(container) {
     row.appendChild(copy);
     container.appendChild(row);
   }
-}
-
-function renderPresetsGrid() {
-  elements.presetsGrid.textContent = "";
-
-  for (let i = 0; i < Core.EXAM_PRESETS.length; i += 1) {
-    const preset = Core.EXAM_PRESETS[i];
-    const card = document.createElement("button");
-    card.type = "button";
-    card.className = "preset-card";
-
-    const title = document.createElement("span");
-    title.className = "preset-card-title";
-    title.textContent = preset.shortName;
-
-    const meta = document.createElement("span");
-    meta.className = "preset-card-meta tabular-nums";
-    meta.textContent = preset.name + " · " + Core.fmtHours(preset.goalMinutes * 60);
-
-    const pack = getExamPack(preset.id);
-    const subjects = document.createElement("span");
-    subjects.className = "preset-card-subjects";
-    subjects.textContent = preset.subjects.join(", ");
-
-    card.appendChild(title);
-    card.appendChild(meta);
-    if (pack) {
-      const packMeta = document.createElement("span");
-      packMeta.className = "preset-card-pack-meta tabular-nums";
-      packMeta.textContent = pack.pattern + " · " + pack.topics.length + " topics";
-      card.appendChild(packMeta);
-    }
-    card.appendChild(subjects);
-
-    card.addEventListener("click", function () {
-      applyExamPreset({
-        packId: pack ? pack.id : null,
-        name: preset.name,
-        goalMinutes: preset.goalMinutes,
-        subjects: preset.subjects,
-        labelTargets: preset.labelTargets,
-      });
-    });
-
-    elements.presetsGrid.appendChild(card);
-  }
-
-  // Custom preset card
-  const customCard = document.createElement("button");
-  customCard.type = "button";
-  customCard.className = "preset-card";
-
-  const customTitle = document.createElement("span");
-  customTitle.className = "preset-card-title";
-  customTitle.textContent = "Custom";
-
-  const customMeta = document.createElement("span");
-  customMeta.className = "preset-card-meta";
-  customMeta.textContent = "Own exam, date & subjects";
-
-  customCard.appendChild(customTitle);
-  customCard.appendChild(customMeta);
-
-  customCard.addEventListener("click", function () {
-    elements.presetsGrid.hidden = true;
-    elements.customPresetForm.hidden = false;
-    elements.customExamName.value = state.exam ? state.exam.name : "";
-    elements.customExamDate.value = state.exam ? state.exam.date : "";
-    const currentHours = Math.round((state.goalMinutes / 60) * 10) / 10;
-    elements.customExamGoal.value = String(currentHours);
-    elements.customExamSubjects.value = state.labels.join(", ");
-    setFeedback(elements.customPresetFeedback, "", "");
-    elements.customExamName.focus();
-  });
-
-  elements.presetsGrid.appendChild(customCard);
-}
-
-function openPresetsDialog() {
-  state.dialogLastFocus = document.activeElement;
-  renderPresetsGrid();
-  elements.presetsGrid.hidden = false;
-  elements.customPresetForm.hidden = true;
-  elements.presetsBackdrop.hidden = false;
-  elements.presetsCloseButton.focus();
-}
-
-function closePresetsDialog() {
-  if (elements.presetsBackdrop.hidden) {
-    return;
-  }
-  elements.presetsBackdrop.hidden = true;
-  if (state.dialogLastFocus && typeof state.dialogLastFocus.focus === "function") {
-    state.dialogLastFocus.focus();
-  }
-  state.dialogLastFocus = null;
 }
 
 function openShortcutsDialog() {
@@ -3976,7 +3612,7 @@ function formatSessionTimeInputValue(session) {
   return Core.padTwoDigits(d.getHours()) + ":" + Core.padTwoDigits(d.getMinutes());
 }
 
-function openSessionDialog(sessionToEdit) {
+function openSessionDialog(sessionToEdit, topic) {
   const isEditing = Boolean(sessionToEdit && sessionToEdit.id);
   // Timed sessions are immutable verified focus proof (delete only; never editable).
   if (isEditing && !Core.isOfflineSession(sessionToEdit)) {
@@ -4006,11 +3642,11 @@ function openSessionDialog(sessionToEdit) {
     elements.manualSessionNote.value = Core.normalizeSessionNote(sessionToEdit.note);
   } else {
     state.editingSessionId = null;
-    elements.sessionDialogTitle.textContent = "Log offline session";
+    elements.sessionDialogTitle.textContent = "Log offline study";
     elements.manualSessionSaveButton.textContent = "Save offline session";
-    const defaultLabel = state.selectedLabel || state.labels[0] || "General";
+    const defaultLabel = topic ? topic.subject : state.selectedLabel || state.labels[0] || "General";
     populateManualSubjectOptions(defaultLabel);
-    renderManualTopicOptions(state.pendingTopicId);
+    renderManualTopicOptions(topic ? topic.id : state.pendingTopicId);
     const now = new Date();
     elements.manualSessionDate.value = getLocalDateString(now);
     if (elements.manualSessionTime) {
@@ -4288,7 +3924,7 @@ function renderStudyTicketCanvas(ticketData, themeMode) {
     ctx.letterSpacing = "-0.03em";
   }
   ctx.textAlign = "left";
-  ctx.fillText("cadence", innerX, y + 20);
+  ctx.fillText("paperlamp", innerX, y + 20);
   ctx.restore();
 
   ctx.textBaseline = "middle";
@@ -4461,8 +4097,8 @@ function renderStudyTicketCanvas(ticketData, themeMode) {
 function renderMapShareCanvas(map, themeMode) {
   const isLight = themeMode === "light";
   const palette = isLight
-    ? { bg: "#F6F6F4", idle: "#E2E3DF", text: "#0B0C0E", muted: "#5C6068" }
-    : { bg: "#0A0B0D", idle: "#1B1E25", text: "#F4F5F7", muted: "#9BA1AC" };
+    ? { bg: "#F6F6F4", idle: "#E2E3DF", text: "#17181A", muted: "#63666B" }
+    : { bg: "#18191B", idle: "#242528", text: "#E9E7E2", muted: "#A09E99" };
   const font = window.getComputedStyle(document.body).fontFamily;
   const width = 1080;
   const height = 1350;
@@ -4502,8 +4138,11 @@ function renderMapShareCanvas(map, themeMode) {
   const rowHeight = Math.min(150, (bottom - top) / groups.length);
   const labelSize = Math.min(28, rowHeight * 0.28);
   const swatch = document.createElement("span");
-  swatch.hidden = true;
-  document.body.appendChild(swatch);
+  const swatchTheme = document.createElement("div");
+  swatchTheme.hidden = true;
+  swatchTheme.setAttribute("data-palette", themeMode === "light" ? "light" : "dark");
+  swatchTheme.appendChild(swatch);
+  document.body.appendChild(swatchTheme);
   groups.forEach(function (group, index) {
     const y = top + index * rowHeight;
     const tileTop = y + labelSize + 12;
@@ -4536,9 +4175,9 @@ function renderMapShareCanvas(map, themeMode) {
       x += tileWidth + gap;
     });
   });
-  swatch.remove();
+  swatchTheme.remove();
 
-  write("cadence", margin, height - 60, 34, palette.text, "600");
+  write("paperlamp", margin, height - 60, 34, palette.text, "600");
   write(Core.SHARE_ADDRESS, width - margin, height - 60, 28, palette.muted, "400", "right");
   return canvas;
 }
@@ -4553,7 +4192,7 @@ function getShareableFile() {
 }
 
 function getShareFileName() {
-  return "cadence-" + getLocalDateString(new Date()) + ".png";
+  return "paperlamp-" + getLocalDateString(new Date()) + ".png";
 }
 
 function renderTicketThemeButtons() {
@@ -4834,7 +4473,7 @@ function switchView(viewName, options) {
     resetImmersiveTimer();
   } else {
     setZenMode(false);
-    toggleAmbientPopover(false);
+    toggleClockSizePopover(false);
     toggleSubjectPopover(false);
     exitImmersiveMode();
   }
@@ -4892,74 +4531,45 @@ function renderInstallSection() {
   }
 }
 
-function renderExamCountdown() {
-  const countdown = Core.getExamCountdown(state.exam);
-  const pillText = Core.formatCountdownPillText(countdown);
-
-  if (countdown) {
-    const readableDate = Core.formatReadableDate(countdown.date);
-    const fullText = readableDate ? pillText + " · " + readableDate : pillText;
-    elements.focusExamCountdown.textContent = pillText;
-    elements.focusExamCountdown.title = fullText;
-    elements.focusExamCountdown.hidden = false;
-    elements.focusExamCountdown.classList.remove("is-unset");
-    elements.insightsExamCountdown.textContent = fullText;
-    elements.insightsExamCountdown.title = fullText;
-    elements.insightsExamCountdown.hidden = false;
-  } else if (state.exam && state.exam.name) {
-    elements.focusExamCountdown.textContent = state.exam.name;
-    elements.focusExamCountdown.title = state.exam.name + " · Add target date";
-    elements.focusExamCountdown.hidden = false;
-    elements.focusExamCountdown.classList.remove("is-unset");
-    elements.insightsExamCountdown.textContent = state.exam.name;
-    elements.insightsExamCountdown.title = state.exam.name + " · Add target date";
-    elements.insightsExamCountdown.hidden = false;
-  } else {
-    elements.focusExamCountdown.textContent = "Set exam";
-    elements.focusExamCountdown.removeAttribute("title");
-    elements.focusExamCountdown.hidden = false;
-    elements.focusExamCountdown.classList.add("is-unset");
-    elements.insightsExamCountdown.textContent = "";
-    elements.insightsExamCountdown.removeAttribute("title");
-    elements.insightsExamCountdown.hidden = true;
-  }
-}
-
-function renderExamReadableDate() {
-  const candidate =
-    elements.examDateInput.value.trim() || (state.exam ? state.exam.date : "");
-  const readable = Core.formatReadableDate(candidate);
-  if (elements.examDateDisplay) {
-    if (readable) {
-      elements.examDateDisplay.textContent = readable;
-      elements.examDateDisplay.classList.remove("is-placeholder");
-    } else {
-      elements.examDateDisplay.textContent = "Set date";
-      elements.examDateDisplay.classList.add("is-placeholder");
-    }
-  }
-  if (elements.examDateReadable) {
-    elements.examDateReadable.textContent = "";
-    elements.examDateReadable.hidden = true;
-  }
-}
-
 function renderExamSettings() {
-  if (state.exam) {
-    if (document.activeElement !== elements.examNameInput) {
-      elements.examNameInput.value = state.exam.name;
-    }
-    if (document.activeElement !== elements.examDateInput) {
-      elements.examDateInput.value = state.exam.date;
-    }
-    elements.examClearButton.hidden = false;
-  } else {
-    const hasPartial =
-      elements.examNameInput.value.trim().length > 0 ||
-      elements.examDateInput.value.trim().length > 0;
-    elements.examClearButton.hidden = !hasPartial;
+  if (document.activeElement !== elements.examDateInput) {
+    elements.examDateInput.value = state.exam ? state.exam.date : "";
   }
-  renderExamReadableDate();
+  const readable = Core.formatReadableDate(state.exam ? state.exam.date : "");
+  elements.examDateDisplay.textContent = readable || "Set date";
+  elements.examDateDisplay.classList.toggle("is-placeholder", !readable);
+
+  elements.examName.textContent = state.exam ? state.exam.name : getExamPack("upsc").shortName;
+  const countdown = Core.getExamCountdown(state.exam, new Date());
+  const days = countdown ? countdown.daysRemaining : null;
+  elements.examDays.textContent =
+    days === null
+      ? "No date set"
+      : days < 0
+        ? "Date has passed"
+        : days === 0
+          ? "Today"
+          : days + (days === 1 ? " day" : " days") + " to go";
+  elements.upscSetupRow.hidden = isUpscSetUp();
+}
+
+// False for data from before the app was only for UPSC, when other exams could be picked.
+function isUpscSetUp() {
+  const upscKeys = getPackTopicKeys("upsc");
+  return (
+    state.activePackId === "upsc" &&
+    !state.topics.some(function (topic) {
+      return !topic.hidden && topic.packTopicKey && !upscKeys.has(topic.packTopicKey);
+    })
+  );
+}
+
+function getPackTopicKeys(packId) {
+  return new Set(
+    getExamPack(packId).topics.map(function (topic) {
+      return topic.packTopicKey;
+    })
+  );
 }
 
 function renderTimerModeControls() {
@@ -5005,8 +4615,6 @@ function renderModeSelector() {
     const mode = btn.getAttribute("data-mode");
     btn.setAttribute("aria-pressed", mode === activeMode ? "true" : "false");
   }
-  elements.focusOptionsSummary.textContent =
-    Core.formatSessionModeLabel(activeMode) + (isPomodoroIdle() ? "" : ", add a note");
 }
 
 function toggleSubjectPopover(forceOpen) {
@@ -5016,7 +4624,7 @@ function toggleSubjectPopover(forceOpen) {
   const shouldOpen =
     typeof forceOpen === "boolean" ? forceOpen : elements.subjectPopover.hidden;
   if (shouldOpen) {
-    toggleAmbientPopover(false);
+    toggleClockSizePopover(false);
   }
   elements.subjectPopover.hidden = !shouldOpen;
   elements.subjectSelectorButton.setAttribute("aria-expanded", shouldOpen ? "true" : "false");
@@ -5064,8 +4672,6 @@ function renderLabels() {
     toggleSubjectPopover(false);
   } else {
     const activeLabel = ensureValidSelectedLabel();
-    const activeInk = Core.getSubjectInk(activeLabel, state.labels);
-    elements.subjectSelectorDot.setAttribute("data-ink", activeInk.id);
     elements.subjectSelectorLabel.textContent = activeLabel;
 
     elements.subjectPopoverList.textContent = "";
@@ -5077,6 +4683,7 @@ function renderLabels() {
       option.type = "button";
       option.className = isSelected ? "subject-option is-selected" : "subject-option";
       option.setAttribute("role", "option");
+      option.setAttribute("data-ink", Core.getSubjectInk(labelText, state.labels).id);
       option.setAttribute("aria-selected", isSelected ? "true" : "false");
 
       const leftWrap = document.createElement("span");
@@ -5095,7 +4702,9 @@ function renderLabels() {
       option.addEventListener("click", function () {
         state.selectedLabel = labelText;
         state.pendingTopicId = null;
-        toggleSubjectPopover(false);
+        if (getSubjectTopics(labelText).length === 0) {
+          toggleSubjectPopover(false);
+        }
         applyPickToPomodoro();
         renderLabels();
         renderFocusTopic();
@@ -5107,6 +4716,9 @@ function renderLabels() {
 
   // Settings subject rows (Subject Ink dot + inline rename, weekly target input, delete button)
   elements.settingsLabelsList.textContent = "";
+  elements.editSubjectsButton.textContent = state.isEditingSubjects ? "Done" : "Edit";
+  elements.editSubjectsButton.setAttribute("aria-pressed", state.isEditingSubjects ? "true" : "false");
+  elements.settingsAddLabelForm.hidden = !state.isEditingSubjects;
   let renameInputToFocus = null;
   for (let i = 0; i < state.labels.length; i += 1) {
     const labelText = state.labels[i];
@@ -5219,7 +4831,9 @@ function renderLabels() {
     });
 
     row.appendChild(targetInput);
-    row.appendChild(deleteBtn);
+    if (state.isEditingSubjects) {
+      row.appendChild(deleteBtn);
+    }
     elements.settingsLabelsList.appendChild(row);
   }
 
@@ -5287,11 +4901,11 @@ function createTrashIcon() {
 function updateDocumentTitle(formattedTime) {
   let nextTitle = DEFAULT_TITLE;
   if (state.breakSession !== null) {
-    nextTitle = formattedTime + " · Break · Cadence";
+    nextTitle = formattedTime + " · Break · Paperlamp";
   } else if (state.activeSession !== null) {
     nextTitle =
       state.activeSession.status === "running"
-        ? formattedTime + " · Cadence"
+        ? formattedTime + " · Paperlamp"
         : formattedTime + " · Paused";
   }
   if (state.lastRenderedTitle !== nextTitle) {
@@ -5590,85 +5204,6 @@ function getPlanTopic(plan) {
   return pick ? pick.topic : null;
 }
 
-function renderNextUp() {
-  if (!elements.focusNextUp) {
-    return;
-  }
-  const activeMode = getActiveTimerMode();
-  const isLocked =
-    state.activeSession !== null ||
-    state.breakSession !== null ||
-    state.blockComplete !== null;
-  if (activeMode === "sequence" || isLocked) {
-    elements.focusNextUp.hidden = true;
-    return;
-  }
-
-  const now = new Date();
-  const hasDueRevisions = Core.getDueRevisions(state.revisionQueue, now).length > 0;
-  const plan = Core.getRecommendedPlan(state, now, { excludeRevisions: hasDueRevisions });
-  if (!plan) {
-    elements.focusNextUp.hidden = true;
-    return;
-  }
-
-  const ink = Core.getSubjectInk(plan.label, state.labels);
-  elements.focusNextUpDot.setAttribute("data-ink", ink.id);
-  const topic = getPlanTopic(plan);
-  const detail = topic ? topic.name : String(plan.note || "").trim();
-  const displayText = detail ? plan.label + " · " + detail : plan.label;
-  elements.focusNextUpText.textContent = displayText;
-  elements.focusNextUpReason.textContent = plan.reason;
-  elements.focusNextUp.hidden = false;
-}
-
-function loadRecommendedPlan() {
-  if (state.activeSession !== null || state.breakSession !== null) {
-    return;
-  }
-  const now = new Date();
-  const hasDueRevisions = Core.getDueRevisions(state.revisionQueue, now).length > 0;
-  const plan = Core.getRecommendedPlan(state, now, { excludeRevisions: hasDueRevisions });
-  if (!plan) {
-    renderNextUp();
-    return;
-  }
-
-  let matchedLabel = null;
-  for (let i = 0; i < state.labels.length; i += 1) {
-    if (state.labels[i].toLowerCase() === plan.label.toLowerCase()) {
-      matchedLabel = state.labels[i];
-      break;
-    }
-  }
-  if (!matchedLabel) {
-    state.labels.push(plan.label);
-    saveLabels(state.labels);
-    matchedLabel = plan.label;
-  }
-
-  const nextMode = Core.normalizeSessionMode(plan.mode) || Core.DEFAULT_STUDY_MODE;
-  const nextNote = Core.normalizeSessionNote(plan.note);
-
-  state.blockComplete = null;
-  hideBreakCompleteCue();
-  state.selectedLabel = matchedLabel;
-  state.selectedMode = nextMode;
-  state.lastStudyMode = nextMode;
-  saveLastStudyMode(nextMode);
-  state.sessionNoteDraft = nextNote;
-  elements.sessionNoteInput.value = nextNote;
-  state.pendingRevisionId = plan.revisionId || null;
-  const planTopic = getPlanTopic(plan);
-  state.pendingTopicId = planTopic ? planTopic.id : null;
-
-  renderLabels();
-  renderTimerModeControls();
-  renderModeSelector();
-  renderTimerControls();
-  renderTimerLive(Date.now());
-}
-
 function applyAutoSequence() {
   if (state.activeSession !== null || state.breakSession !== null) {
     return;
@@ -5706,7 +5241,6 @@ function renderTimerControls() {
   const isBreak = state.breakSession !== null;
   const isComplete = state.blockComplete !== null;
 
-  renderNextUp();
   renderFocusTopic();
 
   // Collapse intent row while actively running, break, or stamp.
@@ -6058,101 +5592,11 @@ function deleteRevisionItem(itemId) {
   });
 }
 
-function renderPanelDueRevisions(now) {
-  const due = Core.getDueRevisions(state.revisionQueue, now);
-  elements.panelRevisionList.textContent = "";
-  if (due.length === 0) {
-    elements.panelRevisionSection.hidden = true;
-    elements.panelRevisionCount.textContent = "0";
-    return;
-  }
-
-  elements.panelRevisionSection.hidden = false;
-  elements.panelRevisionCount.textContent = String(due.length);
-
-  for (let i = 0; i < due.length; i += 1) {
-    const item = due[i];
-    const li = document.createElement("li");
-    li.className = "panel-revision-item";
-
-    const copy = document.createElement("div");
-    copy.className = "panel-revision-copy";
-
-    const topicRow = document.createElement("div");
-    topicRow.className = "panel-revision-topic-row";
-    topicRow.appendChild(createSubjectDot(item.subject));
-
-    const topicEl = document.createElement("span");
-    topicEl.className = "panel-revision-topic";
-    topicEl.textContent = item.topic;
-    topicRow.appendChild(topicEl);
-
-    const tag = document.createElement("span");
-    tag.className = item.isOverdue
-      ? "revision-due-tag is-overdue"
-      : "revision-due-tag is-due-today";
-    tag.textContent = item.isOverdue
-      ? item.daysOverdue + "d overdue"
-      : "Due today";
-
-    copy.appendChild(topicRow);
-    copy.appendChild(tag);
-
-    const actions = document.createElement("div");
-    actions.className = "panel-revision-actions";
-
-    const startBtn = document.createElement("button");
-    startBtn.type = "button";
-    startBtn.className = "revision-start-btn";
-    startBtn.textContent = "Start";
-    startBtn.setAttribute("aria-label", "Start revising " + item.topic);
-    startBtn.addEventListener("click", function () {
-      startRevisionSession(item);
-    });
-
-    const doneBtn = document.createElement("button");
-    doneBtn.type = "button";
-    doneBtn.className = "icon-btn icon-btn-sm revision-done-btn";
-    doneBtn.setAttribute("aria-label", "Mark " + item.topic + " as revised");
-    doneBtn.setAttribute("title", "Mark as revised");
-    doneBtn.appendChild(createCheckIcon());
-    doneBtn.addEventListener("click", function () {
-      markRevisionDone(item.id);
-    });
-
-    actions.appendChild(startBtn);
-    actions.appendChild(doneBtn);
-
-    li.appendChild(copy);
-    li.appendChild(actions);
-    elements.panelRevisionList.appendChild(li);
-  }
-}
-
 function renderTodayAndStreak() {
   const now = new Date();
-  renderPanelDueRevisions(now);
-  renderNextUp();
   const todayString = getLocalDateString(now);
   const todaySessions = getSessionsForDate(todayString);
   const loggedSeconds = Core.calculateTotalSeconds(todaySessions);
-
-  const streakInfo = Core.getStreakInfo(state.sessions, {
-    minMinutes: Core.STREAK_MIN_MINUTES,
-    referenceDate: now,
-  });
-  const streakDays = streakInfo.streak;
-  const hasStreak = streakDays >= 1;
-
-  if (elements.topNavStreak && elements.topNavStreakText) {
-    elements.topNavStreak.hidden = !hasStreak;
-    elements.topNavStreakText.textContent = hasStreak ? streakDays + "d" : "";
-    if (hasStreak) {
-      elements.topNavStreak.setAttribute("title", streakDays + "d streak");
-    } else {
-      elements.topNavStreak.removeAttribute("title");
-    }
-  }
 
   // Each session is a segment; past the goal the bar stretches to fit them all.
   const scale = Math.max(state.goalMinutes * 60, loggedSeconds, 1);
@@ -6188,28 +5632,17 @@ function renderKpiCards() {
   const weekSplit = Core.calculateTimedOfflineSplit(state.sessions, dateStrings);
 
   elements.statWeekTotal.textContent = Core.fmtHours(weekTotalSeconds);
-  elements.statWeekSessions.textContent = "";
-  if (weekSplit.hasOffline) {
-    const timedSpan = document.createElement("span");
-    timedSpan.className = "split-segment";
-    timedSpan.textContent = Core.fmtHours(weekSplit.timedSeconds) + " timed";
-    const sep = document.createTextNode(" · ");
-    const offlineSpan = document.createElement("span");
-    offlineSpan.className = "split-segment";
-    offlineSpan.textContent = Core.fmtHours(weekSplit.offlineSeconds) + " offline";
-    elements.statWeekSessions.appendChild(timedSpan);
-    elements.statWeekSessions.appendChild(sep);
-    elements.statWeekSessions.appendChild(offlineSpan);
-  } else {
-    elements.statWeekSessions.textContent = formatSessionCount(weekSessionCount);
-  }
-  elements.statWeekAverage.textContent = dailyAverage.label;
-  elements.statWeekGoal.textContent = "Goal " + Core.fmtHours(state.goalMinutes * 60);
-  elements.statStreak.textContent = streakInfo.streak + (streakInfo.streak === 1 ? " day" : " days");
-  elements.statBestStreak.classList.toggle("is-at-risk", streakInfo.atRiskToday);
-  elements.statBestStreak.textContent = streakInfo.atRiskToday
-    ? "≥" + streakInfo.minMinutes + "m today · Best " + streakInfo.bestStreak + "d"
-    : "Best " + streakInfo.bestStreak + "d · ≥" + streakInfo.minMinutes + "m/day";
+  elements.statWeekSessions.textContent = weekSplit.hasOffline
+    ? Core.fmtHours(weekSplit.timedSeconds) + " timed, " + Core.fmtHours(weekSplit.offlineSeconds) + " offline"
+    : formatSessionCount(weekSessionCount);
+  elements.statWeekAverage.textContent = dailyAverage.label + " a day on average";
+  const days = streakInfo.streak + (streakInfo.streak === 1 ? " day" : " days") + " in a row";
+  elements.statStreak.classList.toggle("is-at-risk", streakInfo.atRiskToday);
+  elements.statStreak.textContent = streakInfo.streak === 0
+    ? "Study " + streakInfo.minMinutes + " minutes in a day to start a streak"
+    : streakInfo.atRiskToday
+    ? days + ", study " + streakInfo.minMinutes + " minutes today to keep it"
+    : days + ", best " + streakInfo.bestStreak;
 }
 
 function getTrailingHeatmapWeeksCount() {
@@ -6244,6 +5677,113 @@ function getTrailingHeatmapWeeksCount() {
   return fullNeeded;
 }
 
+// The topics most worth going back to: wrong in a mock first, then the most faded.
+function renderAttention() {
+  const tiles = [];
+  getSyllabusMapNow().groups.forEach(function (group) {
+    group.tiles.forEach(function (tile) {
+      if (tile.memory.missed || tile.memory.state === "fading") {
+        tiles.push(tile);
+      }
+    });
+  });
+  tiles.sort(function (a, b) {
+    return (
+      Number(b.memory.missed) - Number(a.memory.missed) || b.memory.urgency - a.memory.urgency
+    );
+  });
+  elements.attentionPanel.hidden = tiles.length === 0;
+  elements.attentionList.textContent = "";
+  tiles.slice(0, 6).forEach(function (tile) {
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "attention-btn";
+    button.setAttribute("data-ink", Core.getSubjectInk(tile.topic.subject, state.labels).id);
+    const words = document.createElement("span");
+    words.className = "attention-words";
+    const name = document.createElement("strong");
+    name.textContent = tile.topic.name;
+    const reason = document.createElement("span");
+    reason.textContent = tile.topic.subject + ". " + window.DFTSyllabus.describeMemory(tile.memory);
+    words.append(name, reason);
+    const go = document.createElement("span");
+    go.className = "attention-go";
+    go.textContent = "Study";
+    button.append(words, go);
+    button.addEventListener("click", function () {
+      startTopicSession(tile.topic.id);
+    });
+    item.appendChild(button);
+    elements.attentionList.appendChild(item);
+  });
+}
+
+// Seconds per subject for one day, longest first.
+function getSubjectTotals(dateString) {
+  const totals = Object.create(null);
+  getSessionsForDate(dateString).forEach(function (session) {
+    totals[session.label] = (totals[session.label] || 0) + session.durationSeconds;
+  });
+  return Object.keys(totals)
+    .map(function (label) {
+      return { label: label, seconds: totals[label] };
+    })
+    .sort(function (a, b) {
+      return b.seconds - a.seconds;
+    });
+}
+
+function selectDay(dateString, panel) {
+  state.selectedDay = state.selectedDay === dateString ? "" : dateString;
+  panel.appendChild(elements.dayDetail);
+  renderHeatmap();
+  renderWeeklyChart();
+  renderDayDetail();
+}
+
+// What was studied on the day picked in the chart or the dots.
+function renderDayDetail() {
+  const box = elements.dayDetail;
+  box.textContent = "";
+  box.hidden = !state.selectedDay;
+  if (box.hidden) {
+    return;
+  }
+  const sessions = getSessionsForDate(state.selectedDay);
+  const heading = document.createElement("h3");
+  heading.textContent = Core.formatReadableDate(state.selectedDay);
+  if (sessions.length > 0) {
+    heading.textContent += ", " + Core.fmtHours(Core.calculateTotalSeconds(sessions));
+  }
+  box.appendChild(heading);
+  if (sessions.length === 0) {
+    const empty = document.createElement("p");
+    empty.textContent = "Nothing logged on this day.";
+    box.appendChild(empty);
+    return;
+  }
+  const list = document.createElement("ul");
+  sessions
+    .slice()
+    .sort(function (a, b) {
+      return a.createdAt - b.createdAt;
+    })
+    .forEach(function (session) {
+      const topic = session.topicId ? getTopicById(session.topicId) : null;
+      const item = document.createElement("li");
+      const name = document.createElement("span");
+      const detail = topic ? topic.name : Core.normalizeSessionNote(session.note);
+      name.textContent = detail ? session.label + ", " + detail : session.label;
+      const time = document.createElement("span");
+      time.className = "tabular-nums";
+      time.textContent = Core.fmtSessionDur(session.durationSeconds);
+      item.append(createSubjectDot(session.label), name, time);
+      list.appendChild(item);
+    });
+  box.appendChild(list);
+}
+
 function renderHeatmap() {
   const weeksToShow = getTrailingHeatmapWeeksCount();
   const gridData = Core.buildHeatmapGrid(state.sessions, new Date(), weeksToShow, state.goalMinutes);
@@ -6258,7 +5798,7 @@ function renderHeatmap() {
       }
     }
   }
-  elements.heatmapReadout.textContent = state.heatmapPinnedReadout || state.heatmapDefaultReadout;
+  elements.heatmapReadout.textContent = state.heatmapDefaultReadout;
 
   // Unified CSS Grid aligns month labels to week columns and M / W / F to weekday rows.
   const layout = document.createElement("div");
@@ -6271,7 +5811,7 @@ function renderHeatmap() {
 
   const dayCol = document.createElement("div");
   dayCol.className = "heatmap-day-col";
-  const labelNames = ["M", "", "W", "", "F", "", ""];
+  const labelNames = ["M", "", "W", "", "F", "", "S"];
   for (let d = 0; d < 7; d += 1) {
     const dl = document.createElement("span");
     dl.className = "heatmap-day-label";
@@ -6318,6 +5858,11 @@ function renderHeatmap() {
       cellBtn.className = classes;
       cellBtn.setAttribute("data-date", cell.date);
       cellBtn.setAttribute("data-level", String(cell.level));
+      const top = cell.level > 0 ? getSubjectTotals(cell.date)[0] : null;
+      if (top) {
+        cellBtn.setAttribute("data-ink", Core.getSubjectInk(top.label, state.labels).id);
+      }
+      cellBtn.classList.toggle("is-selected", cell.date === state.selectedDay);
       if (!cell.isFuture) {
         cellBtn.setAttribute("title", cell.readout);
         cellBtn.setAttribute("aria-label", cell.readout);
@@ -6325,17 +5870,16 @@ function renderHeatmap() {
           elements.heatmapReadout.textContent = cell.readout;
         });
         cellBtn.addEventListener("mouseleave", function () {
-          elements.heatmapReadout.textContent = state.heatmapPinnedReadout || state.heatmapDefaultReadout;
+          elements.heatmapReadout.textContent = state.heatmapDefaultReadout;
         });
         cellBtn.addEventListener("focus", function () {
           elements.heatmapReadout.textContent = cell.readout;
         });
         cellBtn.addEventListener("blur", function () {
-          elements.heatmapReadout.textContent = state.heatmapPinnedReadout || state.heatmapDefaultReadout;
+          elements.heatmapReadout.textContent = state.heatmapDefaultReadout;
         });
         cellBtn.addEventListener("click", function () {
-          state.heatmapPinnedReadout = cell.readout;
-          elements.heatmapReadout.textContent = cell.readout;
+          selectDay(cell.date, elements.heatmapPanel);
         });
       } else {
         cellBtn.tabIndex = -1;
@@ -6457,56 +6001,77 @@ function renderSubjectBreakdown() {
   elements.subjectBreakdownPanel.hidden = false;
 }
 
+// One row per kind of study. Length is time, and the colours are the subjects in it.
 function renderSessionModes() {
   const dateStrings = getLastSevenDateStrings();
   const split = Core.calculateModeSplit(state.sessions, dateStrings);
-
+  elements.sessionModesPanel.hidden = !split;
+  elements.sessionModesBar.textContent = "";
   if (!split) {
-    elements.sessionModesBar.textContent = "";
-    elements.sessionModesLegend.textContent = "";
-    elements.sessionModesPanel.hidden = true;
     return;
   }
 
-  elements.sessionModesBar.textContent = "";
-  elements.sessionModesLegend.textContent = "";
-  const ariaParts = [];
+  const longest = Math.max.apply(null, split.entries.map(function (entry) {
+    return entry.seconds;
+  }));
+  elements.sessionModesSummary.textContent = describeModeSplit(split.entries);
 
-  for (let i = 0; i < split.entries.length; i += 1) {
-    const entry = split.entries[i];
-    if (entry.seconds <= 0) {
-      continue;
-    }
+  split.entries.forEach(function (entry) {
+    const totals = Object.create(null);
+    state.sessions.forEach(function (session) {
+      const mode = Core.normalizeSessionMode(session.mode) || "untagged";
+      if (mode === entry.mode && dateStrings.includes(session.date)) {
+        totals[session.label] = (totals[session.label] || 0) + session.durationSeconds;
+      }
+    });
 
-    const seg = document.createElement("span");
-    seg.className = "mode-segment is-" + entry.mode;
-    seg.style.width = entry.percent + "%";
-    elements.sessionModesBar.appendChild(seg);
-
-    const legendItem = document.createElement("span");
-    legendItem.className = "mode-legend-item";
-
-    const dot = document.createElement("span");
-    dot.className = "mode-legend-dot is-" + entry.mode;
-
+    const row = document.createElement("div");
+    row.className = "mode-row";
     const name = document.createElement("span");
-    name.className = "mode-legend-name";
+    name.className = "mode-row-name";
     name.textContent = entry.label;
+    const track = document.createElement("span");
+    track.className = "mode-row-track";
+    Object.keys(totals)
+      .sort(function (a, b) {
+        return totals[b] - totals[a];
+      })
+      .forEach(function (label) {
+        const part = document.createElement("span");
+        part.className = "mode-row-part";
+        part.setAttribute("data-ink", Core.getSubjectInk(label, state.labels).id);
+        part.style.width = (totals[label] / longest) * 100 + "%";
+        part.title = label + ", " + Core.fmtHours(totals[label]);
+        track.appendChild(part);
+      });
+    const time = document.createElement("span");
+    time.className = "mode-row-time tabular-nums";
+    time.textContent = entry.seconds > 0 ? Core.fmtHours(entry.seconds) : "None";
+    row.append(name, track, time);
+    elements.sessionModesBar.appendChild(row);
+  });
+}
 
-    const stat = document.createElement("span");
-    stat.className = "tabular-nums";
-    stat.textContent = entry.percent + "% · " + Core.fmtHours(entry.seconds);
-
-    legendItem.appendChild(dot);
-    legendItem.appendChild(name);
-    legendItem.appendChild(stat);
-    elements.sessionModesLegend.appendChild(legendItem);
-
-    ariaParts.push(entry.label + " " + entry.percent + " percent");
+function describeModeSplit(entries) {
+  const seconds = Object.create(null);
+  entries.forEach(function (entry) {
+    seconds[entry.mode] = entry.seconds;
+  });
+  if (!seconds.practice) {
+    return "No practice questions this week. Try a set on a topic you know.";
   }
-
-  elements.sessionModesBar.setAttribute("aria-label", "Study balance: " + ariaParts.join(", "));
-  elements.sessionModesPanel.hidden = false;
+  if (!seconds.revise) {
+    return "No revision this week. Your older topics are fading.";
+  }
+  const top = entries.reduce(function (best, entry) {
+    return entry.seconds > best.seconds ? entry : best;
+  });
+  const lines = {
+    learn: "Mostly new topics this week.",
+    revise: "Mostly revision this week.",
+    practice: "Mostly practice this week.",
+  };
+  return lines[top.mode] || "";
 }
 
 function renderWeeklyChart() {
@@ -6536,14 +6101,14 @@ function renderWeeklyChart() {
   elements.weeklyEmptyNote.hidden = maxSeconds > 0;
 
   const containerWidth = Math.max(280, Math.round(elements.weeklyChartContainer.clientWidth || 320));
-  const chartHeight = containerWidth >= 560 ? 224 : 188;
+  const chartHeight = containerWidth >= 480 ? 300 : 220;
   const padTop = 24;
   const padBottom = 46;
   const padSide = 4;
   const plotWidth = containerWidth - padSide * 2;
   const plotHeight = chartHeight - padTop - padBottom;
   const slotWidth = plotWidth / 7;
-  const barWidth = Math.min(30, Math.max(16, Math.round(slotWidth * 0.36)));
+  const barWidth = Math.min(64, Math.max(20, Math.round(slotWidth * 0.62)));
   const baselineY = padTop + plotHeight;
   const scaleMax = Math.max(maxSeconds, goalSeconds, 60);
 
@@ -6593,11 +6158,8 @@ function renderWeeklyChart() {
     const rawHeight = (entry.seconds / scaleMax) * plotHeight;
     const barHeight = entry.seconds > 0 ? Math.max(4, rawHeight) : 2;
     const barY = baselineY - barHeight;
-    const readoutText = entry.labelInfo.fullDate + " — " + Core.fmtHours(entry.seconds);
-    const isSelected = state.selectedChartDate === entry.dateString;
-    if (isSelected) {
-      selectedTooltipText = readoutText;
-    }
+    const readoutText = entry.labelInfo.fullDate + ", " + Core.fmtHours(entry.seconds);
+    const isSelected = state.selectedDay === entry.dateString;
 
     const group = document.createElementNS(SVG_NS, "g");
     group.setAttribute("class", isSelected ? "chart-bar-group is-selected" : "chart-bar-group");
@@ -6619,27 +6181,30 @@ function renderWeeklyChart() {
     hitRect.setAttribute("height", String((plotHeight + 38).toFixed(1)));
     group.appendChild(hitRect);
 
-    const barShape = document.createElementNS(SVG_NS, "path");
-    let rectClass = "chart-bar";
-    if (entry.isToday) {
-      rectClass += " is-today";
+    if (entry.seconds === 0) {
+      const zero = document.createElementNS(SVG_NS, "rect");
+      zero.setAttribute("class", "chart-bar is-zero");
+      zero.setAttribute("x", barX.toFixed(1));
+      zero.setAttribute("y", String(baselineY - 2));
+      zero.setAttribute("width", String(barWidth));
+      zero.setAttribute("height", "2");
+      group.appendChild(zero);
     }
-    if (entry.seconds > 0 && goalSeconds > 0 && entry.seconds >= goalSeconds) {
-      rectClass += " is-goal-met";
-    }
-    rectClass += entry.seconds > 0 ? " has-value" : " is-zero";
-    barShape.setAttribute("class", rectClass);
-    const topRadius = entry.seconds > 0 ? Math.min(3, barWidth / 2, barHeight) : Math.min(1, barHeight);
-    const barPathD =
-      "M " + barX.toFixed(1) + "," + baselineY.toFixed(1) +
-      " L " + barX.toFixed(1) + "," + (barY + topRadius).toFixed(1) +
-      " Q " + barX.toFixed(1) + "," + barY.toFixed(1) + " " + (barX + topRadius).toFixed(1) + "," + barY.toFixed(1) +
-      " L " + (barX + barWidth - topRadius).toFixed(1) + "," + barY.toFixed(1) +
-      " Q " + (barX + barWidth).toFixed(1) + "," + barY.toFixed(1) + " " + (barX + barWidth).toFixed(1) + "," + (barY + topRadius).toFixed(1) +
-      " L " + (barX + barWidth).toFixed(1) + "," + baselineY.toFixed(1) +
-      " Z";
-    barShape.setAttribute("d", barPathD);
-    group.appendChild(barShape);
+    // One block per subject, longest at the bottom.
+    let stackY = baselineY;
+    getSubjectTotals(entry.dateString).forEach(function (part) {
+      const partHeight = (part.seconds / entry.seconds) * barHeight;
+      stackY -= partHeight;
+      const block = document.createElementNS(SVG_NS, "rect");
+      block.setAttribute("class", "chart-stack");
+      block.setAttribute("data-ink", Core.getSubjectInk(part.label, state.labels).id);
+      block.setAttribute("x", barX.toFixed(1));
+      block.setAttribute("y", stackY.toFixed(1));
+      block.setAttribute("width", String(barWidth));
+      block.setAttribute("height", Math.max(1, partHeight - 2).toFixed(1));
+      block.setAttribute("rx", "4");
+      group.appendChild(block);
+    });
 
     if (entry.seconds > 0) {
       const isCompactChart = containerWidth <= 420;
@@ -6691,9 +6256,7 @@ function renderWeeklyChart() {
       }
     };
     const toggleSelectBar = function () {
-      state.selectedChartDate =
-        state.selectedChartDate === entry.dateString ? "" : entry.dateString;
-      renderWeeklyChart();
+      selectDay(entry.dateString, elements.chartPanel);
     };
 
     group.addEventListener("mouseenter", showHoverTooltip);
@@ -7018,21 +6581,13 @@ function renderMockTests() {
   }
 
   elements.mockStatLatest.textContent = stats.latest.percent + "%";
-  elements.mockStatBest.textContent = stats.bestPercent + "%";
-  elements.mockStatAvg.textContent = stats.avgPercent + "%";
-
-  elements.mockStatTrend.classList.remove("is-positive", "is-negative");
-  if (stats.trendDelta === null) {
-    elements.mockStatTrend.textContent = "—";
-  } else if (stats.trendDelta > 0) {
-    elements.mockStatTrend.textContent = "+" + stats.trendDelta + "%";
-    elements.mockStatTrend.classList.add("is-positive");
-  } else if (stats.trendDelta < 0) {
-    elements.mockStatTrend.textContent = stats.trendDelta + "%";
-    elements.mockStatTrend.classList.add("is-negative");
-  } else {
-    elements.mockStatTrend.textContent = "0%";
-  }
+  elements.mockStatBest.textContent = "Best " + stats.bestPercent + "%";
+  elements.mockStatAvg.textContent = "Average " + stats.avgPercent + "%";
+  elements.mockStatTrend.hidden = stats.trendDelta === null;
+  elements.mockStatTrend.textContent =
+    stats.trendDelta === 0
+      ? "Same as the one before"
+      : (stats.trendDelta > 0 ? "Up " : "Down ") + Math.abs(stats.trendDelta) + " points from the one before";
 
   // SVG line chart only when >= 2 mocks exist
   if (stats.count >= 2) {
@@ -7101,9 +6656,9 @@ function renderMockTests() {
     const queueBtn = document.createElement("button");
     queueBtn.type = "button";
     queueBtn.className = "mock-queue-btn";
-    queueBtn.textContent = "+ Queue";
+    queueBtn.textContent = "Plan revision";
     queueBtn.setAttribute("aria-label", "Queue revision topic from " + mock.title);
-    queueBtn.setAttribute("title", "Add weak topic to Revision Queue");
+    queueBtn.setAttribute("title", "Plan a revision from this mock");
     queueBtn.addEventListener("click", function () {
       const prefillTopic =
         mock.note && mock.note.trim().length > 0 ? mock.note.trim() : mock.title;
@@ -7224,9 +6779,9 @@ function renderMockTrendChart(stats) {
     const cutLabelY = cy - padTop < 14 ? cy + 13 : cy - 5;
     const cutLabel = document.createElementNS(SVG_NS, "text");
     cutLabel.setAttribute("class", "mock-cutoff-label tabular-nums");
-    cutLabel.setAttribute("x", String(width - padRight));
+    cutLabel.setAttribute("x", String(padLeft));
     cutLabel.setAttribute("y", cutLabelY.toFixed(1));
-    cutLabel.setAttribute("text-anchor", "end");
+    cutLabel.setAttribute("text-anchor", "start");
     cutLabel.textContent = "Cutoff " + stats.latestCutoffPercent + "%";
     svg.appendChild(cutLabel);
 
@@ -7838,7 +7393,6 @@ function setInsightsTab(tabName) {
 
 function renderInsights() {
   renderInsightsSubTabs();
-  renderExamCountdown();
   const hasSessions = state.sessions.length > 0;
 
   elements.insightsShareTicketButton.hidden = !hasSessions && getSyllabusMapNow().started === 0;
@@ -7861,6 +7415,7 @@ function renderInsights() {
 
   // Overview tab
   renderCoverage();
+  renderAttention();
   if (!hasSessions) {
     elements.subjectBreakdownPanel.hidden = true;
     elements.sessionModesPanel.hidden = true;
@@ -7870,6 +7425,7 @@ function renderInsights() {
   }
 
   renderKpiCards();
+  renderDayDetail();
   renderHeatmap();
   renderSubjectBreakdown();
   renderWeeklyChart();
@@ -7915,25 +7471,57 @@ function fillTopicSelect(select, topics, selectedId, emptyText) {
 }
 
 // Topic choice under the subject on the idle timer, plus the timer tile's colour.
+// The topic half of the timer's picker, and its name on the button.
+function renderTopicOptions(topics) {
+  const chosen = topics.find(function (topic) {
+    return topic.id === state.pendingTopicId;
+  });
+  elements.topicSelectorLabel.hidden = topics.length === 0;
+  elements.topicSelectorLabel.classList.toggle("is-unset", !chosen);
+  elements.topicSelectorLabel.textContent = chosen ? chosen.name : "Choose a topic";
+  elements.subjectPopover.classList.toggle("has-no-topics", topics.length === 0);
+  elements.topicOptions.hidden = topics.length === 0;
+  elements.topicOptions.textContent = "";
+  topics.forEach(function (topic) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "topic-option";
+    button.setAttribute("role", "option");
+    button.setAttribute("aria-selected", topic === chosen ? "true" : "false");
+    button.textContent = topic.name;
+    const memory = getTopicMemoryNow(topic);
+    if (memory.missed || memory.state === "fading") {
+      const hint = document.createElement("span");
+      hint.textContent = memory.missed ? "Wrong in a mock" : "Fading";
+      button.appendChild(hint);
+    }
+    button.addEventListener("click", function () {
+      state.pendingTopicId = topic === chosen ? null : topic.id;
+      toggleSubjectPopover(false);
+      applyPickToPomodoro();
+      renderFocusTopic();
+      elements.subjectSelectorButton.focus();
+    });
+    elements.topicOptions.appendChild(button);
+  });
+}
+
 function renderFocusTopic() {
   const active = state.activeSession || state.blockComplete;
   const subject = active ? active.label : state.selectedLabel;
-  const shell = elements.timerRingShell;
   const editing = isPomodoroIdle() ? getSelectedStep() : null;
   if (subject && state.breakSession === null && !(editing && editing.type === "break")) {
-    shell.setAttribute("data-ink", Core.getSubjectInk(subject, state.labels).id);
+    document.body.setAttribute("data-ink", Core.getSubjectInk(subject, state.labels).id);
   } else {
-    shell.removeAttribute("data-ink");
+    document.body.removeAttribute("data-ink");
   }
 
   const topics = getSubjectTopics(subject);
-  elements.panelGoalBar.setAttribute("data-ink", shell.getAttribute("data-ink") || "");
   const isIdle = !active && state.breakSession === null;
   const selected = getSelectedStep();
   const nothingToPick =
     isPomodoroIdle() && (selected ? selected.type === "break" : hasMixedRounds());
-  elements.focusTopicField.parentElement.classList.toggle("is-idle-pick", nothingToPick);
-  elements.focusTopicField.hidden = !isIdle || topics.length === 0;
+  elements.subjectSelectorWrap.parentElement.classList.toggle("is-idle-pick", nothingToPick);
   if (!isIdle) {
     return;
   }
@@ -7943,7 +7531,7 @@ function renderFocusTopic() {
   if (!isValid) {
     state.pendingTopicId = null;
   }
-  fillTopicSelect(elements.focusTopicSelect, topics, state.pendingTopicId, "Choose a topic");
+  renderTopicOptions(topics);
 }
 
 function renderManualTopicOptions(selectedId) {
@@ -8046,12 +7634,16 @@ function renderMapView() {
       return Core.getSubjectInk(subjectName, isPreview ? pack.subjects : state.labels);
     },
     onBegin: startUpscMap,
-    onOtherExam: openPresetsDialog,
     onEditTopics: function () {
       switchView("syllabus");
     },
     onStudy: startTopicSession,
     onShare: openStudyTicketDialog,
+    onLogOffline: function (topic) {
+      openSessionDialog(null, topic);
+    },
+    dueRevisions: Core.getDueRevisions(state.revisionQueue, new Date()),
+    onStartRevision: startRevisionSession,
     onSetKnown: function (topicId, known) {
       setTopicKnown(topicId, known);
       renderMapView();
@@ -8086,7 +7678,6 @@ function renderSyllabusView() {
     topics: getTopicsWithStudy(),
     revisionQueue: state.revisionQueue,
     activePack: state.activePackId ? getExamPack(state.activePackId) : null,
-    onOpenExamPacks: openPresetsDialog,
     onBack: function () {
       switchView("map");
     },
@@ -8155,7 +7746,6 @@ function renderSyllabusView() {
 
 function renderAll() {
   ensureValidSelectedLabel();
-  renderExamCountdown();
   renderExamSettings();
   renderLabels();
   renderTimerModeControls();
@@ -8163,8 +7753,6 @@ function renderAll() {
   renderTimerControls();
   renderTimerLive(Date.now());
   renderTodayAndStreak();
-  renderAmbientControls();
-  syncAmbientAudioPlayback();
   if (state.currentView === "map") {
     renderMapView();
   }
@@ -8225,57 +7813,38 @@ function isTypingInFormField(target) {
 }
 
 function setupEventListeners() {
-  // Zen Mode & Procedural Ambient Audio
+  // Full screen and clock size
   elements.zenToggleButton.addEventListener("click", toggleZenMode);
+  document.addEventListener("fullscreenchange", function () {
+    if (!document.fullscreenElement && state.isZenMode) {
+      setZenMode(false);
+    }
+  });
+  elements.clockSizeSlider.addEventListener("input", function () {
+    state.clockScale = Core.normalizeClockScale(this.value);
+    renderClockScale();
+  });
+  elements.clockSizeSlider.addEventListener("change", function () {
+    persistPromise(storageClient.saveSetting("clockScale", state.clockScale));
+  });
   elements.zenExitPill.addEventListener("click", function () {
     setZenMode(false);
   });
-  elements.ambientAudioButton.addEventListener("click", function (event) {
+  elements.clockSizeButton.addEventListener("click", function (event) {
     event.stopPropagation();
-    toggleAmbientPopover();
-  });
-  for (let i = 0; i < elements.ambientModeButtons.length; i += 1) {
-    elements.ambientModeButtons[i].addEventListener("click", function () {
-      setAmbientMode(this.getAttribute("data-ambient-mode"));
-    });
-  }
-  elements.ambientVolumeSlider.addEventListener("input", function () {
-    const vol = Math.max(0, Math.min(1, Number(this.value) / 100));
-    state.audioPrefs = Core.normalizeAudioPrefs({
-      mode: state.audioPrefs.mode,
-      volume: vol,
-      autoPause: state.audioPrefs.autoPause,
-    });
-    saveAudioPrefs(state.audioPrefs);
-    renderAmbientControls();
-    if (state.audioPrefs.mode !== "off" && !state.ambientUnlocked) {
-      if (unlockAudioContext()) {
-        state.ambientUnlocked = true;
-      }
-    }
-    syncAmbientAudioPlayback();
-  });
-  elements.ambientAutopauseToggle.addEventListener("click", function () {
-    state.audioPrefs = Core.normalizeAudioPrefs({
-      mode: state.audioPrefs.mode,
-      volume: state.audioPrefs.volume,
-      autoPause: !state.audioPrefs.autoPause,
-    });
-    saveAudioPrefs(state.audioPrefs);
-    renderAmbientControls();
-    syncAmbientAudioPlayback();
+    toggleClockSizePopover();
   });
   document.addEventListener("click", function (event) {
     if (
-      !elements.ambientPopover.hidden &&
-      !elements.ambientPopover.contains(event.target) &&
-      !elements.ambientAudioButton.contains(event.target)
+      !elements.clockSizePopover.hidden &&
+      !elements.clockSizePopover.contains(event.target) &&
+      !elements.clockSizeButton.contains(event.target)
     ) {
-      toggleAmbientPopover(false);
+      toggleClockSizePopover(false);
     }
     if (
       !elements.subjectPopover.hidden &&
-      !elements.subjectPopover.contains(event.target) &&
+      !event.composedPath().includes(elements.subjectPopover) &&
       !elements.subjectSelectorButton.contains(event.target)
     ) {
       toggleSubjectPopover(false);
@@ -8295,11 +7864,6 @@ function setupEventListeners() {
     });
   }
 
-  // Clickable exam countdown pills + Exam Presets button
-  elements.focusExamCountdown.addEventListener("click", openPresetsDialog);
-  elements.insightsExamCountdown.addEventListener("click", openPresetsDialog);
-  elements.openPresetsButtonSettings.addEventListener("click", openPresetsDialog);
-
   // Desktop Today rail links
   elements.panelGoalRatioButton.addEventListener("click", function () {
     switchView("settings");
@@ -8316,9 +7880,6 @@ function setupEventListeners() {
     });
   }
 
-  elements.viewFullLogButton.addEventListener("click", function () {
-    switchView("insights", { insightsTab: "log" });
-  });
 
   // Study Log subject dropdown filter
   if (elements.logSubjectFilter) {
@@ -8361,9 +7922,6 @@ function setupEventListeners() {
   });
 
   // Manual (offline) session entry triggers
-  elements.panelLogSessionFooterBtn.addEventListener("click", function () {
-    openSessionDialog(null);
-  });
   elements.logSessionButton.addEventListener("click", function () {
     openSessionDialog(null);
   });
@@ -8459,10 +8017,6 @@ function setupEventListeners() {
       toggleStampRevision(this.getAttribute("data-revise-days"));
     });
   }
-  elements.focusTopicSelect.addEventListener("change", function () {
-    state.pendingTopicId = this.value || null;
-    applyPickToPomodoro();
-  });
   elements.manualSessionSubject.addEventListener("change", function () {
     renderManualTopicOptions(null);
   });
@@ -8505,9 +8059,6 @@ function setupEventListeners() {
   }
   if (elements.sequenceAutoPlanBtn) {
     elements.sequenceAutoPlanBtn.addEventListener("click", applyAutoSequence);
-  }
-  if (elements.focusNextUpLoad) {
-    elements.focusNextUpLoad.addEventListener("click", loadRecommendedPlan);
   }
   bindPomodoroEvents();
   elements.discardTimerButton.addEventListener("click", function () {
@@ -8616,11 +8167,12 @@ function setupEventListeners() {
   });
 
   // Settings: Target Exam
-  elements.examNameInput.addEventListener("input", updateExamFromInputs);
-  elements.examDateInput.addEventListener("change", updateExamFromInputs);
-  elements.examNameInput.addEventListener("blur", handleExamInputsBlur);
-  elements.examDateInput.addEventListener("blur", handleExamInputsBlur);
-  elements.examClearButton.addEventListener("click", clearExam);
+  elements.examDateInput.addEventListener("change", updateExamDate);
+  elements.upscSetupButton.addEventListener("click", startUpscMap);
+  elements.editSubjectsButton.addEventListener("click", function () {
+    state.isEditingSubjects = !state.isEditingSubjects;
+    renderLabels();
+  });
 
   // Settings: Subjects add form
   elements.settingsAddLabelForm.addEventListener("submit", function (event) {
@@ -8709,50 +8261,6 @@ function setupEventListeners() {
     }
   });
   elements.revisionForm.addEventListener("submit", submitRevisionForm);
-
-  // Exam Presets dialog
-  elements.presetsCloseButton.addEventListener("click", closePresetsDialog);
-  elements.presetsBackdrop.addEventListener("click", function (event) {
-    if (event.target === elements.presetsBackdrop) {
-      closePresetsDialog();
-    }
-  });
-
-  elements.customPresetBack.addEventListener("click", function () {
-    elements.customPresetForm.hidden = true;
-    elements.presetsGrid.hidden = false;
-  });
-
-  elements.customPresetForm.addEventListener("submit", function (event) {
-    event.preventDefault();
-    const name = elements.customExamName.value.trim();
-    const date = elements.customExamDate.value.trim();
-    const goalHours = Number(elements.customExamGoal.value);
-    const rawSubjects = elements.customExamSubjects.value
-      .split(",")
-      .map(function (s) { return s.trim(); })
-      .filter(function (s) { return s.length > 0; });
-
-    if (name.length === 0) {
-      setFeedback(elements.customPresetFeedback, "Enter an exam name.", "error");
-      return;
-    }
-    if (date.length > 0 && !Core.isValidDateString(date)) {
-      setFeedback(elements.customPresetFeedback, "Choose a valid target date.", "error");
-      return;
-    }
-    if (!Number.isFinite(goalHours) || goalHours <= 0 || goalHours > 16) {
-      setFeedback(elements.customPresetFeedback, "Daily goal must be between 0.5 and 16 hours.", "error");
-      return;
-    }
-
-    applyExamPreset({
-      name: name,
-      date: date,
-      goalMinutes: Math.round(goalHours * 60),
-      subjects: rawSubjects,
-    });
-  });
 
   // Shortcuts dialog
   elements.openShortcutsButton.addEventListener("click", openShortcutsDialog);
@@ -8909,19 +8417,14 @@ function setupEventListeners() {
         closeDurationDialog();
         return;
       }
-      if (!elements.presetsBackdrop.hidden) {
-        event.preventDefault();
-        closePresetsDialog();
-        return;
-      }
       if (!elements.shortcutsBackdrop.hidden) {
         event.preventDefault();
         closeShortcutsDialog();
         return;
       }
-      if (!elements.ambientPopover.hidden) {
+      if (!elements.clockSizePopover.hidden) {
         event.preventDefault();
-        toggleAmbientPopover(false);
+        toggleClockSizePopover(false);
         return;
       }
       if (!elements.subjectPopover.hidden) {
@@ -9001,7 +8504,7 @@ function setupEventListeners() {
 
   window.addEventListener("pageshow", function (event) {
     if (event.persisted) {
-      reloadStateFromStorage();
+      reloadStateFromStorage(true);
     }
   });
 
@@ -9071,12 +8574,6 @@ async function init() {
   pendingRevisionId: null,
   pendingTopicId: null,
   litTopicId: null,
-  ambientUnlocked: false,
-  ambientBuffers: {},
-  ambientSource: null,
-  ambientFilter: null,
-  ambientGain: null,
-  ambientCurrentMode: "off",
         exam: null,
         labelTargets: {},
         timerMode: "stopwatch",
@@ -9103,6 +8600,8 @@ async function init() {
   updateThemeColorMeta();
 
   state.keepAwake = hydrated.data.keepAwake;
+  state.clockScale = Core.normalizeClockScale(hydrated.data.clockScale);
+  renderClockScale();
   state.soundEnabled = Core.normalizeSoundEnabled(hydrated.data.soundEnabled);
   state.audioPrefs = Core.normalizeAudioPrefs(hydrated.data.audioPrefs);
   state.mockTests = Array.isArray(hydrated.data.mockTests) ? hydrated.data.mockTests : [];
@@ -9141,12 +8640,12 @@ async function init() {
   const restoredBreak = Core.normalizeBreakSession(hydrated.data.breakSession);
   if (restoredBreak !== null && state.activeSession === null) {
     const breakState = Core.getBreakCountdownState(restoredBreak, Date.now());
-    if (breakState.isComplete) {
+    // A break inside a Pomodoro is left to finish by itself, so the next round follows it.
+    if (breakState.isComplete && !Core.matchSequenceRun(hydrated.data.sequenceRun, null, restoredBreak)) {
       state.breakSession = null;
       saveBreakSession(null);
     } else {
       state.breakSession = restoredBreak;
-      state.timerMode = "countdown";
     }
   } else {
     state.breakSession = null;
@@ -9155,15 +8654,21 @@ async function init() {
     }
   }
 
+  state.sequenceRun = Core.matchSequenceRun(
+    hydrated.data.sequenceRun,
+    state.activeSession,
+    state.breakSession
+  );
+  if (hydrated.data.sequenceRun && state.sequenceRun === null) {
+    saveTimerSetting("sequenceRun", null);
+  }
+
   if (state.activeSession !== null) {
     state.selectedLabel = state.activeSession.label;
     state.selectedMode =
       Core.normalizeSessionMode(state.activeSession.mode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
     state.sessionNoteDraft = state.activeSession.note || "";
     elements.sessionNoteInput.value = state.sessionNoteDraft;
-    if (state.activeSession.timerMode === "countdown") {
-      state.timerMode = "countdown";
-    }
   } else {
     state.selectedLabel = state.labels[0];
     state.selectedMode = state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
@@ -9171,7 +8676,6 @@ async function init() {
     elements.sessionNoteInput.value = "";
   }
 
-  elements.examNameInput.value = state.exam ? state.exam.name : "";
   elements.examDateInput.value = state.exam ? state.exam.date : "";
   syncGoalPickerInputs();
 

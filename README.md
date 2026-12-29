@@ -1,6 +1,6 @@
-# Cadence
+# Paperlamp
 
-Calm, minimal, local-first focus timer and study log for daily sessions and exam preparation.
+See your whole UPSC Prelims syllabus on one screen, know what is fading, and study it. Everything stays on your device.
 
 Live app: **https://cadencelog.vercel.app**
 
@@ -8,39 +8,15 @@ Live app: **https://cadencelog.vercel.app**
 
 ## Key Features
 
-- **Timed Focus Sessions & Offline Logging**
-  - **Stopwatch** and **Study Block** countdown modes (`25m`, `50m`, `90m`, `3h` presets, or custom `1–240` min) with wall-clock timing that survives pauses, reloads, and tab backgrounding.
-  - Sessions shorter than 10 seconds are discarded on Finish. Finished sessions open a completion debrief with daily goal progress, Undo, **Keep going (+15m)**, and break timers (`5m`, `10m`, `15m`).
-  - Dedicated **Log offline session** flow (`1–720` min, date, subject, optional mode and note) for pen-and-paper or away-from-screen study. Timed and offline durations are tracked separately, and duration/date remain locked when editing timed sessions.
-  - Optional session modes (`Learn`, `Revise`, `Practice`), 1-line session notes, and custom subjects assigned from 8 archival ink colors.
+- **Map:** one tile per syllabus topic. A tile lights up when you study it and fades with time. The map suggests what to study next and can be shared as an image.
+- **Timer:** a Stopwatch or Pomodoro in a box that wears the subject's colour, with an adjustable size and a full-screen mode. Every Pomodoro round and break can be edited. Time comes from the wall clock, so it survives pauses and reloads.
+- **Progress:** whether you will finish the syllabus before the exam, which topics to fix first, the last 7 days by subject, and every day as a dot. Tap a day to see what you did.
+- **Mocks and revision:** log a score and the topics you got wrong. Those topics dim on the map until you study them again.
+- **Study log:** timed and offline sessions are kept apart. Timed sessions cannot be edited.
+- **Your data:** stored in IndexedDB on your device, with JSON backup and restore (`paperlamp-backup-YYYY-MM-DD.json`) and CSV export. No account or tracking.
+- **Works offline** as an installable app, in light (default), dark or system theme.
 
-- **Focus Aids**
-  - **Zen Mode** (`F` to toggle, `Esc` to exit) and keyboard shortcuts (`Space` start/pause/resume, `F` Zen Mode, `L` focus subject, `?` shortcuts dialog, `Esc` exit/close).
-  - Built-in Web Audio API ambient soundscapes (`Off`, `Brown Noise`, `Soft Rain`, `Library Hum`) with volume control and auto-pause during breaks or idle.
-  - Optional completion sound chime and Screen Wake Lock ("Keep screen on during sessions").
-
-- **Exam Target & Pace Tracking**
-  - Built-in exam presets (`UPSC Prelims`, `JEE Advanced`, `NEET UG`, `CAT`, `USMLE Step 1`, `GATE CS`) plus custom exam name, target date, daily goal (`h:m`), and weekly per-subject hour targets.
-  - Exam countdown, pace readout, and a skippable 2-step first-visit onboarding overlay.
-
-- **Insights & Study Tools**
-  - **KPI summary**: Exam Countdown, Last 7 Days total/sessions, Daily Average, and Streak / Best Streak.
-  - **Study Consistency** goal-ring dot matrix (`30` weeks default, up to `38` weeks) and 7-day **Daily Trend** SVG bar chart.
-  - **Subject Targets** breakdown and **Study Balance** (`Learn` / `Revise` / `Practice`) for the last 7 days.
-  - **Mock Tests** tracker with score, max score, optional cutoff, accuracy %, notes, summary stats (Latest, Best, Average, Trend), and trend chart.
-  - **Revision Queue** for spaced repetition (`+1d`, `+3d`, `+7d` scheduling from the completion debrief or manual topic entry), surfacing due items in the desktop Today rail.
-  - **Study Log** grouped by local date with subject filter pills, date filter, and pagination.
-  - **Daily Study Ticket** shareable PNG card rendered via HTML5 Canvas (`Night` / `Paper` themes; copy or download).
-
-- **Local-First Storage & Portable Backups**
-  - Stores all data locally in IndexedDB with automatic `localStorage` fallback when IndexedDB is unavailable. No backend, account, or telemetry is required for tracking.
-  - Versioned JSON backup export/import (`cadence-backup-YYYY-MM-DD.json`, schema `v4`) covering goals, subjects, sessions, exam target, weekly subject targets, mock tests, and revision queue—with validation, legacy backup migration, and duplicate-free merge on import.
-  - RFC-4180 CSV export (`date,start_time,end_time,subject,mode,source,duration_minutes,note`) with formula-injection neutralization.
-
-- **Themes, Cross-Tab Sync & Offline PWA**
-  - `System`, `Light` ("Archival Paper"), and `Dark` ("Night Desk") themes (fresh installs default to dark).
-  - Cross-tab sync via `BroadcastChannel("cadence_sync")`.
-  - Installable Progressive Web App with self-hosted fonts and Service Worker offline caching.
+Shortcuts: `Space` start or pause, `F` full screen, `?` all shortcuts.
 
 ---
 
@@ -95,7 +71,7 @@ npm install
 
 ### Run locally
 
-Cadence must be served from the site root over HTTP(S) for the Service Worker and manifest to work (`file://` renders the app without PWA caching). `package.json` has no `dev`/`start` script; you can reuse the bundled local server:
+Paperlamp must be served from the site root over HTTP(S) for the Service Worker and manifest to work (`file://` renders the app without PWA caching). `package.json` has no `dev`/`start` script; you can reuse the bundled local server:
 
 ```bash
 node tests/e2e-server.js

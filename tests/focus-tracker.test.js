@@ -77,7 +77,7 @@ describe("Core timer logic & date formatting", () => {
     expect(tenSeconds.shouldSave).toBe(true);
     expect(tenSeconds.durationSeconds).toBe(10);
     expect(tenSeconds.savedSession).not.toBeNull();
-    expect(tenSeconds.savedSession.id).toMatch(UUID_V4_PATTERN);
+    expect(tenSeconds.savedSession.id).toBe("timed-" + startMs);
     expect(tenSeconds.savedSession.date).toBe("2026-12-20");
     expect(tenSeconds.savedSession.label).toBe("Study");
     expect(tenSeconds.savedSession.createdAt).toBe(startMs + 10_000);
@@ -377,7 +377,7 @@ describe("Backup export, validation, migration & duplicate-free import", () => {
     expect(payload.audioPrefs).toEqual(core.DEFAULT_AUDIO_PREFS);
     expect(payload.soundEnabled).toBe(true);
     expect(payload.keepAwake).toBe(true);
-    expect(payload.theme).toBe("dark");
+    expect(payload.theme).toBe("light");
     expect(payload.sequenceSteps.length).toBeGreaterThan(0);
     expect(payload.exportedAt).toBe("2026-12-20T14:00:00.000Z");
     expect(payload.goalMinutes).toBe(75);
@@ -999,13 +999,13 @@ describe("Exam OS upgrade: ring overtime, decimal formatting, heatmap, countdown
 });
 
 describe("Onboarding, General default labels & Study Block custom duration", () => {
-  it("uses ['General'] and dark theme as fresh-install defaults and never seeds generic Coding/Study/Editing/Other", async () => {
+  it("uses ['General'] and light theme as fresh-install defaults and never seeds generic Coding/Study/Editing/Other", async () => {
     expect(core.DEFAULT_LABELS).toEqual(["General"]);
     expect(core.normalizeLabels(null).labels).toEqual(["General"]);
     expect(core.normalizeLabels([]).labels).toEqual(["General"]);
-    expect(core.normalizeThemePreference(null)).toBe("dark");
-    expect(core.normalizeThemePreference(undefined)).toBe("dark");
-    expect(core.normalizeThemePreference("invalid")).toBe("dark");
+    expect(core.normalizeThemePreference(null)).toBe("light");
+    expect(core.normalizeThemePreference(undefined)).toBe("light");
+    expect(core.normalizeThemePreference("invalid")).toBe("light");
     expect(core.normalizeThemePreference("light")).toBe("light");
     expect(core.normalizeThemePreference("dark")).toBe("dark");
     expect(core.normalizeThemePreference("system")).toBe("system");
@@ -1015,7 +1015,7 @@ describe("Onboarding, General default labels & Study Block custom duration", () 
     const client = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
     const res = await client.init();
     expect(res.data.labels).toEqual(["General"]);
-    expect(res.data.theme).toBe("dark");
+    expect(res.data.theme).toBe("light");
     expect(res.data.onboardingCompleted).toBe(false);
     expect(res.data.installBannerDismissed).toBe(false);
     expect(res.data.hasLegacyData).toBe(false);
@@ -3594,7 +3594,7 @@ describe("DB upgrade safety, storage fixes & backup completeness", () => {
     expect(res.blocked).toBe(true);
     expect(client.getMode()).toBe("blocked");
     expect(blockedNotices).toHaveLength(1);
-    expect(res.warnings[0]).toMatch(/Close other Cadence tabs and reload/i);
+    expect(res.warnings[0]).toMatch(/Close other Paperlamp tabs and reload/i);
 
     // Must refuse writes rather than splitting data into localStorage.
     expect(await client.saveLabels(["Nope"])).toBe(false);
@@ -4818,5 +4818,43 @@ describe("Mocks on the syllabus map", () => {
     expect(core.normalizeMockTestRecord(JSON.parse(JSON.stringify(created))).mockTest).toEqual(created);
     const { weakTopicIds, ...old } = created;
     expect(core.normalizeMockTestRecord(old).mockTest.weakTopicIds).toEqual([]);
+  });
+});
+
+describe("Clock size", () => {
+  it("accepts 70 to 140 percent and falls back to the normal size", () => {
+    expect([70, "85", 140].map(core.normalizeClockScale)).toEqual([70, 85, 140]);
+    expect([null, undefined, 50, 200, "big"].map(core.normalizeClockScale)).toEqual([100, 100, 100, 100, 100]);
+  });
+});
+
+describe("Saved Pomodoro run", () => {
+  const steps = core.buildSequencePreset("25-5-4", "Polity");
+  const running = core.createRunningSession("Polity", 1000, "learn", {
+    timerMode: "countdown",
+    targetDurationMs: 25 * 60 * 1000,
+  });
+
+  it("is only restored when its current step is really on", () => {
+    expect(core.matchSequenceRun({ steps, currentIndex: 0 }, running, null).currentIndex).toBe(0);
+    expect(core.matchSequenceRun({ steps, currentIndex: 1 }, running, null)).toBeNull();
+    expect(core.matchSequenceRun({ steps, currentIndex: 0 }, null, null)).toBeNull();
+    expect(core.matchSequenceRun({ steps, currentIndex: 99 }, running, null)).toBeNull();
+    expect(core.matchSequenceRun("broken", running, null)).toBeNull();
+  });
+
+  it("knows when a round ended, even if nobody was looking, and counts pauses", () => {
+    const end = 1000 + 25 * 60 * 1000;
+    expect(core.getCountdownEndMs(running, end + 5_000_000)).toBe(end);
+    expect(core.getCountdownEndMs(running, end - 10)).toBe(end - 10);
+    const resumed = core.resumePausedSession(core.pauseRunningSession(running, 61_000), 500_000);
+    expect(core.getCountdownEndMs(resumed, 9e9)).toBe(500_000 + 24 * 60 * 1000);
+  });
+
+  it("gives one session the same id in every tab", () => {
+    const now = running.startedAt + 60_000;
+    expect(core.computeFinishOutcome(running, now).savedSession.id).toBe(
+      core.computeFinishOutcome(running, now).savedSession.id
+    );
   });
 });

@@ -3,17 +3,17 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Cadence</title>
-  <meta name="description" content="Calm, minimal timer and log for daily focus sessions.">
+  <title>Paperlamp</title>
+  <meta name="description" content="See your whole UPSC Prelims syllabus on one screen, know what is fading, and study it.">
 
   <!-- PWA & Mobile App Meta -->
   <link rel="manifest" href="manifest.webmanifest">
-  <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#F4F1EA" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#18191B" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#F6F6F4" media="(prefers-color-scheme: light)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Cadence">
+  <meta name="apple-mobile-web-app-title" content="Paperlamp">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
@@ -22,7 +22,7 @@
   <link rel="preload" href="fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/geist-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
 
-  <!-- Apply saved theme override before CSS paints to avoid theme flash (fresh installs default to dark) -->
+  <!-- Apply saved theme override before CSS paints to avoid theme flash (fresh installs default to light) -->
   <script>
     (function () {
       try {
@@ -30,10 +30,10 @@
         if (saved === "light" || saved === "dark") {
           document.documentElement.setAttribute("data-theme", saved);
         } else {
-          document.documentElement.setAttribute("data-theme", "dark");
+          document.documentElement.setAttribute("data-theme", "light");
         }
       } catch (e) {
-        document.documentElement.setAttribute("data-theme", "dark");
+        document.documentElement.setAttribute("data-theme", "light");
       }
     })();
   </script>
@@ -52,7 +52,7 @@
       <div class="top-nav-inner">
         <div class="top-nav-left">
           <span class="top-nav-brand">
-            <span class="brand-name">cadence</span>
+            <span class="brand-name">paperlamp</span>
           </span>
           <span class="top-nav-mobile-title">Timer</span>
         </div>
@@ -65,80 +65,39 @@
         </nav>
 
         <div class="top-nav-status">
-          <div id="top-nav-streak" class="top-nav-streak tabular-nums" hidden>
-            <svg class="icon icon-streak" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 3c.5 4 4 5.5 4 10a4 4 0 1 1-8 0c0-2.5 1.5-4.5 2.5-6.5.5 1.5 1.5 2 1.5 2s1-2 0-5.5z"></path>
-            </svg>
-            <span id="top-nav-streak-text"></span>
-          </div>
-          <button
-            type="button"
-            id="focus-exam-countdown"
-            class="exam-countdown-pill exam-countdown-line tabular-nums"
-          >Set exam</button>
           <div class="top-nav-focus-tools">
-            <div class="ambient-control">
+            <div class="clock-size-control">
               <button
                 type="button"
-                id="ambient-audio-button"
+                id="clock-size-button"
                 class="icon-btn icon-btn-sm focus-tool-btn"
-                aria-label="Ambient soundscape"
+                aria-label="Clock size"
                 aria-haspopup="true"
                 aria-expanded="false"
-                aria-controls="ambient-popover"
-                title="Ambient soundscape"
+                aria-controls="clock-size-popover"
+                title="Clock size"
               >
                 <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
-                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                  <line x1="4" y1="8" x2="20" y2="8"></line>
+                  <line x1="4" y1="16" x2="20" y2="16"></line>
+                  <circle cx="15" cy="8" r="2.5" fill="var(--bg)"></circle>
+                  <circle cx="9" cy="16" r="2.5" fill="var(--bg)"></circle>
                 </svg>
-                <span id="ambient-active-dot" class="ambient-active-dot" aria-hidden="true" hidden></span>
               </button>
-              <div id="ambient-popover" class="ambient-popover" role="region" aria-label="Ambient soundscape controls" hidden>
-                <span class="ambient-popover-heading">Soundscape</span>
-                <div class="ambient-mode-grid" role="group" aria-label="Ambient sound mode">
-                  <button type="button" class="ambient-mode-btn" data-ambient-mode="off" aria-pressed="true">Off</button>
-                  <button type="button" class="ambient-mode-btn" data-ambient-mode="brown" aria-pressed="false">Brown Noise</button>
-                  <button type="button" class="ambient-mode-btn" data-ambient-mode="rain" aria-pressed="false">Soft Rain</button>
-                  <button type="button" class="ambient-mode-btn" data-ambient-mode="library" aria-pressed="false">Library Hum</button>
-                </div>
-                <label class="ambient-volume-row" for="ambient-volume-slider">
-                  <span class="ambient-volume-label">Volume</span>
-                  <input
-                    type="range"
-                    id="ambient-volume-slider"
-                    class="ambient-volume-slider"
-                    min="0"
-                    max="100"
-                    step="1"
-                    value="45"
-                    aria-label="Ambient sound volume"
-                  >
-                  <span id="ambient-volume-value" class="ambient-volume-value tabular-nums">45%</span>
+              <div id="clock-size-popover" class="clock-size-popover" role="region" aria-label="Clock size" hidden>
+                <label class="clock-size-row" for="clock-size-slider">
+                  <span>Clock size</span>
+                  <input type="range" id="clock-size-slider" min="70" max="140" step="5" value="100">
                 </label>
-                <div class="ambient-autopause-row">
-                  <span id="ambient-autopause-label" class="ambient-autopause-label">Auto-pause during breaks / idle</span>
-                  <button
-                    type="button"
-                    id="ambient-autopause-toggle"
-                    class="toggle-switch toggle-switch-sm"
-                    role="switch"
-                    aria-checked="true"
-                    aria-labelledby="ambient-autopause-label"
-                  >
-                    <span class="toggle-thumb" aria-hidden="true"></span>
-                  </button>
-                </div>
               </div>
             </div>
             <button
               type="button"
               id="zen-toggle-button"
               class="icon-btn icon-btn-sm focus-tool-btn"
-              aria-label="Enter Zen Mode (F)"
+              aria-label="Full screen (F)"
               aria-pressed="false"
-              title="Zen Mode (F)"
+              title="Full screen (F)"
             >
               <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="15 3 21 3 21 9"></polyline>
@@ -170,11 +129,11 @@
       </div>
 
       <!-- Deferred Post-Session Install Banner (hidden until >= 1 logged session, not installed, not dismissed) -->
-      <div id="install-banner" class="install-banner" role="region" aria-label="Install Cadence" hidden>
+      <div id="install-banner" class="install-banner" role="region" aria-label="Install Paperlamp" hidden>
         <div class="install-banner-row">
           <div class="install-banner-copy">
-            <span class="install-banner-title">Install Cadence</span>
-            <span class="install-banner-sub">Offline focus, full-screen, no browser bar.</span>
+            <span class="install-banner-title">Install Paperlamp</span>
+            <span class="install-banner-sub">Opens like an app and works without internet.</span>
           </div>
           <div class="install-banner-actions">
             <button
@@ -201,11 +160,12 @@
       <section id="view-focus" class="view view-focus" aria-labelledby="focus-heading">
         <div class="view-inner view-inner-focus">
           <h1 id="focus-heading" class="visually-hidden">Today</h1>
-          <button type="button" id="zen-exit-pill" class="zen-exit-pill" aria-label="Exit Zen Mode">
-            Exit Zen · Esc
+          <button type="button" id="zen-exit-pill" class="zen-exit-pill" aria-label="Leave full screen">
+            Leave full screen
           </button>
 
           <div class="focus-stage">
+            <div class="focus-top">
             <!-- Minimal text-tab toggle directly above the clock (hidden when a session is active) -->
             <div id="timer-mode-toggle" class="timer-mode-toggle" role="group" aria-label="Timer mode">
               <button type="button" class="mode-tab-btn" data-timer-mode="stopwatch" aria-pressed="true">Stopwatch</button>
@@ -223,16 +183,36 @@
                 aria-expanded="false"
                 aria-controls="subject-popover"
               >
-                <span id="subject-selector-dot" class="subject-dot" aria-hidden="true"></span>
                 <span id="subject-selector-label" class="subject-selector-label">General</span>
+                <span id="topic-selector-label" class="topic-selector-label" hidden></span>
                 <svg class="icon icon-sm subject-selector-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <polyline points="6 9 12 15 18 9"></polyline>
                 </svg>
               </button>
-              <div id="subject-popover" class="subject-popover" role="region" aria-label="Select subject" hidden>
+              <div id="subject-popover" class="subject-popover" role="region" aria-label="What are you studying?" hidden>
                 <div id="subject-popover-list" class="subject-popover-list" role="listbox" aria-label="Subjects">
                   <!-- Populated by app.js -->
                 </div>
+                <div id="topic-options" class="topic-options" role="listbox" aria-label="Topics"></div>
+              <div id="focus-intent-row" class="focus-intent-row">
+                <div id="mode-selector" class="mode-selector" role="group" aria-label="Session mode">
+                  <button type="button" class="mode-btn" data-mode="learn" aria-pressed="true">Learn</button>
+                  <button type="button" class="mode-btn" data-mode="revise" aria-pressed="false">Revise</button>
+                  <button type="button" class="mode-btn" data-mode="practice" aria-pressed="false">Practice</button>
+                </div>
+                <span id="focus-intent-divider" class="focus-intent-divider" aria-hidden="true"></span>
+                <div class="session-note-wrap">
+                  <label for="session-note-input" class="visually-hidden">Session note</label>
+                  <input
+                    type="text"
+                    id="session-note-input"
+                    class="text-input session-note-input"
+                    placeholder="Session note"
+                    maxlength="140"
+                    autocomplete="off"
+                  >
+                </div>
+              </div>
                 <div class="subject-popover-footer">
                   <button
                     type="button"
@@ -261,18 +241,16 @@
               </div>
             </div>
 
-            <label id="focus-topic-field" class="focus-topic-field" hidden>
-              <span class="visually-hidden">Topic</span>
-              <select id="focus-topic-select" class="focus-topic-select"></select>
-            </label>
             </div>
 
-            <!-- The topic being studied, as a large map tile that fills with its subject's colour -->
-            <div id="timer-ring-shell" class="timer-display-shell" data-state="idle">
               <div id="timer-status-group" class="timer-status-group" hidden>
                 <span id="timer-status" class="timer-state-label" aria-live="polite"><span id="timer-status-dot" class="subject-dot" aria-hidden="true" hidden></span><span id="timer-status-text"></span></span>
                 <p id="timer-context-sub" class="timer-context-sub" hidden><span id="timer-context-mode" class="timer-context-mode"></span><span id="active-session-note" class="active-session-note" hidden></span></p>
               </div>
+            </div>
+
+            <!-- The coloured box holds the time and nothing else. It fills as you study. -->
+            <div id="timer-ring-shell" class="timer-display-shell" data-state="idle">
               <div class="clock-row">
                 <button type="button" id="minutes-minus" class="minutes-btn" aria-label="Fewer minutes" hidden>−</button>
                 <button
@@ -292,8 +270,8 @@
                 <div id="timer-progress-overtime-fill" class="timer-progress-overtime-fill"></div>
               </div>
               <span id="timer-ring-meta" class="timer-ring-meta tabular-nums">Today · 0 / 1h</span>
-              <p id="sequence-step-indicator" class="sequence-step-indicator tabular-nums" aria-live="polite" hidden></p>
             </div>
+            <p id="sequence-step-indicator" class="sequence-step-indicator tabular-nums" aria-live="polite" hidden></p>
 
             <!-- Pomodoro: one block per round. Tap a block and the clock above edits it. -->
             <div id="pomodoro-strip" class="pomodoro-strip" role="group" aria-label="Rounds" hidden></div>
@@ -331,40 +309,6 @@
                 <button type="button" id="discard-timer-button" class="btn btn-text-quiet btn-text-danger btn-timer-discard" hidden>
                   Discard
                 </button>
-              </div>
-
-              <details id="focus-options" class="focus-options">
-                <summary id="focus-options-summary">Learn</summary>
-              <div id="focus-intent-row" class="focus-intent-row">
-                <div id="mode-selector" class="mode-selector" role="group" aria-label="Session mode">
-                  <button type="button" class="mode-btn" data-mode="learn" aria-pressed="true">Learn</button>
-                  <button type="button" class="mode-btn" data-mode="revise" aria-pressed="false">Revise</button>
-                  <button type="button" class="mode-btn" data-mode="practice" aria-pressed="false">Practice</button>
-                </div>
-                <span id="focus-intent-divider" class="focus-intent-divider" aria-hidden="true"></span>
-                <div class="session-note-wrap">
-                  <label for="session-note-input" class="visually-hidden">Session note</label>
-                  <input
-                    type="text"
-                    id="session-note-input"
-                    class="text-input session-note-input"
-                    placeholder="Session note"
-                    maxlength="140"
-                    autocomplete="off"
-                  >
-                </div>
-              </div>
-              </details>
-
-              <!-- Quiet Exam-Aware Next Up strip (idle Stopwatch / Study Block only) -->
-              <div id="focus-next-up" class="focus-next-up" role="region" aria-label="Suggested next focus block" hidden>
-                <span class="focus-next-up-kicker">Next</span>
-                <span class="focus-next-up-body">
-                  <span id="focus-next-up-dot" class="subject-dot" aria-hidden="true"></span>
-                  <span id="focus-next-up-text" class="focus-next-up-text"></span>
-                </span>
-                <span id="focus-next-up-reason" class="focus-next-up-reason tabular-nums"></span>
-                <button type="button" id="focus-next-up-load" class="focus-next-up-load">Use</button>
               </div>
 
               <!-- Physical Study Stamp Completion Debrief (Study Block & Stopwatch finish) -->
@@ -471,13 +415,13 @@
                   Skip break
                 </button>
                 <button type="button" id="end-sequence-button" class="btn btn-text-quiet btn-text-danger btn-timer-discard" hidden>
-                  End sequence
+                  End Pomodoro
                 </button>
               </div>
 
               <!-- Subtle non-blocking break completion cue -->
               <p id="break-complete-cue" class="break-complete-cue" role="status" aria-live="polite" hidden>
-                Break complete
+                Break over
               </p>
             </div>
           </div>
@@ -507,12 +451,6 @@
           <header class="view-header insights-view-header">
             <div class="insights-title-cluster">
               <h1 id="insights-heading" class="view-title">Progress</h1>
-              <button
-                type="button"
-                id="insights-exam-countdown"
-                class="exam-countdown-pill tabular-nums"
-                hidden
-              ></button>
             </div>
             <button
               type="button"
@@ -557,41 +495,23 @@
               </div>
             </section>
 
-            <!-- Flat 4-Column Metric Strip -->
-            <div id="insights-kpi-grid" class="kpi-grid" aria-label="Key metrics">
-              <div class="stat-cell kpi-card">
-                <span class="stat-label">Last 7 days</span>
-                <span id="stat-week-total" class="stat-value tabular-nums">0h</span>
-                <span id="stat-week-sessions" class="stat-sub tabular-nums">0 sessions</span>
-              </div>
-              <div class="stat-cell kpi-card">
-                <span class="stat-label">Average day</span>
-                <span id="stat-week-average" class="stat-value tabular-nums">0h</span>
-                <span id="stat-week-goal" class="stat-sub tabular-nums">Goal 1h</span>
-              </div>
-              <div class="stat-cell kpi-card">
-                <span class="stat-label">Streak</span>
-                <span id="stat-streak" class="stat-value tabular-nums">0d</span>
-                <span id="stat-best-streak" class="stat-sub tabular-nums">Best 0d</span>
-              </div>
-            </div>
-
-            <div class="progress-columns">
-            <!-- Subject Targets (7 days) -->
-            <section id="subject-breakdown-panel" class="panel subject-breakdown-panel" aria-labelledby="subjects-heading" hidden>
-              <div class="panel-header">
-                <h2 id="subjects-heading" class="panel-title">By subject</h2>
-                <span class="panel-meta">Last 7 days</span>
-              </div>
-              <ul id="subject-breakdown-list" class="subject-breakdown-list" aria-label="7-day subject targets">
-                <!-- Populated by app.js -->
-              </ul>
+            <!-- What to repair first: wrong in a mock, then the most faded -->
+            <section id="attention-panel" class="panel" aria-labelledby="attention-heading" hidden>
+              <div class="panel-header"><h2 id="attention-heading" class="panel-title">Fix these first</h2></div>
+              <ul id="attention-list" class="attention-list"></ul>
             </section>
 
+            <section id="insights-kpi-grid" class="week-section" aria-labelledby="week-heading">
+              <div>
+                <div class="panel-header"><h2 id="week-heading" class="panel-title">Last 7 days</h2></div>
+                <p id="stat-week-total" class="week-total tabular-nums">0h</p>
+                <p class="week-line tabular-nums"><span id="stat-week-sessions"></span><span id="stat-week-average"></span><span id="stat-streak"></span></p>
+              </div>
+            <div class="progress-columns">
             <!-- Daily Trend (7 days) -->
             <section id="chart-panel" class="panel chart-panel" aria-labelledby="chart-heading">
               <div class="panel-header chart-panel-header">
-                <h2 id="chart-heading" class="panel-title">By day</h2>
+                <h3 id="chart-heading" class="visually-hidden">By day</h3>
                 <div class="chart-header-meta">
                   <span id="chart-tooltip" class="chart-tooltip tabular-nums" aria-live="polite" hidden></span>
                   <span id="chart-goal-note" class="panel-meta tabular-nums">Goal 1h</span>
@@ -605,12 +525,23 @@
               </p>
             </section>
 
+            <!-- Subject Targets (7 days) -->
+            <section id="subject-breakdown-panel" class="panel subject-breakdown-panel" aria-labelledby="subjects-heading" hidden>
+              <div class="panel-header">
+                <h3 id="subjects-heading" class="visually-hidden">By subject</h3>
+              </div>
+              <ul id="subject-breakdown-list" class="subject-breakdown-list" aria-label="7-day subject targets">
+                <!-- Populated by app.js -->
+              </ul>
+            </section>
+
             </div>
+            </section>
 
             <!-- Study Consistency Goal-Ring Dot Matrix (30 weeks default, expands up to 38) -->
             <section id="heatmap-panel" class="panel heatmap-panel" aria-labelledby="heatmap-heading">
               <div class="panel-header heatmap-panel-header">
-                <h2 id="heatmap-heading" class="panel-title">Every day so far</h2>
+                <h2 id="heatmap-heading" class="panel-title">Every day</h2>
                 <span id="heatmap-readout" class="heatmap-readout tabular-nums" aria-live="polite"></span>
               </div>
               <div class="heatmap-scroll-wrap">
@@ -620,39 +551,18 @@
                   </div>
                 </div>
               </div>
-              <div class="heatmap-footer">
-                <div class="heatmap-legend" aria-hidden="true">
-                  <span class="heatmap-legend-item">
-                    <span class="heat-legend-swatch heat-level-0"></span>
-                    <span class="heatmap-legend-text">Rest</span>
-                  </span>
-                  <span class="heatmap-legend-sep">·</span>
-                  <span class="heatmap-legend-item">
-                    <span class="heat-legend-swatch heat-level-1"></span>
-                    <span class="heatmap-legend-text">Light</span>
-                  </span>
-                  <span class="heatmap-legend-sep">·</span>
-                  <span class="heatmap-legend-item">
-                    <span class="heat-legend-swatch heat-level-2"></span>
-                    <span class="heatmap-legend-text">Partial</span>
-                  </span>
-                  <span class="heatmap-legend-sep">·</span>
-                  <span class="heatmap-legend-item">
-                    <span class="heat-legend-swatch heat-level-3"></span>
-                    <span class="heatmap-legend-text">Goal</span>
-                  </span>
-                </div>
-              </div>
+              <p class="heat-note">A bigger dot is a longer day. Its colour is the subject you studied most. Tap one to see what you did.</p>
+              <div id="day-detail" class="day-detail" aria-live="polite" hidden></div>
             </section>
 
             <!-- Study Balance (7 days, hidden when no modes logged) -->
             <section id="session-modes-panel" class="panel session-modes-panel" aria-labelledby="modes-heading" hidden>
               <div class="panel-header">
-                <h2 id="modes-heading" class="panel-title">Learn, revise, practice</h2>
+                <h2 id="modes-heading" class="panel-title">How you studied</h2>
                 <span class="panel-meta">Last 7 days</span>
               </div>
-              <div id="session-modes-bar" class="session-modes-bar" role="img" aria-label="Study balance distribution"></div>
-              <div id="session-modes-legend" class="session-modes-legend tabular-nums"></div>
+              <p id="session-modes-summary" class="week-line"></p>
+              <div id="session-modes-bar" class="mode-rows"></div>
             </section>
           </div>
 
@@ -670,24 +580,8 @@
                 Log a full mock or a sectional test and your score trend appears here.
               </p>
               <div id="mock-tests-content" class="mock-tests-content" hidden>
-                <div id="mock-summary-pills" class="mock-summary-pills">
-                  <div class="mock-pill">
-                    <span class="mock-pill-label">Latest</span>
-                    <span id="mock-stat-latest" class="mock-pill-value tabular-nums">—</span>
-                  </div>
-                  <div class="mock-pill">
-                    <span class="mock-pill-label">Best</span>
-                    <span id="mock-stat-best" class="mock-pill-value tabular-nums">—</span>
-                  </div>
-                  <div class="mock-pill">
-                    <span class="mock-pill-label">Average</span>
-                    <span id="mock-stat-avg" class="mock-pill-value tabular-nums">—</span>
-                  </div>
-                  <div class="mock-pill">
-                    <span class="mock-pill-label">Trend</span>
-                    <span id="mock-stat-trend" class="mock-pill-value tabular-nums">—</span>
-                  </div>
-                </div>
+                <p id="mock-stat-latest" class="week-total tabular-nums">0%</p>
+                <p class="week-line tabular-nums"><span>in your latest mock</span><span id="mock-stat-trend"></span><span id="mock-stat-avg"></span><span id="mock-stat-best"></span></p>
                 <div id="mock-chart-wrap" class="mock-chart-wrap" hidden>
                   <div class="mock-chart-meta">
                     <span id="mock-chart-tooltip" class="chart-tooltip tabular-nums" aria-live="polite" hidden></span>
@@ -801,24 +695,18 @@
             <h1 id="settings-heading" class="view-title">Profile</h1>
           </header>
 
-          <!-- Target Exam -->
-          <div class="settings-section-header settings-section-header-action">
-            <h2 class="settings-section-heading">Your exam</h2>
-            <button type="button" id="open-presets-button-settings" class="btn btn-quiet btn-compact settings-header-action">
-              Change exam
-            </button>
-          </div>
-          <div class="settings-group">
-            <div class="exam-fields">
-              <label for="exam-name-input" class="visually-hidden">Exam name</label>
-              <input
-                type="text"
-                id="exam-name-input"
-                class="text-input exam-name-input"
-                placeholder="Exam name"
-                maxlength="50"
-                autocomplete="off"
-              >
+          <div class="settings-columns">
+            <div class="settings-column">
+              <section class="settings-section" aria-labelledby="settings-exam">
+                <div class="settings-section-header">
+                  <h2 id="settings-exam" class="settings-section-heading">Your exam</h2>
+                </div>
+                <div class="settings-group">
+            <div class="setting-row setting-row-inline">
+              <div class="setting-copy">
+                <strong id="exam-name" class="exam-name">UPSC Prelims</strong>
+                <span id="exam-days" class="exam-days tabular-nums"></span>
+              </div>
               <div class="date-trigger-wrap exam-date-trigger-wrap">
                 <button
                   type="button"
@@ -843,19 +731,21 @@
                   aria-label="Exam target date"
                 >
               </div>
-              <button type="button" id="exam-clear-button" class="btn btn-quiet btn-compact exam-clear-btn" hidden>
-                Clear
-              </button>
             </div>
-            <p id="exam-date-readable" class="exam-date-readable tabular-nums" hidden></p>
             <p id="exam-feedback" class="feedback-line setting-feedback" aria-live="polite"></p>
-          </div>
-
-          <!-- General -->
-          <div class="settings-section-header">
-            <h2 class="settings-section-heading">Studying</h2>
-          </div>
-          <div class="settings-group">
+            <div id="upsc-setup-row" class="setting-row setting-row-inline" hidden>
+              <div class="setting-copy">
+                <span class="setting-label">Your subjects are not the UPSC ones</span>
+              </div>
+              <button type="button" id="upsc-setup-button" class="btn btn-quiet btn-compact">Use UPSC</button>
+            </div>
+                </div>
+              </section>
+              <section class="settings-section" aria-labelledby="settings-studying">
+                <div class="settings-section-header">
+                  <h2 id="settings-studying" class="settings-section-heading">Preferences</h2>
+                </div>
+                <div class="settings-group">
             <div class="setting-row setting-row-inline">
               <div class="setting-copy">
                 <span class="setting-label" id="daily-goal-label">Daily goal</span>
@@ -891,25 +781,9 @@
               </div>
             </div>
             <p id="goal-feedback" class="feedback-line setting-feedback" aria-live="polite"></p>
-
-            <div class="setting-divider"></div>
-
-            <div class="setting-row">
-              <div class="setting-copy">
-                <span class="setting-label" id="theme-label">Appearance</span>
-              </div>
-              <div class="segmented" role="group" aria-labelledby="theme-label">
-                <button type="button" class="segmented-btn" data-theme-choice="system" aria-pressed="false">System</button>
-                <button type="button" class="segmented-btn" data-theme-choice="light" aria-pressed="false">Light</button>
-                <button type="button" class="segmented-btn" data-theme-choice="dark" aria-pressed="true">Dark</button>
-              </div>
-            </div>
-
-            <div class="setting-divider"></div>
-
             <div class="setting-row setting-row-inline">
               <div class="setting-copy">
-                <span class="setting-label" id="keep-awake-label">Keep the screen on while studying</span>
+                <span class="setting-label" id="keep-awake-label">Keep screen on while studying</span>
               </div>
               <button
                 type="button"
@@ -922,9 +796,6 @@
                 <span class="toggle-thumb" aria-hidden="true"></span>
               </button>
             </div>
-
-            <div class="setting-divider"></div>
-
             <div class="setting-row setting-row-inline">
               <div class="setting-copy">
                 <span class="setting-label" id="sound-enabled-label">Sound when a round ends</span>
@@ -940,37 +811,23 @@
                 <span class="toggle-thumb" aria-hidden="true"></span>
               </button>
             </div>
-          </div>
-
-          <!-- Subjects -->
-          <div class="settings-section-header">
-            <h2 class="settings-section-heading">Subjects</h2>
-            <span class="settings-section-heading settings-section-heading-right">Hours a week</span>
-          </div>
-          <div class="settings-group">
-            <ul id="settings-labels-list" class="manage-labels-list" aria-label="Manage subjects">
-              <!-- Populated by app.js -->
-            </ul>
-            <form id="settings-add-label-form" class="settings-add-label" novalidate>
-              <label for="settings-label-input" class="visually-hidden">Add subject</label>
-              <input
-                type="text"
-                id="settings-label-input"
-                class="text-input"
-                placeholder="Add subject"
-                maxlength="40"
-                autocomplete="off"
-              >
-              <button type="submit" class="btn btn-secondary btn-compact">Add</button>
-            </form>
-            <p id="settings-label-feedback" class="feedback-line setting-feedback" aria-live="polite"></p>
-          </div>
-
-          <!-- Data & Shortcuts -->
-          <div class="settings-section-header">
-            <h2 class="settings-section-heading">Your data</h2>
-          </div>
-          <div class="settings-group">
+            <div class="setting-row">
+              <div class="setting-copy">
+                <span class="setting-label" id="theme-label">Appearance</span>
+              </div>
+              <div class="segmented" role="group" aria-labelledby="theme-label">
+                <button type="button" class="segmented-btn" data-theme-choice="system" aria-pressed="false">System</button>
+                <button type="button" class="segmented-btn" data-theme-choice="light" aria-pressed="false">Light</button>
+                <button type="button" class="segmented-btn" data-theme-choice="dark" aria-pressed="true">Dark</button>
+              </div>
+            </div>
+                </div>
+              </section>
+              <section class="settings-section" aria-labelledby="settings-data">
+                <div class="settings-section-header">
+                  <h2 id="settings-data" class="settings-section-heading">Your data</h2>
+                </div>
+                <div class="settings-group">
             <div class="setting-row setting-row-inline">
               <div class="setting-copy">
                 <span class="setting-label">Back up everything</span>
@@ -979,20 +836,6 @@
                 Download
               </button>
             </div>
-
-            <div class="setting-divider"></div>
-
-            <div class="setting-row setting-row-inline">
-              <div class="setting-copy">
-                <span class="setting-label">Study log as a spreadsheet</span>
-              </div>
-              <button type="button" id="export-csv-button" class="btn btn-quiet btn-compact">
-                Download
-              </button>
-            </div>
-
-            <div class="setting-divider"></div>
-
             <div class="setting-row setting-row-inline">
               <div class="setting-copy">
                 <span class="setting-label">Restore a backup</span>
@@ -1009,9 +852,49 @@
                 aria-label="Choose a JSON backup file to import"
               >
             </div>
-
-            <div class="setting-divider shortcuts-divider"></div>
-
+            <div class="setting-row setting-row-inline">
+              <div class="setting-copy">
+                <span class="setting-label">Study log as a spreadsheet</span>
+              </div>
+              <button type="button" id="export-csv-button" class="btn btn-quiet btn-compact">
+                Download
+              </button>
+            </div>
+            <p id="backup-feedback" class="feedback-line setting-feedback" aria-live="polite"></p>
+                </div>
+              </section>
+            </div>
+            <div class="settings-column">
+              <section class="settings-section" aria-labelledby="settings-subjects">
+                <div class="settings-section-header">
+                  <h2 id="settings-subjects" class="settings-section-heading">Subjects</h2>
+                  <button type="button" id="edit-subjects-button" class="btn-link" aria-pressed="false">Edit</button>
+                </div>
+                <div class="settings-group">
+            <p class="settings-hint">Hours you plan for each in a week</p>
+            <ul id="settings-labels-list" class="manage-labels-list" aria-label="Manage subjects">
+              <!-- Populated by app.js -->
+            </ul>
+            <form id="settings-add-label-form" class="settings-add-label" hidden novalidate>
+              <label for="settings-label-input" class="visually-hidden">Add subject</label>
+              <input
+                type="text"
+                id="settings-label-input"
+                class="text-input"
+                placeholder="Add subject"
+                maxlength="40"
+                autocomplete="off"
+              >
+              <button type="submit" class="btn btn-secondary btn-compact">Add</button>
+            </form>
+            <p id="settings-label-feedback" class="feedback-line setting-feedback" aria-live="polite"></p>
+                </div>
+              </section>
+              <section class="settings-section" aria-labelledby="settings-help">
+                <div class="settings-section-header">
+                  <h2 id="settings-help" class="settings-section-heading">Help</h2>
+                </div>
+                <div class="settings-group">
             <div class="setting-row setting-row-inline shortcuts-row">
               <div class="setting-copy">
                 <span class="setting-label">Keyboard shortcuts</span>
@@ -1020,9 +903,6 @@
                 View
               </button>
             </div>
-
-            <div class="setting-divider"></div>
-
             <div class="setting-row setting-row-inline">
               <div class="setting-copy">
                 <span class="setting-label">Feedback</span>
@@ -1034,10 +914,11 @@
                 class="btn btn-quiet btn-compact setting-link-btn"
               >Send</a>
             </div>
-            <p id="backup-feedback" class="feedback-line setting-feedback" aria-live="polite"></p>
-            <div class="setting-divider"></div>
-            <p id="storage-backup-status" class="storage-backup-status tabular-nums">Saved on this device. Last backup: never.</p>
+                </div>
+              </section>
+            </div>
           </div>
+          <p id="storage-backup-status" class="storage-backup-status tabular-nums">Saved on this device. Last backup: never.</p>
         </div>
       </section>
     </div>
@@ -1062,18 +943,6 @@
         <div id="today-segments" class="today-segments"></div>
       </div>
 
-      <div id="panel-revision-section" class="panel-revision-section" hidden>
-        <div class="panel-revision-header">
-          <span class="panel-revision-title">Due for Revision</span>
-          <span id="panel-revision-count" class="panel-revision-count tabular-nums">0</span>
-        </div>
-        <ul id="panel-revision-list" class="panel-revision-list" aria-label="Due revisions"></ul>
-      </div>
-
-      <div class="today-links">
-        <button type="button" id="panel-log-session-footer-btn" class="map-link">Log offline study</button>
-        <button type="button" id="view-full-log-button" class="map-link">Study log</button>
-      </div>
     </aside>
     </div>
   </div>
@@ -1165,57 +1034,6 @@
     </div>
   </div>
 
-  <!-- Exam Presets Dialog -->
-  <div id="presets-backdrop" class="dialog-backdrop" hidden>
-    <div
-      id="presets-dialog"
-      class="dialog dialog-wide"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="presets-title"
-    >
-      <div class="dialog-header">
-        <h2 id="presets-title" class="dialog-title">Choose your exam</h2>
-        <button type="button" id="presets-close-button" class="icon-btn icon-btn-sm" aria-label="Close exam presets">
-          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18"></line>
-            <line x1="6" y1="6" x2="18" y2="18"></line>
-          </svg>
-        </button>
-      </div>
-
-      <div id="presets-grid" class="presets-grid">
-        <!-- Populated by app.js -->
-      </div>
-
-      <form id="custom-preset-form" class="custom-preset-form" hidden novalidate>
-        <div class="custom-preset-fields">
-          <label class="custom-field">
-            <span class="custom-field-label">Exam name</span>
-            <input type="text" id="custom-exam-name" class="text-input" placeholder="e.g. Gate CS" maxlength="50" autocomplete="off">
-          </label>
-          <label class="custom-field">
-            <span class="custom-field-label">Target date</span>
-            <input type="date" id="custom-exam-date" class="text-input tabular-nums" min="2020-01-01" max="2040-12-31">
-          </label>
-          <label class="custom-field">
-            <span class="custom-field-label">Daily goal (hours)</span>
-            <input type="number" id="custom-exam-goal" class="text-input tabular-nums" min="0.5" max="16" step="0.5" value="6">
-          </label>
-          <label class="custom-field custom-field-full">
-            <span class="custom-field-label">Subjects</span>
-            <input type="text" id="custom-exam-subjects" class="text-input" placeholder="Algorithms, OS, DBMS" autocomplete="off">
-          </label>
-        </div>
-        <p id="custom-preset-feedback" class="feedback-line" aria-live="polite"></p>
-        <div class="dialog-actions">
-          <button type="button" id="custom-preset-back" class="btn btn-quiet">Back</button>
-          <button type="submit" class="btn btn-primary">Apply</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
   <!-- Keyboard shortcuts dialog (opened from Settings or "?") -->
   <div id="shortcuts-backdrop" class="dialog-backdrop" hidden>
     <div
@@ -1232,7 +1050,7 @@
           <dd>Space</dd>
         </div>
         <div class="shortcuts-item">
-          <dt>Toggle Zen Mode</dt>
+          <dt>Full screen</dt>
           <dd>F</dd>
         </div>
         <div class="shortcuts-item">
@@ -1244,7 +1062,7 @@
           <dd>?</dd>
         </div>
         <div class="shortcuts-item">
-          <dt>Exit Zen or close dialog</dt>
+          <dt>Leave full screen or close a dialog</dt>
           <dd>Esc</dd>
         </div>
       </dl>

@@ -22,9 +22,9 @@
   const DB_VERSION = 2;
   const IDB_BLOCKED_CODE = "IDB_BLOCKED";
   const IDB_BLOCKED_MESSAGE =
-    "Database access is blocked by another open Cadence tab. Close other Cadence tabs and reload to load your saved data.";
+    "Database access is blocked by another open Paperlamp tab. Close other Paperlamp tabs and reload to load your saved data.";
   const IDB_VERSION_CHANGE_MESSAGE =
-    "Cadence was updated in another tab. Reload this page to keep saving your data safely.";
+    "Paperlamp was updated in another tab. Reload this page to keep saving your data safely.";
 
   function createBlockedError(message) {
     const err = new Error(message || IDB_BLOCKED_MESSAGE);
@@ -378,6 +378,7 @@
       return {
         soundEnabled: DFTCore.normalizeSoundEnabled(rawSoundEnabled),
         audioPrefs: DFTCore.normalizeAudioPrefs(rawAudioPrefs),
+        clockScale: DFTCore.normalizeClockScale(safeReadLocalJson(keys.CLOCK_SCALE)),
         mockTests: normalizeMockTestsList(rawMockTests),
         revisionQueue: normalizeRevisionList(rawRevisionQueue),
         exam: DFTCore.normalizeExam(rawExam),
@@ -396,6 +397,7 @@
         onboardingCompleted: DFTCore.normalizeOnboardingCompleted(rawOnboardingCompleted),
         installBannerDismissed: DFTCore.normalizeInstallBannerDismissed(rawInstallBannerDismissed),
         breakSession: DFTCore.normalizeBreakSession(rawBreakSession),
+        sequenceRun: DFTCore.normalizeSequenceRun(safeReadLocalJson(keys.SEQUENCE_RUN)),
         activePackId: DFTCore.normalizeActivePackId(rawActivePackId),
         activePackVersion: DFTCore.normalizeActivePackVersion(rawActivePackVersion),
         setupMode: DFTCore.normalizeSetupMode(rawSetupMode),
@@ -568,6 +570,7 @@
         keepAwake: keepAwake,
         soundEnabled: soundEnabled,
         audioPrefs: audioPrefs,
+        clockScale: DFTCore.normalizeClockScale(settingsMap.clockScale),
         mockTests: mockTests,
         revisionQueue: revisionQueue,
         topics: topics,
@@ -585,6 +588,7 @@
         lastStudyMode: lastStudyMode,
         lastBackupAt: lastBackupAt,
         breakSession: breakSession,
+        sequenceRun: DFTCore.normalizeSequenceRun(settingsMap.sequenceRun),
         onboardingCompleted: onboardingCompleted,
         installBannerDismissed: installBannerDismissed,
         hasLegacyData: false,
@@ -673,10 +677,11 @@
               goalMinutes: DFTCore.DEFAULT_GOAL_MINUTES,
               sessions: [],
               activeSession: null,
-              theme: getSavedTheme() || "dark",
+              theme: getSavedTheme() || "light",
               keepAwake: true,
               soundEnabled: true,
               audioPrefs: DFTCore.normalizeAudioPrefs(null),
+              clockScale: DFTCore.normalizeClockScale(null),
               mockTests: [],
               revisionQueue: [],
               topics: [],
@@ -698,6 +703,7 @@
               lastStudyMode: DFTCore.DEFAULT_STUDY_MODE,
               lastBackupAt: null,
               breakSession: null,
+              sequenceRun: null,
               onboardingCompleted: false,
               installBannerDismissed: false,
               hasLegacyData: false,
@@ -753,6 +759,7 @@
             keepAwake: fallbackData.keepAwake,
             soundEnabled: fallbackSettings.soundEnabled,
             audioPrefs: fallbackSettings.audioPrefs,
+            clockScale: fallbackSettings.clockScale,
             mockTests: fallbackSettings.mockTests,
             revisionQueue: fallbackSettings.revisionQueue,
             topics: fallbackTopics,
@@ -770,6 +777,7 @@
             lastStudyMode: fallbackSettings.lastStudyMode,
             lastBackupAt: fallbackSettings.lastBackupAt,
             breakSession: fallbackSettings.breakSession,
+            sequenceRun: fallbackSettings.sequenceRun,
             onboardingCompleted: fallbackOnboarding,
             installBannerDismissed: fallbackSettings.installBannerDismissed,
             hasLegacyData: Boolean(fallbackData.hasLegacyData),
@@ -816,6 +824,7 @@
             keepAwake: migratedData.keepAwake,
             soundEnabled: true,
             audioPrefs: DFTCore.normalizeAudioPrefs(null),
+            clockScale: DFTCore.normalizeClockScale(null),
             mockTests: [],
             revisionQueue: [],
             topics: [],
@@ -837,6 +846,7 @@
             lastStudyMode: DFTCore.DEFAULT_STUDY_MODE,
             lastBackupAt: null,
             breakSession: null,
+            sequenceRun: null,
             onboardingCompleted: hasLegacyData,
             installBannerDismissed: false,
             hasLegacyData: hasLegacyData,
@@ -986,10 +996,11 @@
         const defaultLabels = DFTCore.DEFAULT_LABELS.slice();
         return {
           goalMinutes: DFTCore.DEFAULT_GOAL_MINUTES,
-          theme: getSavedTheme() || "dark",
+          theme: getSavedTheme() || "light",
           keepAwake: true,
           soundEnabled: true,
           audioPrefs: DFTCore.normalizeAudioPrefs(null),
+          clockScale: DFTCore.normalizeClockScale(null),
           mockTests: [],
           revisionQueue: [],
           activePackId: null,
@@ -1009,6 +1020,7 @@
           lastStudyMode: DFTCore.DEFAULT_STUDY_MODE,
           lastBackupAt: null,
           breakSession: null,
+          sequenceRun: null,
           onboardingCompleted: false,
           installBannerDismissed: false,
         };
@@ -1034,6 +1046,7 @@
           keepAwake: DFTCore.normalizeKeepAwake(map.keepAwake),
           soundEnabled: DFTCore.normalizeSoundEnabled(map.soundEnabled),
           audioPrefs: DFTCore.normalizeAudioPrefs(map.audioPrefs),
+          clockScale: DFTCore.normalizeClockScale(map.clockScale),
           mockTests: normalizeMockTestsList(map.mockTests),
           revisionQueue: normalizeRevisionList(map.revisionQueue),
           exam: DFTCore.normalizeExam(map.exam),
@@ -1048,6 +1061,7 @@
           lastStudyMode: DFTCore.normalizeSessionMode(map.lastStudyMode) || DFTCore.DEFAULT_STUDY_MODE,
           lastBackupAt: typeof map.lastBackupAt === "string" && map.lastBackupAt.trim().length > 0 ? map.lastBackupAt.trim() : null,
           breakSession: DFTCore.normalizeBreakSession(map.breakSession),
+          sequenceRun: DFTCore.normalizeSequenceRun(map.sequenceRun),
           onboardingCompleted: DFTCore.normalizeOnboardingCompleted(map.onboardingCompleted),
           installBannerDismissed: DFTCore.normalizeInstallBannerDismissed(
             map.installBannerDismissed
@@ -1068,6 +1082,7 @@
           keepAwake: DFTCore.normalizeKeepAwake(memoryStore[DFTCore.STORAGE_KEYS.KEEP_AWAKE]),
           soundEnabled: fallbackSettings.soundEnabled,
           audioPrefs: fallbackSettings.audioPrefs,
+          clockScale: fallbackSettings.clockScale,
           mockTests: fallbackSettings.mockTests,
           revisionQueue: fallbackSettings.revisionQueue,
           exam: fallbackSettings.exam,
@@ -1078,6 +1093,7 @@
           lastStudyMode: fallbackSettings.lastStudyMode,
           lastBackupAt: fallbackSettings.lastBackupAt,
           breakSession: fallbackSettings.breakSession,
+          sequenceRun: fallbackSettings.sequenceRun,
           onboardingCompleted: fallbackSettings.onboardingCompleted,
           installBannerDismissed: fallbackSettings.installBannerDismissed,
           activePackId: fallbackSettings.activePackId,
@@ -1098,6 +1114,7 @@
         keepAwake: data.keepAwake,
         soundEnabled: fallbackSettings.soundEnabled,
         audioPrefs: fallbackSettings.audioPrefs,
+        clockScale: fallbackSettings.clockScale,
         mockTests: fallbackSettings.mockTests,
         revisionQueue: fallbackSettings.revisionQueue,
         exam: fallbackSettings.exam,
@@ -1108,6 +1125,7 @@
         lastStudyMode: fallbackSettings.lastStudyMode,
         lastBackupAt: fallbackSettings.lastBackupAt,
         breakSession: fallbackSettings.breakSession,
+        sequenceRun: fallbackSettings.sequenceRun,
         onboardingCompleted:
           fallbackSettings.onboardingCompleted ||
           Boolean(data.hasLegacyData) ||
@@ -1148,6 +1166,9 @@
       }
       if (key === "soundEnabled") {
         return safeWriteLocalJson(keys.SOUND_ENABLED, Boolean(value));
+      }
+      if (key === "clockScale") {
+        return safeWriteLocalJson(keys.CLOCK_SCALE, DFTCore.normalizeClockScale(value));
       }
       if (key === "audioPrefs") {
         return safeWriteLocalJson(keys.AUDIO_PREFS, DFTCore.normalizeAudioPrefs(value));
@@ -1191,6 +1212,12 @@
           return safeRemoveLocal(keys.LAST_BACKUP_AT);
         }
         return safeWriteLocalJson(keys.LAST_BACKUP_AT, value.trim());
+      }
+      if (key === "sequenceRun") {
+        const run = DFTCore.normalizeSequenceRun(value);
+        return run === null
+          ? safeRemoveLocal(keys.SEQUENCE_RUN)
+          : safeWriteLocalJson(keys.SEQUENCE_RUN, run);
       }
       if (key === "breakSession") {
         const normalizedBreak = DFTCore.normalizeBreakSession(value);
