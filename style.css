@@ -3823,7 +3823,7 @@ body[data-view="focus"] .right-panel { display: block; margin: 0 auto; }
 .insights-tab-btn { min-height: 44px; font-size: 16px; }
 .btn-compact { min-height: 40px; font-size: 16px; }
 
-.coverage-verdict { max-width: 34em; margin: 18px 0 0; font-size: 22px; line-height: 1.45; }
+.coverage-verdict { max-width: 34em; margin: 18px 0 0; font-size: 16px; line-height: 1.45; }
 .coverage-chart { margin-top: 20px; }
 .coverage-chart svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; }
 .coverage-rule { stroke: var(--border-strong); stroke-width: 1; }
@@ -4615,7 +4615,7 @@ div.plan-words { cursor: default; }
 /* Progress: four words, and under each the same page as the map: a number, a line, the picture. */
 .insights-bar { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; }
 .insights-bar .insights-subtabs { display: flex; flex: none; gap: 28px; }
-.insights-bar .insights-tab-btn { flex: none; width: auto; min-height: 44px; padding: 0; border: 0; border-radius: 4px; background: none; box-shadow: none; color: var(--muted); font-size: 22px; font-weight: 500; letter-spacing: -0.02em; opacity: 1; }
+.insights-bar .insights-tab-btn { flex: none; width: auto; min-height: 44px; padding: 0; border: 0; border-radius: 4px; background: none; box-shadow: none; color: var(--muted); font-size: 16px; font-weight: 500; letter-spacing: -0.01em; opacity: 1; }
 .insights-bar .insights-tab-btn:hover { background: none; color: var(--text); }
 .insights-bar .insights-tab-btn[aria-selected="true"] { background: none; color: var(--text); font-weight: 600; }
 .insights-bar .map-link { flex: none; }

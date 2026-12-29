@@ -1,6 +1,6 @@
 // Service Worker for Paperlamp
 // Bump CACHE_NAME whenever any app-shell asset changes so old caches are removed.
-const CACHE_NAME = "dft-shell-v70";
+const CACHE_NAME = "dft-shell-v71";
 
 const APP_SHELL_CORE = [
   "/",
