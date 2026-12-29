@@ -378,7 +378,7 @@ describe("Backup export, validation, migration & duplicate-free import", () => {
     expect(payload.audioPrefs).toEqual(core.DEFAULT_AUDIO_PREFS);
     expect(payload.soundEnabled).toBe(true);
     expect(payload.keepAwake).toBe(true);
-    expect(payload.theme).toBe("light");
+    expect(payload.theme).toBe("system");
     expect(payload.sequenceSteps.length).toBeGreaterThan(0);
     expect(payload.exportedAt).toBe("2026-12-20T14:00:00.000Z");
     expect(payload.goalMinutes).toBe(75);
@@ -1000,13 +1000,13 @@ describe("Exam OS upgrade: ring overtime, decimal formatting, heatmap, countdown
 });
 
 describe("Onboarding, General default labels & Study Block custom duration", () => {
-  it("uses ['General'] and light theme as fresh-install defaults and never seeds generic Coding/Study/Editing/Other", async () => {
+  it("uses ['General'] and the system theme as fresh-install defaults and never seeds generic Coding/Study/Editing/Other", async () => {
     expect(core.DEFAULT_LABELS).toEqual(["General"]);
     expect(core.normalizeLabels(null).labels).toEqual(["General"]);
     expect(core.normalizeLabels([]).labels).toEqual(["General"]);
-    expect(core.normalizeThemePreference(null)).toBe("light");
-    expect(core.normalizeThemePreference(undefined)).toBe("light");
-    expect(core.normalizeThemePreference("invalid")).toBe("light");
+    expect(core.normalizeThemePreference(null)).toBe("system");
+    expect(core.normalizeThemePreference(undefined)).toBe("system");
+    expect(core.normalizeThemePreference("invalid")).toBe("system");
     expect(core.normalizeThemePreference("light")).toBe("light");
     expect(core.normalizeThemePreference("dark")).toBe("dark");
     expect(core.normalizeThemePreference("system")).toBe("system");
@@ -1016,7 +1016,7 @@ describe("Onboarding, General default labels & Study Block custom duration", () 
     const client = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
     const res = await client.init();
     expect(res.data.labels).toEqual(["General"]);
-    expect(res.data.theme).toBe("light");
+    expect(res.data.theme).toBe("system");
     expect(res.data.onboardingCompleted).toBe(false);
     expect(res.data.installBannerDismissed).toBe(false);
     expect(res.data.hasLegacyData).toBe(false);
@@ -4945,6 +4945,14 @@ describe("Planner", () => {
     // With no weekly hours set, every subject gets a share.
     const even = core.fillPlanWeek({ ...options, items: [], labelTargets: {} });
     expect(new Set(even.map((entry) => entry.subject)).size).toBe(labels.length);
+  });
+
+  it("offers planned work first and keeps up to half the places for revision", () => {
+    expect(core.getUpNext(["a", "b", "c", "d"], ["x", "y", "z"], 4)).toEqual(["a", "b", "x", "y"]);
+    expect(core.getUpNext(["a", "b", "c", "d", "e"], ["x"], 4)).toEqual(["a", "b", "c", "x"]);
+    expect(core.getUpNext(["a"], ["x", "y", "z"], 4)).toEqual(["a", "x", "y", "z"]);
+    expect(core.getUpNext(["a", "b"], ["x"], 2)).toEqual(["a", "x"]);
+    expect(core.getUpNext([], [], 2)).toEqual([]);
   });
 
   it("reminds once, at the right time, and not hours later", () => {

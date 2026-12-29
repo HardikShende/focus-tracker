@@ -679,7 +679,7 @@
               goalMinutes: DFTCore.DEFAULT_GOAL_MINUTES,
               sessions: [],
               activeSession: null,
-              theme: getSavedTheme() || "light",
+              theme: getSavedTheme() || "system",
               keepAwake: true,
               soundEnabled: true,
               audioPrefs: DFTCore.normalizeAudioPrefs(null),
@@ -1001,7 +1001,7 @@
         const defaultLabels = DFTCore.DEFAULT_LABELS.slice();
         return {
           goalMinutes: DFTCore.DEFAULT_GOAL_MINUTES,
-          theme: getSavedTheme() || "light",
+          theme: getSavedTheme() || "system",
           keepAwake: true,
           soundEnabled: true,
           audioPrefs: DFTCore.normalizeAudioPrefs(null),

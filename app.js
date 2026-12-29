@@ -179,7 +179,8 @@ const elements = {
   clockSizeSlider: document.getElementById("clock-size-slider"),
   topicSelectorLabel: document.getElementById("topic-selector-label"),
   topicOptions: document.getElementById("topic-options"),
-  topicTiles: document.getElementById("topic-tiles"),
+  upNext: document.getElementById("up-next"),
+  upNextList: document.getElementById("up-next-list"),
   statStreak: document.getElementById("stat-streak"),
   heatmapReadout: document.getElementById("heatmap-readout"),
   heatmapScroll: document.getElementById("heatmap-scroll"),
@@ -353,7 +354,7 @@ const state = {
   sessionNoteDraft: "",
   exam: null,
   labelTargets: {},
-  themePreference: "light",
+  themePreference: "system",
   clockScale: 100,
   isEditingSubjects: false,
   selectedDay: "",
@@ -887,11 +888,12 @@ function setZenMode(enabled) {
   elements.zenToggleButton.setAttribute("aria-pressed", next ? "true" : "false");
   elements.zenToggleButton.setAttribute(
     "aria-label",
-    next ? "Leave full screen (Esc)" : "Full screen (F)"
+    next ? "Exit full screen (Esc)" : "Full screen (F)"
   );
   if (next) {
     toggleClockSizePopover(false);
     closeInlineAddLabel();
+    wakeZen();
   }
   if (next && !document.fullscreenElement && document.documentElement.requestFullscreen) {
     document.documentElement.requestFullscreen().catch(function () {
@@ -900,6 +902,20 @@ function setZenMode(enabled) {
   } else if (!next && document.fullscreenElement) {
     document.exitFullscreen();
   }
+}
+
+let zenAwakeTimer = null;
+
+// In full screen the way out shows only after a move or a tap, then fades again.
+function wakeZen() {
+  if (!state.isZenMode) {
+    return;
+  }
+  document.body.classList.add("is-zen-awake");
+  window.clearTimeout(zenAwakeTimer);
+  zenAwakeTimer = window.setTimeout(function () {
+    document.body.classList.remove("is-zen-awake");
+  }, 2500);
 }
 
 function toggleZenMode() {
@@ -1017,12 +1033,12 @@ function updateThemeColorMeta() {
 
   for (let i = 0; i < metaTags.length; i += 1) {
     if (state.themePreference === "light") {
-      metaTags[i].setAttribute("content", "#F4F1EA");
+      metaTags[i].setAttribute("content", "#F6F6F4");
     } else if (state.themePreference === "dark") {
-      metaTags[i].setAttribute("content", "#111214");
+      metaTags[i].setAttribute("content", "#18191B");
     } else {
       const media = metaTags[i].getAttribute("media") || "";
-      metaTags[i].setAttribute("content", media.indexOf("light") !== -1 ? "#F4F1EA" : "#111214");
+      metaTags[i].setAttribute("content", media.indexOf("light") !== -1 ? "#F6F6F4" : "#18191B");
     }
   }
 }
@@ -1262,9 +1278,12 @@ function startSequence(override) {
   saveSequenceSteps(normalized);
   unlockAudioContext();
   state.selectedStepId = null;
+  const picked = state.pendingRevisionId
+    ? { revisionId: state.pendingRevisionId, note: state.sessionNoteDraft }
+    : null;
   state.pendingRevisionId = null;
   const steps = normalized.map(function (step) {
-    return step.type === "study" ? Object.assign({}, step, override) : Object.assign({}, step);
+    return step.type === "study" ? Object.assign({}, step, override || picked) : Object.assign({}, step);
   });
   const firstRound = steps.find(function (step) {
     return step.type === "study";
@@ -4297,6 +4316,7 @@ function switchView(viewName, options) {
   }
 
   if (viewName === "focus") {
+    renderFocusTopic(); // The plan may have changed on the map.
     resetImmersiveTimer();
   } else {
     setZenMode(false);
@@ -4541,6 +4561,7 @@ function renderLabels() {
 
       option.addEventListener("click", function () {
         state.selectedLabel = labelText;
+        state.pendingRevisionId = null;
         state.pendingTopicId = null;
         if (getSubjectTopics(labelText).length === 0) {
           toggleSubjectPopover(false);
@@ -7398,7 +7419,7 @@ function renderFocusTopic() {
     isPomodoroIdle() && (selected ? selected.type === "break" : hasMixedRounds());
   elements.subjectSelectorWrap.parentElement.classList.toggle("is-idle-pick", nothingToPick);
   if (!isIdle) {
-    renderTopicTiles(topics, false, nothingToPick);
+    renderUpNext();
     return;
   }
   const isValid = topics.some(function (topic) {
@@ -7408,70 +7429,155 @@ function renderFocusTopic() {
     state.pendingTopicId = null;
   }
   renderTopicOptions(topics);
-  renderTopicTiles(topics, true, nothingToPick);
+  renderUpNext(nothingToPick);
 }
 
 function pickTopic(topicId) {
   state.pendingTopicId = topicId === state.pendingTopicId ? null : topicId;
+  state.pendingRevisionId = null;
   applyPickToPomodoro();
   renderFocusTopic();
 }
 
-// The picked subject's row of the map, under the clock. Finish a session and its tile lights up.
-function renderTopicTiles(topics, isIdle, isHidden) {
-  const box = elements.topicTiles;
-  const done = state.blockComplete
-    ? state.sessions.find(function (session) {
-        return session.id === state.blockComplete.sessionId;
-      })
-    : null;
-  const current = state.activeSession || done;
-  const currentId = isIdle ? state.pendingTopicId : current ? current.topicId : null;
-  box.hidden = topics.length === 0 || state.breakSession !== null || isHidden;
-  const key = JSON.stringify([
-    topics.map(function (topic) {
-      return topic.name;
-    }),
-    isIdle,
-    currentId,
-    done !== null,
-    state.sessions.length,
-    state.mockTests.length,
-  ]);
-  if (box.dataset.key === key) {
+// Today's plan, then what needs revising. Hidden topics and removed subjects are left out.
+function getUpNextEntries(limit) {
+  const today = getLocalDateString(new Date());
+  const planned = Core.getDayPlan(state.planner.items, today, state.sessions)
+    .filter(function (item) {
+      const topic = item.topicId ? getTopicById(item.topicId) : null;
+      return !item.isDone && (!item.topicId || (topic && !topic.hidden));
+    })
+    .map(function (item) {
+      const minutes = Math.max(1, Math.round(item.minutes - item.doneMinutes));
+      const isCovered = item.topicId && getTopicMemoryNow(getTopicById(item.topicId)).coverage >= 1;
+      return {
+        subject: item.subject,
+        topicId: item.topicId,
+        revisionId: null,
+        name: getPlanItemName(item),
+        detail:
+          (item.time ? window.DFTSyllabus.formatTime(item.time) + ", " : "") +
+          (item.topicId ? item.subject + ", " : "") +
+          Core.fmtSessionDur(minutes * 60),
+        share: item.doneMinutes / item.minutes,
+        mode: isCovered ? "revise" : "learn",
+      };
+    });
+  const isPlanned = function (topicId) {
+    return planned.some(function (entry) {
+      return entry.topicId === topicId;
+    });
+  };
+  const revise = function (subject, topicId, revisionId, name) {
+    return {
+      subject: subject,
+      topicId: topicId,
+      revisionId: revisionId,
+      name: name,
+      detail: "Revise, " + subject,
+      share: 0,
+      mode: "revise",
+    };
+  };
+  const dated = Core.getDueRevisions(state.revisionQueue, new Date()).map(function (item) {
+    const topic = getSubjectTopics(item.subject).find(function (candidate) {
+      return candidate.name.toLowerCase() === item.topic.toLowerCase();
+    });
+    return revise(item.subject, topic ? topic.id : null, item.id, item.topic);
+  });
+  const fading = Core.getTopicsToRevise(getSyllabusMapNow())
+    .filter(function (tile) {
+      return !isPlanned(tile.topic.id) && !dated.some(function (entry) {
+        return entry.topicId === tile.topic.id;
+      });
+    })
+    .map(function (tile) {
+      return revise(tile.topic.subject, tile.topic.id, null, tile.topic.name);
+    });
+  return Core.getUpNext(planned, dated.concat(fading), limit).filter(function (entry) {
+    return state.labels.indexOf(entry.subject) !== -1;
+  });
+}
+
+function isPickedNext(entry) {
+  if (state.blockComplete !== null || entry.subject !== state.selectedLabel) {
+    return false;
+  }
+  return entry.revisionId === state.pendingRevisionId && entry.topicId === state.pendingTopicId;
+}
+
+// Loads the topic. Starting stays a separate tap, so a wrong tap costs nothing.
+function pickUpNext(entry) {
+  if (state.blockComplete !== null) {
+    dismissBlockComplete();
+  }
+  if (entry.revisionId || state.pendingRevisionId) {
+    state.sessionNoteDraft = entry.revisionId ? entry.name : "";
+    elements.sessionNoteInput.value = state.sessionNoteDraft;
+  }
+  state.selectedLabel = entry.subject;
+  state.pendingTopicId = entry.topicId;
+  state.pendingRevisionId = entry.revisionId;
+  state.selectedMode = entry.mode;
+  state.lastStudyMode = entry.mode;
+  saveLastStudyMode(entry.mode);
+  applyPickToPomodoro();
+  renderAll();
+}
+
+// Under the clock before and after a session. While the timer runs there is only the time.
+function renderUpNext(nothingToPick) {
+  const isAway =
+    state.topics.length === 0 ||
+    state.activeSession !== null ||
+    state.breakSession !== null ||
+    Boolean(nothingToPick);
+  elements.upNext.hidden = isAway;
+  if (isAway) {
     return;
   }
-  const hadFocus = box.contains(document.activeElement);
-  box.dataset.key = key;
-  box.textContent = "";
-  topics.forEach(function (topic) {
+  const isPhone = window.matchMedia("(max-width: 1023px)").matches;
+  const entries = getUpNextEntries(isPhone ? 2 : 4);
+  const key = JSON.stringify([entries, entries.map(isPickedNext)]);
+  const list = elements.upNextList;
+  if (list.dataset.key === key) {
+    return;
+  }
+  const focusedAt = Array.from(list.children).indexOf(document.activeElement);
+  list.dataset.key = key;
+  list.textContent = "";
+  entries.forEach(function (entry) {
     const tile = document.createElement("button");
-    const name = document.createElement("span");
-    const isCurrent = topic.id === currentId;
+    const name = document.createElement("strong");
+    const detail = document.createElement("span");
     tile.type = "button";
-    tile.className = "map-tile";
-    name.className = "map-tile-name";
-    name.textContent = topic.name;
-    tile.appendChild(name);
-    window.DFTSyllabus.paintMemory(tile, topic, getTopicMemoryNow(topic));
-    tile.style.flexGrow = String(topic.weightage + 3);
-    tile.setAttribute("aria-pressed", isCurrent ? "true" : "false");
-    tile.classList.toggle("is-selected", isCurrent);
-    tile.classList.toggle("just-lit", isCurrent && done !== null);
-    tile.disabled = !isIdle;
+    tile.className = "up-next-tile";
+    tile.setAttribute("data-ink", Core.getSubjectInk(entry.subject, state.labels).id);
+    tile.setAttribute("aria-pressed", isPickedNext(entry) ? "true" : "false");
+    tile.style.setProperty("--filled", Math.round(entry.share * 100) + "%");
+    name.textContent = entry.name;
+    detail.textContent = entry.detail;
+    tile.append(name, detail);
     tile.addEventListener("click", function () {
-      // On a phone these tiles are too small to read, so they open the list.
-      if (window.matchMedia("(max-width: 1023px)").matches) {
-        toggleSubjectPopover(true);
-      } else {
-        pickTopic(topic.id);
-      }
+      pickUpNext(entry);
     });
-    box.appendChild(tile);
-    if (hadFocus && isCurrent) {
-      tile.focus();
-    }
+    list.appendChild(tile);
   });
+  if (entries.length === 0) {
+    const plan = document.createElement("button");
+    plan.type = "button";
+    plan.className = "btn-link";
+    plan.textContent = "Plan today";
+    plan.addEventListener("click", function () {
+      switchView("map");
+      window.DFTSyllabus.openPlanner();
+      renderMapView();
+    });
+    list.appendChild(plan);
+  }
+  if (focusedAt !== -1 && list.children[focusedAt]) {
+    list.children[focusedAt].focus();
+  }
 }
 
 function renderManualTopicOptions(selectedId) {
@@ -7952,6 +8058,8 @@ function isTypingInFormField(target) {
 function setupEventListeners() {
   // Full screen and clock size
   elements.zenToggleButton.addEventListener("click", toggleZenMode);
+  document.addEventListener("pointermove", wakeZen);
+  document.addEventListener("pointerdown", wakeZen);
   document.addEventListener("fullscreenchange", function () {
     if (!document.fullscreenElement && state.isZenMode) {
       setZenMode(false);

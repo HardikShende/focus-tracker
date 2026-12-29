@@ -27,9 +27,11 @@ The app is being rebuilt for UPSC Prelims aspirants. The home screen is the syll
 - The timer has two modes: Stopwatch and Pomodoro. A countdown is a Pomodoro with one round. Pomodoro is stored as `sequence` in code and saved data; keep that key.
 - Every page follows the map: same left and right edge (1280px wide, 32px padding), a wide left side with a 300px right side, one big number on top, 4px corners, no cards. Text is 12, 14, 16, 22 or the big number. A browser test checks this.
 - `#timer-ring-shell` is the clock: one big map tile in the subject's colour that holds the time and nothing else, and fills as you study. All words and buttons sit outside it, and it must not move when Start is pressed. When a session ends it lights up fully. `--clock-scale` (saved as `clockScale`, 70 to 140) resizes it.
-- `#topic-tiles` under the clock is that subject's row of the map (`renderTopicTiles`). Tapping a tile picks the topic; on phones it opens the picker.
+- `#up-next` under the clock (under Start on phones) shows today's plan, then what to revise (`renderUpNext`, `getUpNext` in `core.js`). A tap loads the topic; Start stays a separate tap. It is hidden while a session or break runs.
+- Everything you can press sits on a visible tile (`--button-bg`); the selected choice is ink on paper reversed. No bare text buttons, except page links in the top bar and rows of a list.
+- In full screen, `#zen-exit-pill` shows only after a move or a tap (`wakeZen`), then fades.
 - Profile shows weekly hours as bars you drag (`createHoursBar`), saved in `labelTargets`. Switches are "On"/"Off" tiles.
-- `#subject-popover` is the one place to pick subject, topic, Learn/Revise/Practice and a note. Nothing else goes on the idle timer: no suggestions, no plan, no offline logging, no countdown.
+- `#subject-popover` is the one place to pick subject, topic, Learn/Revise/Practice and a note. Besides Up next, nothing else goes on the idle timer: no offline logging, no countdown.
 - UPSC Prelims is the only exam on offer. `exam-packs.js` still holds other packs for old data, but nothing in the interface may offer them.
 - Background sound is removed for now. The saved `audioPrefs` setting stays so old backups still load.
 - `state.timerMode` is only what the student picked. What is running decides the rest (`getActiveTimerMode`), so never set it from a session or break.
@@ -60,6 +62,6 @@ Run unit and storage tests with `npm test` (Vitest only). Run browser smoke test
 1. **Name:** lowercase `paperlamp` wordmark, no logo mark beside it. The app icon is a "p" on a lit tile.
 2. **Every day dots:** circular dots only, never rounded squares. Dot size is study time in four steps; colour is the subject studied most.
 3. **Timed vs. offline sessions:** no Edit button on timed sessions (delete only; timed entries are verified focus proof). Offline sessions can be edited, and can never become timed.
-4. **No onboarding wizard:** a fresh install lands on the map in light mode with no overlay. Playwright Test 1 enforces it.
+4. **No onboarding wizard:** a fresh install lands on the map with no overlay, in the device's own light or dark mode. Playwright Test 1 enforces it.
 5. **No "Install app" card in Settings:** keep only the deferred post-session install banner.
-6. **Look:** light by default, dark supported. No serif fonts, gradients, badges or accent colour. The feedback link is `https://tally.so/r/2jkqp9`. No paid or Pro copy.
+6. **Look:** Appearance starts on System; Light and Dark can be chosen in Profile. No serif fonts, gradients, badges or accent colour. The feedback link is `https://tally.so/r/2jkqp9`. No paid or Pro copy.

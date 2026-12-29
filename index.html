@@ -22,18 +22,16 @@
   <link rel="preload" href="fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/geist-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
 
-  <!-- Apply saved theme override before CSS paints to avoid theme flash (fresh installs default to light) -->
+  <!-- Apply saved theme override before CSS paints to avoid theme flash (without one, the page follows the device) -->
   <script>
     (function () {
       try {
         var saved = window.localStorage.getItem("dft_theme");
         if (saved === "light" || saved === "dark") {
           document.documentElement.setAttribute("data-theme", saved);
-        } else {
-          document.documentElement.setAttribute("data-theme", "light");
         }
       } catch (e) {
-        document.documentElement.setAttribute("data-theme", "light");
+        // Without saved settings the page follows the device.
       }
     })();
   </script>
@@ -160,8 +158,8 @@
       <section id="view-focus" class="view view-focus" aria-labelledby="focus-heading">
         <div class="view-inner view-inner-focus">
           <h1 id="focus-heading" class="visually-hidden">Today</h1>
-          <button type="button" id="zen-exit-pill" class="zen-exit-pill" aria-label="Leave full screen">
-            Leave full screen
+          <button type="button" id="zen-exit-pill" class="zen-exit-pill">
+            Exit full screen
           </button>
 
           <div class="focus-stage">
@@ -249,7 +247,7 @@
               </div>
             </div>
 
-            <!-- The clock is one big map tile. Under it, the tiles of the subject you picked. -->
+            <!-- The clock is one big map tile. Up next sits under it (on a phone, under Start). -->
             <div class="focus-clock">
             <!-- The coloured box holds the time and nothing else. It fills as you study. -->
             <div id="timer-ring-shell" class="timer-display-shell" data-state="idle">
@@ -271,7 +269,6 @@
               </div>
               <span id="timer-ring-meta" class="timer-ring-meta tabular-nums">Today · 0 / 1h</span>
             </div>
-            <div id="topic-tiles" class="map-tiles topic-tiles" role="group" aria-label="Topics in this subject" hidden></div>
             </div>
 
             <div class="focus-controls">
@@ -439,6 +436,10 @@
                 Break over
               </p>
             </div>
+            </div>
+            <div id="up-next" class="up-next" hidden>
+              <h2 class="up-next-title">Up next</h2>
+              <div id="up-next-list" class="up-next-list"></div>
             </div>
           </div>
         </div>

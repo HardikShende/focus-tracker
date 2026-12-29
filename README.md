@@ -14,7 +14,7 @@ Live app: **https://cadencelog.vercel.app**
 - **Mocks and revision:** log a score and the topics you got wrong. Those topics dim on the map until you study them again.
 - **Study log:** timed and offline sessions are kept apart. Timed sessions cannot be edited.
 - **Your data:** stored in IndexedDB on your device, with JSON backup and restore (`paperlamp-backup-YYYY-MM-DD.json`) and CSV export. No account or tracking.
-- **Works offline** as an installable app, in light (default), dark or system theme.
+- **Works offline** as an installable app, following your device's light or dark mode unless you pick one.
 
 Shortcuts: `Space` start or pause, `F` full screen, `?` all shortcuts.
 

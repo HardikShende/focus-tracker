@@ -1290,7 +1290,7 @@
     if (rawTheme === "light" || rawTheme === "dark" || rawTheme === "system") {
       return rawTheme;
     }
-    return "light";
+    return "system";
   }
 
   function normalizeKeepAwake(rawValue) {
@@ -5830,6 +5830,13 @@
       });
   }
 
+  // What to offer next: planned work first, with up to half the places kept for revision.
+  function getUpNext(planned, revisions, limit) {
+    const kept = Math.min(revisions.length, Math.floor(limit / 2));
+    const first = planned.slice(0, limit - kept);
+    return first.concat(revisions.slice(0, limit - first.length));
+  }
+
   // One-time items of the last seven days that were not done.
   function getUnfinishedPlan(items, sessions, today) {
     const missed = [];
@@ -6574,6 +6581,7 @@
     updatePlanItem: updatePlanItem,
     removePlanItem: removePlanItem,
     getUnfinishedPlan: getUnfinishedPlan,
+    getUpNext: getUpNext,
     fillPlanWeek: fillPlanWeek,
     getDueReminder: getDueReminder,
     setTopicHours: setTopicHours,

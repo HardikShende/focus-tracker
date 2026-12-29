@@ -744,6 +744,11 @@
     mapState.showAll = false;
   }
 
+  function openPlanner() {
+    openHome();
+    mapState.planning = true;
+  }
+
   function getDayName(date, today) {
     return date === today ? "today" : DAY_NAMES[new Date(date + "T12:00:00").getDay()];
   }
@@ -1461,6 +1466,8 @@
   return {
     describeMemory: describeMemory,
     openHome: openHome,
+    openPlanner: openPlanner,
+    formatTime: formatTime,
     describeHours: describeHours,
     describeNext: describeNext,
     paintMemory: paintMemory,

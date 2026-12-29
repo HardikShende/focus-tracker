@@ -41,11 +41,11 @@ async function startAndSaveSession(page) {
   await expect(page.locator("#study-log-count")).toContainText("1 session");
 }
 
-test("timer view opens in Light mode with zero onboarding overlay and wordmark-only brand", async ({ page }) => {
+test("timer view opens with zero onboarding overlay and wordmark-only brand", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?view=focus");
   await expect(page.locator("body")).toHaveAttribute("data-hydrated", "ready");
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(page.locator("html")).not.toHaveAttribute("data-theme");
   await expect(page.locator("#onboarding-backdrop")).toHaveCount(0);
   await expect(page.locator(".cadence-mark")).toHaveCount(0);
   await expect(page.locator(".top-nav-brand svg")).toHaveCount(0);
@@ -1005,7 +1005,13 @@ for (const size of [{ width: 1280, height: 800 }, { width: 360, height: 640 }]) 
     await page.locator("#zen-toggle-button").click();
     await expect(page.locator("body")).toHaveClass(/is-zen/);
     await expect(page.locator("#top-nav")).toBeHidden();
-    await page.locator("#zen-exit-pill").click();
+    // The way out fades, and comes back when the pointer moves.
+    const exit = page.locator("#zen-exit-pill");
+    await expect(exit).toHaveCSS("opacity", "0", { timeout: 5000 });
+    await page.mouse.move(120, 120);
+    await page.mouse.move(140, 160);
+    await expect(exit).toHaveCSS("opacity", "1");
+    await exit.click();
     await expect(page.locator("body")).not.toHaveClass(/is-zen/);
     expect(errors).toEqual([]);
   });
@@ -1205,27 +1211,62 @@ test("every page shares one left edge, one set of text sizes and one corner", as
   }
 });
 
-test("a tile under the clock picks the topic, and lights up when the session ends", async ({ page }) => {
+test("under the clock: today's plan and what to revise, gone while the timer runs", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.clock.install({ time: new Date("2026-12-29T18:00:00") });
+  await page.clock.install({ time: new Date("2026-12-29T12:00:00") });
   await page.goto("/?view=focus");
   await expect(page.locator("body")).toHaveAttribute("data-hydrated", "ready");
   await page.evaluate(() => startUpscMap());
   await page.evaluate(() => switchView("focus"));
-  const tile = page.locator("#topic-tiles .map-tile", { hasText: "Courts & Writs" });
-  await expect(tile).toHaveAttribute("data-memory", "new");
-  await tile.click();
-  await expect(tile).toHaveAttribute("aria-pressed", "true");
+  const tiles = page.locator(".up-next-tile");
+
+  // With nothing to show it offers to plan the day.
+  await page.getByRole("button", { name: "Plan today" }).click();
+  await expect(page.locator("#map-heading")).toHaveText("Plan today");
+  await page.locator("#map-root .map-tile", { hasText: "Courts & Writs" }).click();
+  await page.evaluate(() => {
+    const topic = state.topics.find((item) => item.name === "Ancient India");
+    const at = Date.now() - 10 * 86400000;
+    state.sessions.push({ id: "s1", label: "History", topicId: topic.id, date: Core.getLocalDateString(new Date(at)), createdAt: at, durationSeconds: 3600, mode: "learn", note: "" });
+    state.revisionQueue = [Core.createRevisionItem({ subject: "Economy", topic: "RBI tools", dueDate: "2026-12-29" }).item];
+  });
+  await page.locator('.top-nav-links [data-nav="focus"]').click();
+  await expect(tiles).toHaveCount(3);
+  await expect(tiles.nth(0)).toContainText("Courts & Writs");
+  await expect(tiles.nth(1)).toContainText("Revise, Economy");
+  await expect(tiles.nth(2)).toContainText("Ancient India");
+
+  // A dated revision started as a Pomodoro is still ticked off at the end.
+  await page.locator('[data-timer-mode="sequence"]').click();
+  await tiles.nth(1).click();
+  await expect(page.locator("#subject-selector-label")).toHaveText("Economy");
+  await tiles.nth(0).click();
+  await expect(tiles.nth(0)).toHaveAttribute("aria-pressed", "true");
+  await expect(tiles.nth(1)).toHaveAttribute("aria-pressed", "false");
   await expect(page.locator("#topic-selector-label")).toHaveText("Courts & Writs");
+  await tiles.nth(1).click();
   await page.locator("#primary-timer-button").click();
-  await expect(tile).toBeDisabled();
-  await page.clock.fastForward(1800 * 1000);
+  await expect(page.locator("#up-next")).toBeHidden();
+  expect(await page.evaluate(() => state.activeSession.note)).toBe("RBI tools");
+  await page.clock.fastForward(1200 * 1000);
   await page.clock.runFor(500);
-  await expect(page.locator("#timer-display")).toHaveText(/^30:0/);
   await page.locator("#primary-timer-button").click();
   await page.locator("#finish-timer-button").click();
-  await expect(tile).toHaveAttribute("data-memory", "fresh");
-  await expect(tile).toHaveClass(/just-lit/);
+  expect(await page.evaluate(() => state.revisionQueue[0].completedAt)).toBeGreaterThan(0);
+
+  // After a session the next topic is one tap away.
+  await expect(tiles).toHaveCount(2);
+  await tiles.nth(0).click();
+  await expect(page.locator("#block-complete-panel")).toBeHidden();
+  await expect(page.locator("#topic-selector-label")).toHaveText("Courts & Writs");
+
+  // With a break block selected, Start is still readable.
+  await page.locator(".pomodoro-block").nth(1).click();
+  const [text, background] = await page.locator("#primary-timer-button").evaluate((node) => {
+    const style = getComputedStyle(node);
+    return [style.color, style.backgroundColor];
+  });
+  expect(text).not.toBe(background);
 });
 
 test("weekly hours can be dragged or typed, and are kept", async ({ page }) => {
@@ -1507,4 +1548,21 @@ test("reminder: set from the map, shown once at its time, never while studying",
   await page.locator("#primary-timer-button").click();
   await page.clock.runFor(5 * 60000);
   expect(await page.evaluate(() => state.planner.remindedAt)).toBe(0);
+});
+
+test("a first visit follows the device's light or dark mode, and a choice is kept", async ({ page }) => {
+  const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/?view=settings");
+  await expect(page.locator("body")).toHaveAttribute("data-hydrated", "ready");
+  await expect(page.locator('[data-theme-choice="system"]')).toHaveAttribute("aria-pressed", "true");
+  const dark = await background();
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect.poll(background).not.toBe(dark); // The colour fades over.
+  await page.locator('[data-theme-choice="dark"]').click();
+  await expect.poll(background).toBe(dark);
+  await page.waitForTimeout(200);
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect.poll(background).toBe(dark);
 });
