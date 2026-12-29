@@ -20,6 +20,7 @@
 
   const uiState = {
     openTopicId: null,
+    openSubject: null,
     showHidden: false,
     selectedSubject: "",
     feedbackText: "",
@@ -125,6 +126,43 @@
     return readable || dateString;
   }
 
+  // Rename or remove a subject. Its topics and study time go with the new name.
+  function createSubjectEditor(subjectName, container, ctx) {
+    const form = el("form", "syllabus-subject-editor");
+    form.setAttribute("novalidate", "");
+    const input = el("input", "text-input");
+    input.type = "text";
+    input.value = subjectName;
+    input.maxLength = DFTCore.LIMITS.MAX_SUBJECT_LENGTH;
+    input.setAttribute("aria-label", "Name of " + subjectName);
+    const save = el("button", "btn btn-quiet btn-compact", "Rename");
+    save.type = "submit";
+    const remove = mapButton("btn btn-quiet btn-compact", "Remove subject", function () {
+      uiState.openSubject = null;
+      ctx.onRemoveSubject(subjectName);
+    });
+    remove.disabled = ctx.labels.length <= 1;
+    const feedback = el("p", "feedback-line is-error");
+    feedback.setAttribute("aria-live", "polite");
+    [input, save, remove, feedback].forEach(function (node) {
+      form.appendChild(node);
+    });
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      uiState.openSubject = null;
+      if (uiState.selectedSubject === subjectName) {
+        uiState.selectedSubject = input.value.trim();
+      }
+      const error = ctx.onRenameSubject(subjectName, input.value);
+      if (error) {
+        uiState.openSubject = subjectName;
+        feedback.textContent = error;
+        input.focus();
+      }
+    });
+    return form;
+  }
+
   function render(container, ctx) {
     if (!container || !ctx) {
       return;
@@ -132,7 +170,12 @@
     const labels = Array.isArray(ctx.labels) ? ctx.labels : [];
     const topics = Array.isArray(ctx.topics) ? ctx.topics : [];
     const revisionQueue = Array.isArray(ctx.revisionQueue) ? ctx.revisionQueue : [];
-    const subjects = getOrderedSubjects(labels, topics);
+    const subjects = getOrderedSubjects(
+      ctx.labels,
+      topics.filter(function (topic) {
+        return uiState.showHidden || !topic.hidden;
+      })
+    );
 
     if (!uiState.selectedSubject || subjects.indexOf(uiState.selectedSubject) === -1) {
       uiState.selectedSubject = subjects[0];
@@ -158,7 +201,7 @@
     const heading = document.createElement("h1");
     heading.id = "syllabus-heading";
     heading.className = "view-title";
-    heading.textContent = "Syllabus";
+    heading.textContent = "Subjects and topics";
     titleCluster.appendChild(heading);
 
     const summary = document.createElement("span");
@@ -227,6 +270,37 @@
     header.appendChild(headerActions);
     container.appendChild(header);
 
+    // Add a subject. Its first topics go in with the form below.
+    const subjectForm = el("form", "syllabus-add-form syllabus-subject-form");
+    subjectForm.setAttribute("novalidate", "");
+    const newSubject = el("input", "text-input syllabus-topic-input");
+    newSubject.id = "syllabus-new-subject";
+    newSubject.type = "text";
+    newSubject.placeholder = "New subject";
+    newSubject.maxLength = DFTCore.LIMITS.MAX_SUBJECT_LENGTH;
+    newSubject.setAttribute("aria-label", "New subject");
+    newSubject.setAttribute("autocomplete", "off");
+    const addSubject = el("button", "btn btn-primary btn-compact syllabus-add-btn", "Add subject");
+    addSubject.type = "submit";
+    subjectForm.appendChild(newSubject);
+    subjectForm.appendChild(addSubject);
+    const subjectFeedback = el("p", "feedback-line syllabus-feedback is-error");
+    subjectFeedback.setAttribute("aria-live", "polite");
+    subjectForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      const name = newSubject.value.trim();
+      uiState.selectedSubject = name;
+      const error = ctx.onAddSubject(name);
+      if (error) {
+        subjectFeedback.textContent = error;
+        newSubject.focus();
+      } else {
+        document.getElementById("syllabus-topic-input").focus();
+      }
+    });
+    container.appendChild(subjectForm);
+    container.appendChild(subjectFeedback);
+
     // Inline Add Topic Form
     const addPanel = document.createElement("section");
     addPanel.className = "panel syllabus-add-panel";
@@ -268,7 +342,7 @@
     topicInput.type = "text";
     topicInput.id = "syllabus-topic-input";
     topicInput.className = "text-input syllabus-topic-input";
-    topicInput.placeholder = "Add topic";
+    topicInput.placeholder = "New topic";
     topicInput.maxLength = DFTCore.LIMITS.MAX_TOPIC_NAME_LENGTH;
     topicInput.setAttribute("autocomplete", "off");
     topicInput.value = uiState.draftName;
@@ -286,7 +360,7 @@
     addBtn.type = "submit";
     addBtn.id = "syllabus-add-btn";
     addBtn.className = "btn btn-primary btn-compact syllabus-add-btn";
-    addBtn.textContent = "Add";
+    addBtn.textContent = "Add topic";
 
     const feedbackEl = document.createElement("p");
     feedbackEl.id = "syllabus-add-feedback";
@@ -371,9 +445,21 @@
       countMeta.textContent =
         subjectStats.covered + subjectStats.proficient + " / " + subjectStats.total;
 
+      const isSubjectOpen = uiState.openSubject === subjectName;
+      const editSubject = mapButton("map-link syllabus-subject-edit", isSubjectOpen ? "Close" : "Edit", function () {
+        uiState.openSubject = isSubjectOpen ? null : subjectName;
+        render(container, ctx);
+      });
+      editSubject.setAttribute("aria-label", (isSubjectOpen ? "Close " : "Edit ") + subjectName);
+      const groupMeta = el("div", "syllabus-subject-meta");
+      groupMeta.appendChild(countMeta);
+      groupMeta.appendChild(editSubject);
       groupHeader.appendChild(subjectTitle);
-      groupHeader.appendChild(countMeta);
+      groupHeader.appendChild(groupMeta);
       group.appendChild(groupHeader);
+      if (isSubjectOpen) {
+        group.appendChild(createSubjectEditor(subjectName, container, ctx));
+      }
 
       const displayTopics = uiState.showHidden
         ? visibleTopics.concat(hiddenTopics)
@@ -562,7 +648,17 @@
   // ==========================================================================
   // Syllabus map: one row per subject, one tile per topic, brighter = fresher
   // ==========================================================================
-  const mapState = { selectedId: null, marking: false, openSubject: null };
+  const mapState = {
+    selectedId: null,
+    marking: false,
+    openSubject: null,
+    day: "", // The day shown in the plan
+    planning: false, // Tapping a topic adds it to that day
+    draft: null, // The planned item being changed
+    showAll: false,
+  };
+  const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const PLAN_MINUTES = 60;
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -639,8 +735,43 @@
     button.classList.toggle("is-bright", isCovered && memory.strength > 0.74);
   }
 
+  // The Map tab always opens on today, not on whatever was open last.
+  function openHome() {
+    mapState.day = "";
+    mapState.selectedId = null;
+    mapState.draft = null;
+    mapState.planning = false;
+    mapState.showAll = false;
+  }
+
+  function getDayName(date, today) {
+    return date === today ? "today" : DAY_NAMES[new Date(date + "T12:00:00").getDay()];
+  }
+
+  function formatMinutes(minutes) {
+    return minutes < 1 ? "0m" : DFTCore.fmtSessionDur(Math.round(minutes) * 60);
+  }
+
+  function formatTime(time) {
+    const hour = Number(time.slice(0, 2));
+    return (hour % 12 || 12) + time.slice(2) + (hour < 12 ? " am" : " pm");
+  }
+
+  function numberField(labelText, type, value, attributes) {
+    const label = el("label", "pomodoro-field", labelText);
+    const input = el("input", "");
+    input.type = type;
+    input.value = value;
+    Object.keys(attributes || {}).forEach(function (name) {
+      input.setAttribute(name, attributes[name]);
+    });
+    label.appendChild(input);
+    return { label: label, input: input };
+  }
+
   function renderMap(container, ctx) {
     if (ctx.litTopicId) {
+      mapState.planning = false;
       mapState.marking = false; // Coming back from a session: show the map itself.
     }
     const redraw = function () {
@@ -661,8 +792,41 @@
       !ctx.exam.date
         ? null
         : Math.round((new Date(ctx.exam.date + "T00:00:00") - today) / 86400000);
-    const map = DFTCore.buildSyllabusMap(ctx.topics, ctx.sessions, now, ctx.mockTests);
+    const map = DFTCore.buildSyllabusMap(ctx.topics, ctx.sessions, now, ctx.mockTests, ctx.labels);
     const marking = mapState.marking && !ctx.isPreview;
+    const planning = mapState.planning && !marking && !ctx.isPreview;
+    const picking = marking || planning;
+    const todayDate = DFTCore.getLocalDateString(today);
+    if (mapState.day < todayDate) {
+      mapState.day = todayDate;
+    }
+    const planItems = ctx.planner.items;
+    const topicById = Object.create(null);
+    ctx.topics.forEach(function (topic) {
+      topicById[topic.id] = topic;
+    });
+    const getPlan = function (date) {
+      return DFTCore.getDayPlan(planItems, date, ctx.sessions).filter(function (item) {
+        return !item.topicId || (topicById[item.topicId] && !topicById[item.topicId].hidden);
+      });
+    };
+    const dayPlan = getPlan(mapState.day);
+    const daysAhead = Math.round((new Date(mapState.day + "T12:00:00") - new Date(todayDate + "T12:00:00")) / 86400000);
+    const weekStart = DFTCore.addLocalDays(todayDate, daysAhead - (daysAhead % 7));
+    const findPlanned = function (plan, subject, topicId) {
+      return plan.find(function (item) {
+        return item.topicId === topicId && item.subject === subject;
+      });
+    };
+    // One tap plans a topic (or a whole subject) for a day, the next takes it off again.
+    const togglePlan = function (date, subject, topicId) {
+      const planned = findPlanned(getPlan(date), subject, topicId);
+      ctx.onSavePlan(
+        planned
+          ? DFTCore.removePlanItem(planItems, planned.id, date)
+          : DFTCore.addPlanItem(planItems, { date: date, subject: subject, topicId: topicId, minutes: PLAN_MINUTES })
+      );
+    };
 
     let selected = null;
     map.groups.forEach(function (group) {
@@ -675,7 +839,7 @@
 
     container.textContent = "";
     container.classList.toggle("is-preview", ctx.isPreview);
-    container.classList.toggle("is-marking", marking);
+    container.classList.toggle("is-marking", picking);
 
     // Header: the one number that matters, then what it means.
     const header = el("header", "map-header");
@@ -690,6 +854,11 @@
       heading.textContent = "Your syllabus";
       line.textContent = "Set your exam date in Profile to see your pace.";
     }
+    const hoursLeft = (map.neededMinutes - map.doneMinutes) / 60;
+    const pace = DFTCore.getSyllabusPace(hoursLeft, daysLeft);
+    if (pace && !ctx.isPreview) {
+      line.textContent += ". " + plural(pace.perWeek, "hour") + " a week finishes the syllabus in time.";
+    }
     intro.appendChild(heading);
     intro.appendChild(line);
     header.appendChild(intro);
@@ -702,6 +871,24 @@
     if (marking) {
       heading.textContent = "What do you know?";
       line.textContent = "Tap every topic you’ve already studied. Tap again to undo.";
+    } else if (planning) {
+      heading.textContent = "Plan " + getDayName(mapState.day, todayDate);
+      line.textContent = "Tap the topics you want to study. Tap a subject’s name to plan the whole subject.";
+    } else if (!ctx.isPreview) {
+      const tools = el("div", "map-links map-tools");
+      tools.appendChild(mapButton("map-link", "Edit subjects", ctx.onEditTopics));
+      tools.appendChild(
+        mapButton("map-link", "Mark what I know", function () {
+          mapState.marking = true;
+          mapState.selectedId = null;
+          redraw();
+          window.scrollTo(0, 0);
+        })
+      );
+      if (ctx.onShare) {
+        tools.appendChild(mapButton("map-link", "Share", ctx.onShare));
+      }
+      header.appendChild(tools);
     }
 
     container.appendChild(header);
@@ -712,7 +899,7 @@
     map.groups.forEach(function (group) {
       const row = el("section", "map-row");
       const title = el("h2", "map-subject");
-      const isOpen = marking || mapState.openSubject === group.subject;
+      const isOpen = picking || mapState.openSubject === group.subject;
       const toggleSubject = function () {
         mapState.openSubject = isOpen ? null : group.subject;
         mapState.selectedId = null;
@@ -720,7 +907,14 @@
       };
       row.classList.toggle("is-open", isOpen);
       let titleBox = title;
-      if (compact && !marking) {
+      if (planning) {
+        const isPlanned = Boolean(findPlanned(dayPlan, group.subject, null));
+        titleBox = mapButton("map-subject-btn", "", function () {
+          togglePlan(mapState.day, group.subject, null);
+        });
+        titleBox.setAttribute("aria-pressed", isPlanned ? "true" : "false");
+        title.appendChild(titleBox);
+      } else if (compact && !marking) {
         titleBox = mapButton("map-subject-btn", "", toggleSubject);
         titleBox.setAttribute("aria-expanded", isOpen ? "true" : "false");
         title.appendChild(titleBox);
@@ -745,6 +939,10 @@
             ctx.onSetKnown(topic.id, topic.status === "not_covered");
             return;
           }
+          if (planning) {
+            togglePlan(mapState.day, topic.subject, topic.id);
+            return;
+          }
           if (compact && !isOpen) {
             toggleSubject();
             return;
@@ -757,7 +955,11 @@
         button.style.setProperty("--order", String(position));
         tileButtons[topic.id] = button;
         paintTile(tile);
-        if (topic.id === mapState.selectedId && !marking) {
+        if (planning) {
+          const isPlanned = Boolean(findPlanned(dayPlan, topic.subject, topic.id));
+          button.classList.toggle("is-selected", isPlanned);
+          button.setAttribute("aria-pressed", isPlanned ? "true" : "false");
+        } else if (topic.id === mapState.selectedId && !marking) {
           button.classList.add("is-selected");
         }
         if (topic.id === ctx.litTopicId) {
@@ -769,6 +971,13 @@
         position += 1;
         tiles.appendChild(button);
       });
+      if (group.tiles.length === 0 && !marking) {
+        const addTopics = mapButton("map-tile map-add", "Add topics", function () {
+          uiState.selectedSubject = group.subject;
+          ctx.onEditTopics();
+        });
+        tiles.appendChild(addTopics);
+      }
       row.appendChild(tiles);
       board.appendChild(row);
     });
@@ -801,16 +1010,18 @@
           window.scrollTo(0, 0);
         })
       );
+    } else if (planning) {
+      fillPlanning(side);
     } else if (selected && !compact) {
       fillTopic(side);
     } else {
-      fillNext(side);
+      fillDay(side);
     }
-    if (ctx.isPreview || marking) {
+    if (ctx.isPreview || picking) {
       side.classList.add("is-sticky");
     }
     container.appendChild(side);
-    if (selected && compact) {
+    if (selected && compact && !picking) {
       const sheet = el("section", "map-side is-topic");
       fillTopic(sheet);
       container.appendChild(sheet);
@@ -845,6 +1056,17 @@
           ctx.onStudy(topic.id);
         })
       );
+      side.appendChild(el("p", "plan-label", "Plan it for"));
+      side.appendChild(
+        createWeek({
+          isOn: function (date) {
+            return Boolean(findPlanned(getPlan(date), topic.subject, topic.id));
+          },
+          onTap: function (date) {
+            togglePlan(date, topic.subject, topic.id);
+          },
+        })
+      );
       const links = el("div", "map-links");
       links.appendChild(
         mapButton("map-link", "I studied this offline", function () {
@@ -867,70 +1089,378 @@
       side.appendChild(links);
     }
 
-    function fillNext(side) {
-      const next = el("div", "map-next-box");
-      side.appendChild(next);
-      next.appendChild(el("h2", "map-side-title", "Study next"));
-      const list = el("ul", "map-next");
-      const addItem = function (subject, name, reason, onClick) {
-        const item = el("li", "");
-        const button = mapButton("map-next-btn", "", onClick);
-        button.appendChild(createSubjectDot(subject, ctx.getSubjectInk));
-        const words = el("span", "map-next-words");
-        words.appendChild(el("strong", "", name));
-        words.appendChild(el("span", "", subject + ". " + reason));
-        button.appendChild(words);
-        button.appendChild(el("span", "map-next-go", "Start"));
-        item.appendChild(button);
-        list.appendChild(item);
-      };
-      // Revisions the student planned for today come before the app's own picks.
-      const planned = ctx.dueRevisions.slice(0, 2);
-      planned.forEach(function (revision) {
-        addItem(revision.subject, revision.topic, "You planned to revise this", function () {
-          ctx.onStartRevision(revision);
+    // The seven days around the chosen one, counted from today. Small squares show the subjects planned for each.
+    function createWeek(options) {
+      const week = el("div", "plan-week");
+      week.setAttribute("role", "group");
+      week.setAttribute("aria-label", "Days to plan");
+      for (let day = 0; day < 7; day += 1) {
+        const date = DFTCore.addLocalDays(weekStart, day);
+        const plan = getPlan(date);
+        const name = getDayName(date, "");
+        const button = mapButton("plan-day", "", function () {
+          options.onTap(date);
         });
-      });
-      DFTCore.pickNextTopics(map, 3).slice(0, 3 - planned.length).forEach(function (tile) {
-        addItem(tile.topic.subject, tile.topic.name, describeNext(tile.memory), function () {
-          ctx.onStudy(tile.topic.id);
-        });
-      });
-      next.appendChild(list);
-      const more = el("div", "map-more");
-      side.appendChild(more);
-      const hoursLeft = (map.neededMinutes - map.doneMinutes) / 60;
-      const pace = DFTCore.getSyllabusPace(hoursLeft, daysLeft);
-      if (pace) {
-        more.appendChild(
-          el(
-            "p",
-            "map-side-text",
-            "About " + plural(Math.ceil(hoursLeft), "hour") + " of syllabus left. " + plural(pace.perWeek, "hour") +
-              " a week keeps the last " + pace.revisionDays + " days free for revision."
-          )
+        button.setAttribute("aria-pressed", options.isOn(date) ? "true" : "false");
+        button.setAttribute(
+          "aria-label",
+          (date === todayDate ? "Today, " : "") + name + " " + Number(date.slice(8)) + ", " + plan.length + " planned"
         );
-      } else if (map.covered === map.total && map.total > 0) {
-        more.appendChild(el("p", "map-side-text", "Every topic is covered. Now keep it lit."));
+        button.appendChild(el("span", "", name.slice(0, 3)));
+        button.appendChild(el("strong", "", String(Number(date.slice(8)))));
+        const marks = el("span", "plan-marks");
+        plan.slice(0, 4).forEach(function (item) {
+          marks.appendChild(createSubjectDot(item.subject, ctx.getSubjectInk));
+        });
+        button.appendChild(marks);
+        week.appendChild(button);
       }
-      const links = el("div", "map-links");
-      links.appendChild(
-        mapButton("map-link", "Mark what I know", function () {
-          mapState.marking = true;
+      return week;
+    }
+
+    function createDayPicker() {
+      return createWeek({
+        isOn: function (date) {
+          return date === mapState.day;
+        },
+        onTap: function (date) {
+          mapState.day = date;
+          mapState.draft = null;
+          mapState.showAll = false;
+          redraw();
+        },
+      });
+    }
+
+    function getItemName(item) {
+      return item.topicId ? topicById[item.topicId].name : item.subject;
+    }
+
+    function getPlannedMinutes(plan) {
+      return plan.reduce(function (sum, item) {
+        return sum + item.minutes;
+      }, 0);
+    }
+
+    // A row is a tile in the subject's colour that fills as the minutes get done.
+    function createPlanRow(options) {
+      const row = el("li", "plan-row");
+      const ink = ctx.getSubjectInk(options.subject);
+      row.setAttribute("data-ink", ink.id);
+      row.style.setProperty("--filled", Math.round((options.share || 0) * 100) + "%");
+      const words = mapButton("plan-words", "", options.onOpen);
+      words.appendChild(el("strong", "", options.name));
+      words.appendChild(el("span", "", options.detail));
+      row.appendChild(words);
+      if (options.onStart) {
+        const start = mapButton("plan-start", "Start", options.onStart);
+        start.setAttribute("aria-label", "Start " + options.name);
+        row.appendChild(start);
+      }
+      return row;
+    }
+
+    function openPicker() {
+      mapState.planning = true;
+      mapState.selectedId = null;
+      mapState.draft = null;
+      redraw();
+      window.scrollTo(0, 0);
+    }
+
+    // The home screen's plan: one day, what is on it, and what to revise.
+    function fillDay(side) {
+      const isToday = mapState.day === todayDate;
+      const box = el("div", "plan-box");
+      side.appendChild(box);
+      const head = el("div", "plan-head");
+      const readable = DFTCore.formatReadableDate(mapState.day).replace(/ \d{4}$/, "");
+      head.appendChild(
+        el("h2", "map-side-title", isToday ? "Today" : getDayName(mapState.day, todayDate) + ", " + readable)
+      );
+      head.appendChild(
+        el(
+          "span",
+          "plan-total",
+          isToday
+            ? formatMinutes(ctx.todaySeconds / 60) + " of " + formatMinutes(ctx.goalMinutes)
+            : dayPlan.length > 0
+              ? formatMinutes(getPlannedMinutes(dayPlan))
+              : ""
+        )
+      );
+      box.appendChild(head);
+      box.appendChild(createDayPicker());
+
+      const list = el("ul", "plan-list");
+      const revisions = ctx.getRevisionsOn(mapState.day);
+      revisions.forEach(function (revision) {
+        list.appendChild(
+          createPlanRow({
+            subject: revision.subject,
+            name: revision.topic,
+            detail: "You planned to revise this",
+            onOpen: ctx.onOpenRevisions,
+            onStart: isToday
+              ? function () {
+                  ctx.onStartRevision(revision);
+                }
+              : null,
+          })
+        );
+      });
+      // What is done moves down, so the next thing to do is always on top.
+      const ordered = dayPlan
+        .filter(function (item) {
+          return !item.isDone;
+        })
+        .concat(
+          dayPlan.filter(function (item) {
+            return item.isDone;
+          })
+        );
+      const limit = compact ? 3 : 6;
+      const isShort = ordered.length > limit && !mapState.showAll;
+      (isShort ? ordered.slice(0, limit) : ordered).forEach(function (item) {
+        const length =
+          item.doneMinutes >= 1 && !item.isDone
+            ? formatMinutes(item.doneMinutes) + " of " + formatMinutes(item.minutes)
+            : formatMinutes(item.minutes);
+        const isOpen = mapState.draft !== null && mapState.draft.id === item.id;
+        const row = createPlanRow({
+          subject: item.subject,
+          name: getItemName(item),
+          detail:
+            (item.time ? formatTime(item.time) + ", " : "") +
+            (item.topicId ? item.subject + ", " : "") +
+            length +
+            (item.isDone ? ", done" : ""),
+          share: item.isDone ? 1 : item.doneMinutes / item.minutes,
+          onOpen: function () {
+            mapState.draft = isOpen
+              ? null
+              : { id: item.id, date: item.date, time: item.time, minutes: String(item.minutes), repeat: item.repeat };
+            redraw();
+          },
+          onStart: isToday && !item.isDone
+            ? function () {
+                ctx.onStartPlanned(item);
+              }
+            : null,
+        });
+        row.classList.toggle("is-open", isOpen);
+        list.appendChild(row);
+        if (isOpen) {
+          list.appendChild(createItemEditor(item));
+        }
+      });
+      if (list.children.length > 0) {
+        box.appendChild(list);
+      } else {
+        box.appendChild(
+          el("p", "map-side-text", "Nothing planned for " + getDayName(mapState.day, todayDate) + " yet.")
+        );
+      }
+
+      const actions = el("div", "map-links plan-actions");
+      if (isShort) {
+        actions.appendChild(
+          mapButton("map-link", "Show all " + ordered.length, function () {
+            mapState.showAll = true;
+            redraw();
+          })
+        );
+      }
+      if (list.children.length > 0) {
+        actions.appendChild(mapButton("map-link", "Add topics", openPicker));
+      } else {
+        box.appendChild(mapButton("btn btn-primary map-main-btn", "Choose topics", openPicker));
+      }
+      const missed = isToday
+        ? DFTCore.getUnfinishedPlan(planItems, ctx.sessions, todayDate).filter(function (item) {
+            return !item.topicId || topicById[item.topicId];
+          })
+        : [];
+      if (missed.length > 0) {
+        actions.appendChild(
+          mapButton("map-link", "Move " + missed.length + " unfinished to today", function () {
+            ctx.onSavePlan(
+              missed.reduce(function (items, item) {
+                return DFTCore.updatePlanItem(items, item.id, { date: todayDate });
+              }, planItems)
+            );
+          })
+        );
+      }
+      let hasFreeDay = false;
+      for (let day = 1; day < 7; day += 1) {
+        const minutes = getPlannedMinutes(getPlan(DFTCore.addLocalDays(todayDate, day)));
+        hasFreeDay = hasFreeDay || minutes < ctx.goalMinutes / 2;
+      }
+      if (hasFreeDay && weekStart === todayDate) {
+        actions.appendChild(mapButton("map-link", "Plan my week for me", ctx.onFillWeek));
+      }
+      const goTo = function (label, date) {
+        actions.appendChild(
+          mapButton("map-link", label, function () {
+            mapState.day = date;
+            mapState.draft = null;
+            redraw();
+          })
+        );
+      };
+      goTo(weekStart === todayDate ? "Next week" : "Week after", DFTCore.addLocalDays(weekStart, 7));
+      if (weekStart !== todayDate) {
+        goTo("Back to today", todayDate);
+      }
+      box.appendChild(actions);
+      if (isToday) {
+        fillRevisions(box);
+      }
+    }
+
+    // Topics that have started to fade, worst first. This is the revision reminder on screen.
+    function fillRevisions(box) {
+      const fading = DFTCore.getTopicsToRevise(map).filter(function (tile) {
+        return !findPlanned(dayPlan, tile.topic.subject, tile.topic.id);
+      });
+      if (fading.length === 0) {
+        return;
+      }
+      const head = el("div", "plan-head plan-revise-head");
+      head.appendChild(el("h2", "map-side-title", "Time to revise"));
+      head.appendChild(el("span", "plan-total", plural(fading.length, "topic")));
+      box.appendChild(head);
+      const list = el("ul", "plan-list");
+      fading.slice(0, compact ? 1 : 3).forEach(function (tile) {
+        const memory = tile.memory;
+        list.appendChild(
+          createPlanRow({
+            subject: tile.topic.subject,
+            name: tile.topic.name,
+            detail: memory.missed
+              ? describeMemory(memory)
+              : tile.topic.subject + ", " + plural(memory.daysSince, "day") + " ago",
+            onOpen: function () {
+              mapState.selectedId = tile.topic.id;
+              redraw();
+            },
+            onStart: function () {
+              ctx.onStudy(tile.topic.id);
+            },
+          })
+        );
+      });
+      box.appendChild(list);
+      if (!ctx.planner.reminder.on) {
+        const actions = el("div", "map-links plan-actions");
+        actions.appendChild(mapButton("map-link", "Remind me every day", ctx.onSetReminder));
+        box.appendChild(actions);
+      }
+    }
+
+    // Nothing is saved until Save, so typing a date or a time never redraws the screen.
+    function createItemEditor(item) {
+      const draft = mapState.draft;
+      const editor = el("li", "plan-editor");
+      const day = numberField("Day", "date", draft.date, { min: todayDate });
+      const time = numberField("Time", "time", draft.time);
+      const length = numberField("Min", "number", draft.minutes, { min: "5", max: "720", inputmode: "numeric" });
+      [[day, "date"], [time, "time"], [length, "minutes"]].forEach(function (pair) {
+        pair[0].input.addEventListener("input", function () {
+          draft[pair[1]] = pair[0].input.value;
+        });
+      });
+      const isRepeating = item.repeat !== "none";
+      if (!isRepeating) {
+        editor.appendChild(day.label);
+      }
+      const pair = el("div", "plan-pair");
+      pair.appendChild(time.label);
+      pair.appendChild(length.label);
+      editor.appendChild(pair);
+      const repeats = el("div", "pomodoro-fields");
+      repeats.setAttribute("role", "group");
+      repeats.setAttribute("aria-label", "Repeat");
+      [["none", "Once"], ["daily", "Daily"], ["weekly", "Weekly"]].forEach(function (choice) {
+        const button = mapButton("pomodoro-type", choice[1], function () {
+          draft.repeat = choice[0];
+          Array.from(repeats.children).forEach(function (other) {
+            other.setAttribute("aria-pressed", other === button ? "true" : "false");
+          });
+        });
+        button.setAttribute("aria-pressed", draft.repeat === choice[0] ? "true" : "false");
+        repeats.appendChild(button);
+      });
+      editor.appendChild(repeats);
+      const actions = el("div", "map-links plan-actions");
+      actions.appendChild(
+        mapButton("map-link is-strong", "Save", function () {
+          const minutes = Number(draft.minutes);
+          const patch = { time: draft.time, repeat: draft.repeat };
+          if (minutes >= 5 && minutes <= 720) {
+            patch.minutes = minutes;
+          }
+          if (!isRepeating && draft.date >= todayDate) {
+            patch.date = draft.date;
+            mapState.day = draft.date;
+          } else if (isRepeating && draft.repeat === "none") {
+            patch.date = mapState.day; // It now happens only on the day that is open.
+            patch.until = null;
+          }
+          mapState.draft = null;
+          ctx.onSavePlan(DFTCore.updatePlanItem(planItems, item.id, patch));
+        })
+      );
+      actions.appendChild(
+        mapButton("map-link", isRepeating ? "Remove from here on" : "Remove", function () {
+          mapState.draft = null;
+          ctx.onSavePlan(DFTCore.removePlanItem(planItems, item.id, mapState.day), "Removed " + getItemName(item));
+        })
+      );
+      editor.appendChild(actions);
+      return editor;
+    }
+
+    function fillPlanning(side) {
+      const head = el("div", "plan-head");
+      head.appendChild(
+        el("h2", "map-side-title", dayPlan.length === 0 ? "Nothing planned" : dayPlan.length + " planned")
+      );
+      head.appendChild(
+        el("span", "plan-total", dayPlan.length === 0 ? "" : formatMinutes(getPlannedMinutes(dayPlan)))
+      );
+      side.appendChild(head);
+      side.appendChild(createDayPicker());
+      const list = el("ul", "plan-list");
+      dayPlan.forEach(function (item) {
+        list.appendChild(
+          createPlanRow({
+            subject: item.subject,
+            name: getItemName(item),
+            detail: (item.topicId ? item.subject + ", " : "Whole subject, ") + formatMinutes(item.minutes),
+            onOpen: function () {
+              togglePlan(mapState.day, item.subject, item.topicId);
+            },
+          })
+        );
+      });
+      if (!compact) {
+        side.appendChild(list);
+      }
+      side.appendChild(
+        mapButton("btn btn-primary map-main-btn", "Done", function () {
+          mapState.planning = false;
           redraw();
           window.scrollTo(0, 0);
         })
       );
-      links.appendChild(mapButton("map-link", "Edit topics", ctx.onEditTopics));
-      if (ctx.onShare) {
-        links.appendChild(mapButton("map-link", "Share", ctx.onShare));
-      }
-      more.appendChild(links);
     }
   }
 
   return {
     describeMemory: describeMemory,
+    openHome: openHome,
     describeHours: describeHours,
     describeNext: describeNext,
     paintMemory: paintMemory,

@@ -346,6 +346,7 @@ describe("Backup export, validation, migration & duplicate-free import", () => {
       "labelTargets",
       "mockTests",
       "revisionQueue",
+      "planner",
       "topics",
       "weeklyReviews",
       "activePackId",
@@ -2371,6 +2372,8 @@ describe("Pass 2: Mock tests, Revision queue, CSV export, audio prefs & v3->v4 b
     const c1 = storage.createStorageClient({ indexedDB: idb, localStorage: ls });
     await c1.init();
     await c1.saveSetting("audioPrefs", { mode: "brown", volume: 0.6, autoPause: false });
+    const planner = core.normalizePlanner({ items: [{ date: "2026-12-24", subject: "Economy" }] });
+    await c1.saveSetting("planner", planner);
     await c1.saveSetting("mockTests", [mock]);
     await c1.saveSetting("revisionQueue", [rev]);
     c1.close();
@@ -2379,10 +2382,12 @@ describe("Pass 2: Mock tests, Revision queue, CSV export, audio prefs & v3->v4 b
     const hydrated = await c2.init();
     expect(hydrated.data.audioPrefs).toEqual({ mode: "brown", volume: 0.6, autoPause: false });
     expect(hydrated.data.mockTests).toEqual([mock]);
+    expect(hydrated.data.planner).toEqual(planner);
     expect(hydrated.data.revisionQueue).toEqual([rev]);
     const idbSettings = await c2.getSettings();
     expect(idbSettings.audioPrefs).toEqual({ mode: "brown", volume: 0.6, autoPause: false });
     expect(idbSettings.mockTests).toEqual([mock]);
+    expect(idbSettings.planner).toEqual(planner);
     expect(idbSettings.revisionQueue).toEqual([rev]);
     c2.close();
 
@@ -2391,6 +2396,7 @@ describe("Pass 2: Mock tests, Revision queue, CSV export, audio prefs & v3->v4 b
     const fb1 = storage.createStorageClient({ indexedDB: null, localStorage: fbLs });
     await fb1.init();
     await fb1.saveSetting("audioPrefs", { mode: "library", volume: 0.3, autoPause: true });
+    await fb1.saveSetting("planner", planner);
     await fb1.saveSetting("mockTests", [mock]);
     await fb1.saveSetting("revisionQueue", [rev]);
 
@@ -2398,10 +2404,12 @@ describe("Pass 2: Mock tests, Revision queue, CSV export, audio prefs & v3->v4 b
     const fbHydrated = await fb2.init();
     expect(fbHydrated.data.audioPrefs).toEqual({ mode: "library", volume: 0.3, autoPause: true });
     expect(fbHydrated.data.mockTests).toEqual([mock]);
+    expect(fbHydrated.data.planner).toEqual(planner);
     expect(fbHydrated.data.revisionQueue).toEqual([rev]);
     const fbSettings = await fb2.getSettings();
     expect(fbSettings.audioPrefs).toEqual({ mode: "library", volume: 0.3, autoPause: true });
     expect(fbSettings.mockTests).toEqual([mock]);
+    expect(fbSettings.planner).toEqual(planner);
     expect(fbSettings.revisionQueue).toEqual([rev]);
   });
 });
@@ -4855,5 +4863,128 @@ describe("Share image content", () => {
     expect(plain.footer).toBe("");
     const passed = core.buildShareCard({ ...options, exam: { name: "UPSC Prelims", date: "2026-05-24" }, scope: "today" });
     expect(passed.caption).toBe("studied today");
+  });
+});
+
+describe("Planner", () => {
+  const now = new Date(2027, 0, 20, 9).getTime(); // A Wednesday
+  const today = "2027-01-20";
+  const topics = core.applyExamPackTopics([], examPacks.getExamPackById("upsc"), now).topics;
+  const labels = [...new Set(topics.map((topic) => topic.subject))];
+  const item = (extra) => ({ id: "p1", date: today, subject: "Polity", topicId: null, minutes: 60, ...extra });
+  const session = (minutes, extra) => ({ label: "Polity", topicId: null, date: today, createdAt: now, durationSeconds: minutes * 60, ...extra });
+  const add = (...items) => core.normalizePlanner({ items }).items;
+
+  it("cleans saved plans and drops broken items", () => {
+    const planner = core.normalizePlanner({
+      items: [item(), item({ date: "2027-02-31" }), item({ subject: " " }), item({ id: "p2", minutes: 9999, time: "25:00", repeat: "hourly" }), null],
+      reminder: { on: true, time: "nine" },
+    });
+    expect(planner.items.map((entry) => entry.id)).toEqual(["p1", "p2"]);
+    expect(planner.items[1]).toMatchObject({ minutes: 60, time: "", repeat: "none", until: null });
+    expect(planner.reminder).toEqual({ on: true, time: "19:00" });
+    expect(core.normalizePlanner(undefined).items).toEqual([]);
+  });
+
+  it("repeats daily and weekly, and ends on the day it is removed", () => {
+    const daily = add(item({ repeat: "daily" }));
+    const weekly = add(item({ repeat: "weekly" }))[0];
+    expect(core.isPlannedOn(daily[0], "2027-01-19")).toBe(false);
+    expect(core.isPlannedOn(daily[0], "2027-03-28")).toBe(true);
+    expect(core.isPlannedOn(weekly, "2027-01-27")).toBe(true);
+    expect(core.isPlannedOn(weekly, "2027-01-28")).toBe(false);
+
+    const ended = core.removePlanItem(daily, "p1", "2027-01-23");
+    expect(core.isPlannedOn(ended[0], "2027-01-22")).toBe(true);
+    expect(core.isPlannedOn(ended[0], "2027-01-23")).toBe(false);
+    expect(core.removePlanItem(daily, "p1", today)).toEqual([]);
+    expect(core.removePlanItem(add(item()), "p1", today)).toEqual([]);
+  });
+
+  it("counts study once: topic sessions go to their topic, the rest to the subject", () => {
+    const items = add(item(), item({ id: "p2", topicId: "t1", minutes: 50 }), item({ id: "p3", minutes: 30 }));
+    const plan = core.getDayPlan(items, today, [
+      session(45, { topicId: "t1" }),
+      session(70, { topicId: "other" }),
+      session(500, { date: "2027-01-19" }),
+    ]);
+    const byId = Object.fromEntries(plan.map((entry) => [entry.id, entry]));
+    expect(byId.p2).toMatchObject({ doneMinutes: 45, isDone: true });
+    expect(byId.p1).toMatchObject({ doneMinutes: 60, isDone: true });
+    expect(byId.p3).toMatchObject({ doneMinutes: 10, isDone: false });
+  });
+
+  it("orders a day by time and finds what was left undone", () => {
+    const items = add(item(), item({ id: "p2", time: "18:00" }), item({ id: "p3", time: "07:00" }));
+    expect(core.getDayPlan(items, today, []).map((entry) => entry.id)).toEqual(["p3", "p2", "p1"]);
+    const past = add(item({ date: "2027-01-18" }), item({ id: "p2", date: "2027-01-01" }), item({ id: "p3", date: "2027-01-19", repeat: "daily" }));
+    expect(core.getUnfinishedPlan(past, [], today).map((entry) => entry.id)).toEqual(["p1"]);
+    expect(core.getUnfinishedPlan(past, [session(60, { date: "2027-01-18" })], today)).toEqual([]);
+  });
+
+  it("fills a week from the weekly hours without going over the daily goal or changing the plan", () => {
+    const own = add(item({ topicId: topics[0].id, minutes: 120 }));
+    const options = { items: own, topics, sessions: [], mockTests: [], labels, labelTargets: { Polity: 600, Economy: 300 }, goalMinutes: 240, nowMs: now };
+    const items = core.fillPlanWeek(options);
+    expect(items[0]).toEqual(own[0]);
+    expect(new Set(items.map((entry) => entry.subject))).toEqual(new Set(["Polity", "Economy"]));
+    const total = { Polity: 0, Economy: 0 };
+    for (let day = 0; day < 7; day += 1) {
+      const plan = core.getDayPlan(items, core.addLocalDays(today, day), []);
+      expect(plan.reduce((sum, entry) => sum + entry.minutes, 0)).toBeLessThanOrEqual(240);
+      plan.forEach((entry) => {
+        total[entry.subject] += entry.minutes;
+      });
+    }
+    expect(total.Polity).toBeLessThanOrEqual(600);
+    expect(total.Economy).toBeLessThanOrEqual(300);
+    expect(total.Polity + total.Economy).toBeGreaterThan(780);
+    // Late in the evening nothing more is squeezed into today.
+    const late = core.fillPlanWeek({ ...options, items: [], nowMs: new Date(2027, 0, 20, 22, 45).getTime() });
+    expect(late.some((entry) => entry.date === today)).toBe(false);
+    // With no weekly hours set, every subject gets a share.
+    const even = core.fillPlanWeek({ ...options, items: [], labelTargets: {} });
+    expect(new Set(even.map((entry) => entry.subject)).size).toBe(labels.length);
+  });
+
+  it("reminds once, at the right time, and not hours later", () => {
+    const planner = core.normalizePlanner({ items: [item({ time: "10:00" })], reminder: { on: true, time: "19:00" } });
+    const at = (hour, minute, extra) =>
+      core.getDueReminder({
+        planner: { ...planner, ...extra },
+        sessions: [],
+        revisionNames: [],
+        getName: (entry) => entry.subject,
+        nowMs: new Date(2027, 0, 20, hour, minute).getTime(),
+      });
+    expect(at(9, 59)).toBe(null);
+    expect(at(10, 1).text).toBe("Planned for now: Polity");
+    expect(at(10, 2, { remindedAt: new Date(2027, 0, 20, 10, 1).getTime() })).toBe(null);
+    expect(at(14, 0)).toBe(null);
+    expect(at(19, 0).text).toBe("Still planned for today: Polity");
+    expect(at(19, 0, { reminder: { on: false, time: "19:00" } })).toBe(null);
+  });
+
+  it("survives a backup, and an import keeps the plan already here", () => {
+    const base = { goalMinutes: 60, labels: ["Polity"], sessions: [] };
+    const backup = core.buildBackupPayload({ ...base, planner: { items: [item()] } });
+    const checked = core.validateAndMigrateBackup(JSON.parse(JSON.stringify(backup)));
+    expect(checked.data.planner.items).toHaveLength(1);
+    const mine = { items: [item({ minutes: 90 }), item({ id: "p9" })], reminder: { on: true, time: "06:00" } };
+    const merged = core.mergeImportedBackup({ ...base, planner: mine }, checked).planner;
+    expect(merged.items.map((entry) => entry.id)).toEqual(["p1", "p9"]);
+    expect(merged.items[0].minutes).toBe(90);
+    expect(merged.reminder).toEqual({ on: true, time: "06:00" });
+    // A backup from before the planner changes nothing.
+    delete backup.planner;
+    const old = core.validateAndMigrateBackup(JSON.parse(JSON.stringify(backup)));
+    expect(core.mergeImportedBackup({ ...base, planner: mine }, old).planner.items).toHaveLength(2);
+  });
+
+  it("shows subjects without topics on the map, in the student's order", () => {
+    const map = core.buildSyllabusMap(topics, [], now, [], ["Sociology", "Economy", "Polity"]);
+    expect(map.groups.slice(0, 3).map((group) => group.subject)).toEqual(["Sociology", "Economy", "Polity"]);
+    expect(map.groups[0].tiles).toEqual([]);
+    expect(map.total).toBe(topics.length);
   });
 });

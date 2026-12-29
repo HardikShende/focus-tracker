@@ -228,6 +228,10 @@ const elements = {
   themeButtons: document.querySelectorAll("[data-theme-choice]"),
   keepAwakeToggle: document.getElementById("keep-awake-toggle"),
   soundEnabledToggle: document.getElementById("sound-enabled-toggle"),
+  reminderToggle: document.getElementById("reminder-toggle"),
+  reminderTime: document.getElementById("reminder-time"),
+  reminderHint: document.getElementById("reminder-hint"),
+  reminderCalendar: document.getElementById("reminder-calendar"),
   examDateTrigger: document.getElementById("exam-date-trigger"),
   examDateDisplay: document.getElementById("exam-date-display"),
   examDateInput: document.getElementById("exam-date-input"),
@@ -359,6 +363,7 @@ const state = {
   isZenMode: false,
   mockTests: [],
   revisionQueue: [],
+  planner: Core.normalizePlanner(null),
   topics: [],
   weeklyReviews: [],
   activePackId: null,
@@ -562,6 +567,7 @@ async function reloadStateFromStorage(isTimerSync) {
     if (Array.isArray(remoteSettings.revisionQueue)) {
       state.revisionQueue = remoteSettings.revisionQueue;
     }
+    state.planner = Core.normalizePlanner(remoteSettings.planner);
     if (remoteSettings.lastStudyMode) {
       state.lastStudyMode = Core.normalizeSessionMode(remoteSettings.lastStudyMode) || Core.DEFAULT_STUDY_MODE;
     }
@@ -924,6 +930,16 @@ function saveLabelTargets(labelTargets) {
 function saveInstallBannerDismissed(dismissed) {
   return persistPromise(
     storageClient.saveSetting("installBannerDismissed", Boolean(dismissed)).then(function (ok) {
+      if (ok) broadcastSync("settings");
+      return ok;
+    })
+  );
+}
+
+function savePlanner(changes) {
+  state.planner = Core.normalizePlanner(Object.assign({}, state.planner, changes));
+  return persistPromise(
+    storageClient.saveSetting("planner", state.planner).then(function (ok) {
       if (ok) broadcastSync("settings");
       return ok;
     })
@@ -2730,6 +2746,7 @@ function addCustomLabel(rawInput, feedbackElement) {
 
   state.labels.push(trimmed);
   saveLabels(state.labels);
+  setTopicsHidden(trimmed, false);
 
   if (state.activeSession === null) {
     state.selectedLabel = trimmed;
@@ -2749,7 +2766,8 @@ function addCustomLabel(rawInput, feedbackElement) {
   return true;
 }
 
-function renameLabel(oldLabel, rawNewName) {
+function renameLabel(oldLabel, rawNewName, feedbackElement) {
+  const feedback = feedbackElement || elements.settingsLabelFeedback;
   const result = Core.renameSubjectAcrossState(
     {
       labels: state.labels,
@@ -2759,17 +2777,19 @@ function renameLabel(oldLabel, rawNewName) {
       sequenceSteps: state.sequenceSteps,
       activeSession: state.activeSession,
       blockComplete: state.blockComplete,
+      topics: state.topics,
+      weeklyReviews: state.weeklyReviews,
     },
     oldLabel,
     rawNewName
   );
   if (!result.valid) {
-    setFeedback(elements.settingsLabelFeedback, result.error, "error");
+    setFeedback(feedback, result.error, "error");
     return false;
   }
 
   state.editingLabelName = null;
-  setFeedback(elements.settingsLabelFeedback, "", "");
+  setFeedback(feedback, "", "");
 
   if (result.unchanged) {
     renderLabels();
@@ -2785,6 +2805,15 @@ function renameLabel(oldLabel, rawNewName) {
   state.activeSession = result.activeSession;
   state.blockComplete = result.blockComplete;
   invalidateTodayLoggedCache();
+  if (result.changedTopics > 0) {
+    state.topics = result.topics;
+    persistTopics();
+  }
+  savePlanner({
+    items: state.planner.items.map(function (item) {
+      return item.subject === oldLabel ? Object.assign({}, item, { subject: nextName }) : item;
+    }),
+  });
 
   saveLabels(state.labels);
   saveLabelTargets(state.labelTargets);
@@ -2812,11 +2841,45 @@ function renameLabel(oldLabel, rawNewName) {
   return true;
 }
 
+function persistTopics() {
+  persistPromise(
+    storageClient.saveTopics(state.topics).then(function (ok) {
+      if (ok) broadcastSync("topics");
+      return ok;
+    })
+  );
+}
+
+function setTopicsHidden(subject, hidden) {
+  const now = Date.now();
+  state.topics = state.topics.map(function (topic) {
+    return topic.subject.toLowerCase() === subject.toLowerCase() && topic.hidden !== hidden
+      ? Object.assign({}, topic, { hidden: hidden, updatedAt: now })
+      : topic;
+  });
+  persistTopics();
+}
+
+// Removing a subject takes it off the map and out of the plan. Study time already
+// logged stays, and Undo (or adding the subject again) brings its topics back.
 function deleteLabel(labelToDelete) {
   if (state.labels.length <= 1) {
     setFeedback(elements.settingsLabelFeedback, "Keep at least one subject.", "error");
     return;
   }
+  const before = {
+    labels: state.labels,
+    labelTargets: state.labelTargets,
+    topics: state.topics,
+    items: state.planner.items,
+  };
+  const saveSubjects = function () {
+    saveLabels(state.labels);
+    saveLabelTargets(state.labelTargets);
+    ensureValidSelectedLabel();
+    setFeedback(elements.settingsLabelFeedback, "", "");
+    renderAll();
+  };
 
   state.labels = state.labels.filter(function (label) {
     return label !== labelToDelete;
@@ -2825,21 +2888,28 @@ function deleteLabel(labelToDelete) {
     state.editingLabelName = null;
   }
   state.labelTargets = Core.syncLabelTargetsOnDelete(state.labelTargets, labelToDelete);
-  saveLabels(state.labels);
-  saveLabelTargets(state.labelTargets);
-
+  setTopicsHidden(labelToDelete, true);
+  savePlanner({
+    items: before.items.filter(function (item) {
+      return item.subject !== labelToDelete;
+    }),
+  });
   if (state.activeSession === null && state.selectedLabel === labelToDelete) {
     state.selectedLabel = state.labels[0];
   }
+  saveSubjects();
 
-  setFeedback(elements.settingsLabelFeedback, "", "");
-  renderLabels();
-  renderTimerLive(Date.now());
-  renderSequenceBuilder();
-  if (state.currentView === "insights") {
-    renderSubjectBreakdown();
-    renderStudyLog();
-  }
+  showToast("Removed " + labelToDelete, {
+    durationMs: TOAST_UNDO_DURATION_MS,
+    onUndo: function () {
+      state.labels = before.labels;
+      state.labelTargets = before.labelTargets;
+      state.topics = before.topics;
+      persistTopics();
+      savePlanner({ items: before.items });
+      saveSubjects();
+    },
+  });
 }
 
 function updateLabelTarget(labelName, rawHours, inputElement) {
@@ -3013,6 +3083,7 @@ function exportBackupJson() {
       labelTargets: state.labelTargets,
       mockTests: state.mockTests,
       revisionQueue: state.revisionQueue,
+      planner: state.planner,
       topics: state.topics,
       weeklyReviews: state.weeklyReviews,
       activePackId: state.activePackId,
@@ -3127,6 +3198,7 @@ function handleImportFileChange(event) {
         labelTargets: state.labelTargets,
         mockTests: state.mockTests,
         revisionQueue: state.revisionQueue,
+        planner: state.planner,
         topics: state.topics,
         weeklyReviews: state.weeklyReviews,
         activePackId: state.activePackId,
@@ -3181,6 +3253,7 @@ function handleImportFileChange(event) {
           labelTargets: state.labelTargets,
           mockTests: state.mockTests,
           revisionQueue: state.revisionQueue,
+          planner: state.planner,
           topics: state.topics,
           weeklyReviews: state.weeklyReviews,
           activePackId: state.activePackId,
@@ -3223,6 +3296,7 @@ function handleImportFileChange(event) {
             revisionQueue: Array.isArray(freshSettings.revisionQueue)
               ? freshSettings.revisionQueue
               : state.revisionQueue,
+            planner: freshSettings.planner,
             topics: freshTopics,
             weeklyReviews: freshWeeklyReviews,
             activePackId: Core.normalizeActivePackId(freshSettings.activePackId),
@@ -3256,6 +3330,7 @@ function handleImportFileChange(event) {
         state.labelTargets = merged.labelTargets;
         state.mockTests = merged.mockTests;
         state.revisionQueue = merged.revisionQueue;
+        state.planner = merged.planner;
         state.topics = merged.topics;
         state.weeklyReviews = merged.weeklyReviews;
         state.activePackId = merged.activePackId;
@@ -3297,6 +3372,7 @@ function handleImportFileChange(event) {
             labelTargets: state.labelTargets,
             mockTests: state.mockTests,
             revisionQueue: state.revisionQueue,
+            planner: state.planner,
             topics: state.topics,
             weeklyReviews: state.weeklyReviews,
             activePackId: state.activePackId,
@@ -4202,6 +4278,7 @@ function switchView(viewName, options) {
   }
 
   if (viewName === "map") {
+    window.DFTSyllabus.openHome();
     renderMapView();
     window.scrollTo(0, 0);
   } else if (viewName === "syllabus") {
@@ -4243,6 +4320,7 @@ function renderKeepAwakeToggle() {
 
 function renderSoundEnabledToggle() {
   elements.soundEnabledToggle.setAttribute("aria-checked", state.soundEnabled ? "true" : "false");
+  renderReminder();
 }
 
 function renderInstallSection() {
@@ -7248,7 +7326,7 @@ function getTopicMemoryNow(topic) {
 }
 
 function getSyllabusMapNow() {
-  return Core.buildSyllabusMap(state.topics, state.sessions, Date.now(), state.mockTests);
+  return Core.buildSyllabusMap(state.topics, state.sessions, Date.now(), state.mockTests, state.labels);
 }
 
 function getSubjectTopics(subject) {
@@ -7485,6 +7563,157 @@ function startUpscMap() {
   applyExamPreset(Object.assign({ packId: preset.id }, preset));
 }
 
+function savePlanItems(items, undoText) {
+  const before = state.planner.items;
+  savePlanner({ items: items });
+  renderMapView();
+  if (undoText) {
+    showToast(undoText, {
+      durationMs: TOAST_UNDO_DURATION_MS,
+      onUndo: function () {
+        savePlanItems(before);
+      },
+    });
+  }
+}
+
+function fillPlanWeek() {
+  const items = Core.fillPlanWeek({
+    items: state.planner.items,
+    topics: state.topics,
+    sessions: state.sessions,
+    mockTests: state.mockTests,
+    labels: state.labels,
+    labelTargets: state.labelTargets,
+    goalMinutes: state.goalMinutes,
+    nowMs: Date.now(),
+  });
+  const added = items.length - state.planner.items.length;
+  if (added === 0) {
+    showToast("Your week is already full. Raise your daily goal or weekly hours in Profile to fit more.", {
+      durationMs: TOAST_INFO_DURATION_MS,
+    });
+    return;
+  }
+  savePlanItems(items, "Planned " + added + " study blocks from your weekly hours");
+}
+
+function startPlannedItem(item) {
+  if (item.topicId) {
+    startTopicSession(item.topicId);
+    return;
+  }
+  startRevisionSession({ id: null, subject: item.subject, topic: "", topicId: null, mode: "learn" });
+}
+
+// ==========================================================================
+// Reminders. There is no server, so they need the app open somewhere, even in
+// the background. The calendar link covers the times it is closed.
+// ==========================================================================
+function getPlanItemName(item) {
+  const topic = item.topicId ? getTopicById(item.topicId) : null;
+  return topic ? topic.name : item.subject;
+}
+
+function getRevisionNames() {
+  return Core.getDueRevisions(state.revisionQueue, new Date())
+    .map(function (item) {
+      return item.topic;
+    })
+    .concat(
+      Core.getTopicsToRevise(getSyllabusMapNow()).map(function (tile) {
+        return tile.topic.name;
+      })
+    );
+}
+
+function checkReminder() {
+  if (!state.planner.reminder.on || (state.activeSession && state.activeSession.status === "running")) {
+    return; // Never interrupt someone who is studying.
+  }
+  const now = Date.now();
+  const due = Core.getDueReminder({
+    planner: state.planner,
+    sessions: state.sessions,
+    revisionNames: getRevisionNames(),
+    getName: getPlanItemName,
+    nowMs: now,
+  });
+  if (!due) {
+    return;
+  }
+  savePlanner({ remindedAt: now });
+  if (!document.hidden) {
+    showToast(due.text, { durationMs: 12000 });
+    return;
+  }
+  if (!("Notification" in window) || window.Notification.permission !== "granted") {
+    return;
+  }
+  const options = { body: due.text, tag: "paperlamp-reminder", icon: "/icons/icon-192.png" };
+  if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+    navigator.serviceWorker.ready.then(function (registration) {
+      registration.showNotification("Paperlamp", options);
+    });
+  } else {
+    new window.Notification("Paperlamp", options);
+  }
+}
+
+async function setReminderOn(isOn) {
+  savePlanner({
+    reminder: Object.assign({}, state.planner.reminder, { on: isOn }),
+    remindedAt: Date.now(),
+  });
+  renderReminder();
+  if (isOn && "Notification" in window && window.Notification.permission === "default") {
+    await window.Notification.requestPermission();
+    renderReminder();
+  }
+  if (state.currentView === "map") {
+    renderMapView();
+    if (isOn) {
+      showToast("Reminder set for " + formatReminderTime() + " every day. Change it in Profile.", {
+        durationMs: TOAST_INFO_DURATION_MS,
+      });
+    }
+  }
+}
+
+function formatReminderTime() {
+  return new Date("2000-01-01T" + state.planner.reminder.time).toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function getCalendarLink() {
+  const today = getLocalDateString(new Date()).replace(/-/g, "");
+  const time = state.planner.reminder.time.replace(":", "");
+  const start = today + "T" + time + "00";
+  return (
+    "https://calendar.google.com/calendar/render?action=TEMPLATE&text=" +
+    encodeURIComponent("Revise with Paperlamp") +
+    "&dates=" + start + "/" + start +
+    "&recur=" + encodeURIComponent("RRULE:FREQ=DAILY")
+  );
+}
+
+function renderReminder() {
+  const reminder = state.planner.reminder;
+  const canNotify = "Notification" in window && window.Notification.permission === "granted";
+  elements.reminderToggle.setAttribute("aria-checked", reminder.on ? "true" : "false");
+  if (document.activeElement !== elements.reminderTime) {
+    elements.reminderTime.value = reminder.time;
+  }
+  elements.reminderHint.hidden = !reminder.on;
+  elements.reminderHint.textContent = canNotify
+    ? "Works while Paperlamp is open, even in the background. For a reminder when it is closed, use your calendar."
+    : "Notifications are off for this site, so Paperlamp can only remind you on its own screen. Your calendar can do the rest.";
+  elements.reminderCalendar.hidden = !reminder.on;
+  elements.reminderCalendar.href = getCalendarLink();
+}
+
 function renderMapView() {
   const pack = getExamPack("upsc");
   const isPreview = state.topics.length === 0;
@@ -7492,6 +7721,10 @@ function renderMapView() {
   const examDate = isPreview ? pack.officialExamDate : state.exam ? state.exam.date : "";
   window.DFTSyllabus.renderMap(elements.mapRoot, {
     topics: topics,
+    labels: isPreview ? pack.subjects : state.labels,
+    planner: state.planner,
+    goalMinutes: state.goalMinutes,
+    todaySeconds: getTodaySecondsWithLive(Date.now()).totalSeconds,
     sessions: state.sessions,
     mockTests: state.mockTests,
     isPreview: isPreview,
@@ -7509,8 +7742,25 @@ function renderMapView() {
     onLogOffline: function (topic) {
       openSessionDialog(null, topic);
     },
-    dueRevisions: Core.getDueRevisions(state.revisionQueue, new Date()),
+    // Revisions with a date set by hand. Today also shows the ones that are overdue.
+    getRevisionsOn: function (date) {
+      return date === getLocalDateString(new Date())
+        ? Core.getDueRevisions(state.revisionQueue, new Date())
+        : state.revisionQueue.filter(function (item) {
+            return item.completedAt === null && item.dueDate === date;
+          });
+    },
     onStartRevision: startRevisionSession,
+    onOpenRevisions: function () {
+      switchView("insights");
+      setInsightsTab("revisions");
+    },
+    onStartPlanned: startPlannedItem,
+    onSavePlan: savePlanItems,
+    onFillWeek: fillPlanWeek,
+    onSetReminder: function () {
+      setReminderOn(true);
+    },
     onSetKnown: function (topicId, known) {
       setTopicKnown(topicId, known);
       renderMapView();
@@ -7548,6 +7798,23 @@ function renderSyllabusView() {
     getSubjectInk: function (subjectName) {
       return Core.getSubjectInk(subjectName, state.labels);
     },
+    onAddSubject: function (name) {
+      const feedback = document.createElement("p");
+      if (!addCustomLabel(name, feedback)) {
+        return feedback.textContent;
+      }
+      renderSyllabusView();
+      return "";
+    },
+    onRenameSubject: function (oldName, newName) {
+      const feedback = document.createElement("p");
+      if (!renameLabel(oldName, newName, feedback)) {
+        return feedback.textContent;
+      }
+      renderSyllabusView();
+      return "";
+    },
+    onRemoveSubject: deleteLabel,
     onAddTopic: function (input) {
       const result = Core.createTopicRecord(state.topics, input, Date.now());
       if (!result.ok) {
@@ -8004,6 +8271,18 @@ function setupEventListeners() {
   });
 
   // Settings: Completion sound
+  elements.reminderToggle.addEventListener("click", function () {
+    setReminderOn(!state.planner.reminder.on);
+  });
+  elements.reminderTime.addEventListener("change", function () {
+    savePlanner({
+      reminder: { on: state.planner.reminder.on, time: elements.reminderTime.value },
+      remindedAt: Date.now(),
+    });
+    elements.reminderCalendar.href = getCalendarLink();
+  });
+  window.setInterval(checkReminder, 30000);
+  document.addEventListener("visibilitychange", checkReminder);
   elements.soundEnabledToggle.addEventListener("click", function () {
     state.soundEnabled = !state.soundEnabled;
     saveSoundEnabled(state.soundEnabled);
@@ -8371,6 +8650,7 @@ async function init() {
   isZenMode: false,
   mockTests: [],
   revisionQueue: [],
+  planner: Core.normalizePlanner(null),
   topics: [],
   weeklyReviews: [],
   activePackId: null,
@@ -8409,6 +8689,7 @@ async function init() {
 
   state.keepAwake = hydrated.data.keepAwake;
   state.clockScale = Core.normalizeClockScale(hydrated.data.clockScale);
+  state.planner = Core.normalizePlanner(hydrated.data.planner);
   renderClockScale();
   state.soundEnabled = Core.normalizeSoundEnabled(hydrated.data.soundEnabled);
   state.audioPrefs = Core.normalizeAudioPrefs(hydrated.data.audioPrefs);

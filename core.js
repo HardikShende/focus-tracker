@@ -30,6 +30,7 @@
     REVISION_QUEUE: "dft_revision_queue",
     AUDIO_PREFS: "dft_audio_prefs",
     CLOCK_SCALE: "dft_clock_scale",
+    PLANNER: "dft_planner",
     SEQUENCE_STEPS: "dft_sequence_steps",
     LAST_STUDY_MODE: "dft_last_study_mode",
     LAST_BACKUP_AT: "dft_last_backup_at",
@@ -3647,6 +3648,7 @@
       labelTargets: labelTargets,
       mockTests: normalizedMocks,
       revisionQueue: normalizedRevisions,
+      planner: normalizePlanner(opts.planner),
       topics: normalizedTopics,
       weeklyReviews: normalizedWeeklyReviews,
       activePackId: normalizeActivePackId(opts.activePackId),
@@ -4013,6 +4015,7 @@
         labelTargets: cleanLabelTargets,
         mockTests: cleanMockTests,
         revisionQueue: cleanRevisionQueue,
+        planner: normalizePlanner(parsed.planner),
         topics: cleanTopics,
         weeklyReviews: cleanWeeklyReviews,
         activePackId: cleanActivePackId,
@@ -4299,6 +4302,7 @@
       labelTargets: mergedLabelTargets,
       mockTests: mockMerge.items,
       revisionQueue: revMerge.items,
+      planner: mergePlanners(current.planner, importedData.planner),
       topics: topicsMerge.items,
       weeklyReviews: weeklyReviewsMerge.items,
       activePackId: mergedActivePackId,
@@ -5544,7 +5548,8 @@
     return (percent < 10 ? Math.floor(percent * 10 + 1e-6) / 10 : Math.floor(percent + 1e-6)) + "%";
   }
 
-  function buildSyllabusMap(topics, sessions, nowMs, mockTests) {
+  // With labels, rows follow the order of the subjects, and a subject without topics gets a row too.
+  function buildSyllabusMap(topics, sessions, nowMs, mockTests, labels) {
     const missedTimes = getMissedTimes(mockTests, nowMs);
     const byTopic = Object.create(null);
     (Array.isArray(sessions) ? sessions : []).forEach(function (session) {
@@ -5586,6 +5591,20 @@
           counts.started += 1;
         }
       });
+    if (Array.isArray(labels)) {
+      labels.forEach(function (label) {
+        if (!groupBySubject[label]) {
+          groups.push({ subject: label, tiles: [], doneMinutes: 0, neededMinutes: 0 });
+        }
+      });
+      const rank = function (group) {
+        const at = labels.indexOf(group.subject);
+        return at === -1 ? labels.length : at;
+      };
+      groups.sort(function (a, b) {
+        return rank(a) - rank(b);
+      });
+    }
     const sumOf = function (key) {
       return groups.reduce(function (sum, group) {
         return sum + group[key];
@@ -5601,6 +5620,21 @@
       fading: counts.fading,
       started: counts.started,
     };
+  }
+
+  // Topics that have started to fade or went wrong in a mock, the most urgent first.
+  function getTopicsToRevise(map) {
+    const tiles = [];
+    map.groups.forEach(function (group) {
+      group.tiles.forEach(function (tile) {
+        if (tile.memory.state === "fading" || tile.memory.missed) {
+          tiles.push(tile);
+        }
+      });
+    });
+    return tiles.sort(function (a, b) {
+      return b.memory.urgency - a.memory.urgency;
+    });
   }
 
   // Up to two topics being forgotten, then one to carry on with, then new ones.
@@ -5669,6 +5703,298 @@
     const revisionDays = Math.min(30, Math.floor(daysLeft / 4));
     const weeks = Math.max(1, (daysLeft - revisionDays) / 7);
     return { perWeek: Math.ceil(hoursLeft / weeks), revisionDays: revisionDays };
+  }
+
+  // ========================================================================
+  // Planner: what to study on which day
+  // ========================================================================
+  // An item is a topic (or a whole subject) on a day, once or repeating. Whether it is
+  // done is never stored: it comes from the sessions of that day.
+  const MAX_PLAN_ITEMS = 1000;
+  const PLAN_REPEATS = ["none", "daily", "weekly"];
+  const PLAN_DONE_SHARE = 0.8; // A 50 minute session finishes a planned hour.
+
+  function normalizeTimeOfDay(value) {
+    return typeof value === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(value) ? value : "";
+  }
+
+  function normalizePlanItem(raw) {
+    if (!raw || typeof raw !== "object" || !isValidDateString(raw.date)) {
+      return null;
+    }
+    const subject = typeof raw.subject === "string" ? raw.subject.trim() : "";
+    if (subject.length === 0 || subject.length > LIMITS.MAX_SUBJECT_LENGTH) {
+      return null;
+    }
+    const minutes = Math.round(Number(raw.minutes));
+    return {
+      id: typeof raw.id === "string" && raw.id ? raw.id : createUuid(),
+      date: raw.date,
+      until: isValidDateString(raw.until) ? raw.until : null,
+      repeat: PLAN_REPEATS.indexOf(raw.repeat) === -1 ? "none" : raw.repeat,
+      subject: subject,
+      topicId: typeof raw.topicId === "string" && raw.topicId ? raw.topicId : null,
+      minutes: minutes >= 5 && minutes <= 720 ? minutes : 60,
+      time: normalizeTimeOfDay(raw.time),
+    };
+  }
+
+  function normalizePlanner(raw) {
+    const planner = raw && typeof raw === "object" ? raw : {};
+    const reminder = planner.reminder || {};
+    return {
+      items: (Array.isArray(planner.items) ? planner.items : [])
+        .map(normalizePlanItem)
+        .filter(Boolean)
+        .slice(-MAX_PLAN_ITEMS),
+      reminder: { on: reminder.on === true, time: normalizeTimeOfDay(reminder.time) || "19:00" },
+      remindedAt: Number.isFinite(planner.remindedAt) ? planner.remindedAt : 0,
+    };
+  }
+
+  function mergePlanners(current, incoming) {
+    const own = normalizePlanner(current);
+    own.items = mergeById(own.items, normalizePlanner(incoming).items).items;
+    return own;
+  }
+
+  function isPlannedOn(item, date) {
+    if (date < item.date || (item.until !== null && date > item.until)) {
+      return false;
+    }
+    if (item.repeat === "none") {
+      return date === item.date;
+    }
+    return (
+      item.repeat === "daily" ||
+      new Date(date + "T12:00:00").getDay() === new Date(item.date + "T12:00:00").getDay()
+    );
+  }
+
+  // The items of one day with the minutes already studied. Topic items are filled by sessions
+  // on that topic; a whole-subject item takes the subject's other sessions.
+  function getDayPlan(items, date, sessions) {
+    const list = items.filter(function (item) {
+      return isPlannedOn(item, date);
+    });
+    const topicIds = list.map(function (item) {
+      return item.topicId;
+    });
+    const pool = Object.create(null);
+    (Array.isArray(sessions) ? sessions : []).forEach(function (session) {
+      if (session.date === date) {
+        const key =
+          session.topicId && topicIds.indexOf(session.topicId) !== -1
+            ? "topic " + session.topicId
+            : "subject " + session.label.toLowerCase();
+        pool[key] = (pool[key] || 0) + session.durationSeconds / 60;
+      }
+    });
+    return list
+      .map(function (item, index) {
+        const key = item.topicId ? "topic " + item.topicId : "subject " + item.subject.toLowerCase();
+        const doneMinutes = Math.min(item.minutes, pool[key] || 0);
+        pool[key] = (pool[key] || 0) - doneMinutes;
+        return Object.assign({}, item, {
+          doneMinutes: doneMinutes,
+          isDone: doneMinutes >= item.minutes * PLAN_DONE_SHARE,
+          index: index,
+        });
+      })
+      .sort(function (a, b) {
+        return (a.time || "99").localeCompare(b.time || "99") || a.index - b.index;
+      });
+  }
+
+  function addPlanItem(items, input) {
+    const item = normalizePlanItem(input);
+    return item ? items.concat(item).slice(-MAX_PLAN_ITEMS) : items;
+  }
+
+  function updatePlanItem(items, id, patch) {
+    return items.map(function (item) {
+      return item.id === id ? normalizePlanItem(Object.assign({}, item, patch)) || item : item;
+    });
+  }
+
+  // Taking a repeating item off a day ends it there. The days before it stay as they were.
+  function removePlanItem(items, id, date) {
+    return items
+      .map(function (item) {
+        return item.id === id && item.repeat !== "none" && date > item.date
+          ? Object.assign({}, item, { until: addLocalDays(date, -1) })
+          : item;
+      })
+      .filter(function (item) {
+        return item.id !== id || (item.until !== null && item.until < date);
+      });
+  }
+
+  // One-time items of the last seven days that were not done.
+  function getUnfinishedPlan(items, sessions, today) {
+    const missed = [];
+    for (let back = 7; back >= 1; back -= 1) {
+      getDayPlan(items, addLocalDays(today, -back), sessions).forEach(function (item) {
+        if (item.repeat === "none" && !item.isDone) {
+          missed.push(item);
+        }
+      });
+    }
+    return missed;
+  }
+
+  // Fills the free hours of the next seven days: each subject gets its weekly hours, and
+  // inside a subject fading topics come first, then started ones, then the heaviest new ones.
+  function fillPlanWeek(options) {
+    const today = getLocalDateString(new Date(options.nowMs));
+    const map = buildSyllabusMap(options.topics, options.sessions, options.nowMs, options.mockTests, options.labels);
+    const targets = options.labelTargets || {};
+    const hasTargets = options.labels.some(function (label) {
+      return targets[label] > 0;
+    });
+    const plans = [];
+    for (let day = 0; day < 7; day += 1) {
+      plans.push(getDayPlan(options.items, addLocalDays(today, day), options.sessions));
+    }
+    const subjects = map.groups
+      .map(function (group) {
+        const target = hasTargets
+          ? targets[group.subject] || 0
+          : (options.goalMinutes * 7) / map.groups.length;
+        let planned = 0;
+        const plannedIds = Object.create(null);
+        plans.forEach(function (plan) {
+          plan.forEach(function (item) {
+            if (item.subject === group.subject) {
+              planned += item.minutes;
+              plannedIds[item.topicId] = (plannedIds[item.topicId] || 0) + item.minutes;
+            }
+          });
+        });
+        const kind = function (memory) {
+          return memory.state === "fading" ? 0 : memory.state === "fresh" ? 1 : 2;
+        };
+        const queue = group.tiles
+          .map(function (tile) {
+            const memory = tile.memory;
+            const left = memory.coverage >= 1 ? 0 : memory.neededMinutes - memory.studiedMinutes;
+            return {
+              topicId: tile.topic.id,
+              memory: memory,
+              weight: tile.topic.weightage,
+              left: (left === 0 && memory.state === "fading" ? 45 : left) - (plannedIds[tile.topic.id] || 0),
+            };
+          })
+          .filter(function (entry) {
+            return entry.left >= 15;
+          })
+          .sort(function (a, b) {
+            return (
+              kind(a.memory) - kind(b.memory) ||
+              b.memory.urgency - a.memory.urgency ||
+              b.memory.coverage - a.memory.coverage ||
+              b.weight - a.weight
+            );
+          });
+        return { name: group.subject, target: target, left: target - planned, queue: queue };
+      })
+      .filter(function (subject) {
+        return subject.target > 0;
+      });
+
+    let items = options.items;
+    const now = new Date(options.nowMs);
+    for (let day = 0; day < 7; day += 1) {
+      const date = addLocalDays(today, day);
+      const used = plans[day].reduce(function (sum, item) {
+        return sum + item.minutes;
+      }, 0);
+      let free = options.goalMinutes - used;
+      if (day === 0) {
+        const studied = (options.sessions || []).reduce(function (sum, session) {
+          return session.date === today ? sum + session.durationSeconds / 60 : sum;
+        }, 0);
+        // Nobody studies past midnight because an app said so.
+        free = Math.min(free - studied, 23 * 60 - now.getHours() * 60 - now.getMinutes());
+      }
+      const usedToday = Object.create(null);
+      while (free >= 30) {
+        const next = subjects
+          .filter(function (subject) {
+            return subject.left >= 30 && !usedToday[subject.name];
+          })
+          .sort(function (a, b) {
+            return b.left / b.target - a.left / a.target || b.target - a.target;
+          })[0];
+        if (!next) {
+          break;
+        }
+        const topic = next.queue[0] || null;
+        const wanted = Math.min(90, free, next.left, topic ? Math.max(30, topic.left) : 90);
+        const minutes = Math.max(30, Math.floor(wanted / 15) * 15);
+        items = addPlanItem(items, {
+          date: date,
+          subject: next.name,
+          topicId: topic ? topic.topicId : null,
+          minutes: minutes,
+        });
+        usedToday[next.name] = true;
+        next.left -= minutes;
+        free -= minutes;
+        if (topic) {
+          topic.left -= minutes;
+          if (topic.left < 15) {
+            next.queue.shift();
+          }
+        }
+      }
+    }
+    return items;
+  }
+
+  // The latest reminder that is due and was not shown yet, or null. A reminder older than
+  // three hours is dropped: the home screen shows the same things anyway.
+  function getDueReminder(options) {
+    const planner = options.planner;
+    if (!planner.reminder.on) {
+      return null;
+    }
+    const today = getLocalDateString(new Date(options.nowMs));
+    const waiting = getDayPlan(planner.items, today, options.sessions).filter(function (item) {
+      return !item.isDone;
+    });
+    const list = function (names) {
+      const more = names.length - 2;
+      return names.slice(0, 2).join(", ") + (more > 0 ? " and " + more + " more" : "");
+    };
+    const events = waiting
+      .filter(function (item) {
+        return item.time !== "";
+      })
+      .map(function (item) {
+        return { time: item.time, text: "Planned for now: " + options.getName(item) };
+      });
+    if (options.revisionNames.length > 0) {
+      events.push({ time: planner.reminder.time, text: "Time to revise: " + list(options.revisionNames) });
+    } else if (waiting.length > 0) {
+      events.push({ time: planner.reminder.time, text: "Still planned for today: " + list(waiting.map(options.getName)) });
+    }
+    return (
+      events
+        .map(function (event) {
+          return { ms: parseLocalDateTimeMs(today, event.time), text: event.text };
+        })
+        .filter(function (event) {
+          return (
+            event.ms <= options.nowMs &&
+            event.ms > planner.remindedAt &&
+            options.nowMs - event.ms < 3 * 60 * 60 * 1000
+          );
+        })
+        .sort(function (a, b) {
+          return b.ms - a.ms;
+        })[0] || null
+    );
   }
 
   // Is the syllabus on course to be finished before the revision weeks begin?
@@ -6240,6 +6566,16 @@
     buildSyllabusMap: buildSyllabusMap,
     pickNextTopics: pickNextTopics,
     getSyllabusPace: getSyllabusPace,
+    normalizePlanner: normalizePlanner,
+    isPlannedOn: isPlannedOn,
+    getDayPlan: getDayPlan,
+    getTopicsToRevise: getTopicsToRevise,
+    addPlanItem: addPlanItem,
+    updatePlanItem: updatePlanItem,
+    removePlanItem: removePlanItem,
+    getUnfinishedPlan: getUnfinishedPlan,
+    fillPlanWeek: fillPlanWeek,
+    getDueReminder: getDueReminder,
     setTopicHours: setTopicHours,
     formatPercent: formatPercent,
     addSequenceBlock: addSequenceBlock,

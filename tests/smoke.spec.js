@@ -438,8 +438,8 @@ test.describe("Pass 1: Exam-Aware Focus Loop (desktop 1440x900 & mobile 390x844)
 
     // The map offers a revision planned for today before its own suggestions
     await page.locator('[data-nav="map"]').first().click();
-    await expect(page.locator(".map-next-btn").first()).toContainText("Deadlocks and Bankers algorithm");
-    await expect(page.locator(".map-next-btn").first()).toContainText("You planned to revise this");
+    await expect(page.locator(".plan-row").first()).toContainText("Deadlocks and Bankers algorithm");
+    await expect(page.locator(".plan-row").first()).toContainText("You planned to revise this");
     await page.locator('[data-nav="focus"]').first().click();
 
     // Auto-plan builds backlog sequence with valid arrow states
@@ -572,7 +572,7 @@ test("nav tabs show Map/Timer/Progress/Profile and Syllabus tracker persists add
   // Switch to Syllabus tab
   await page.locator('.top-nav-links [data-nav="map"]').click();
   await page.goto("/?view=syllabus");
-  await expect(page.locator("#syllabus-heading")).toHaveText("Syllabus");
+  await expect(page.locator("#syllabus-heading")).toHaveText("Subjects and topics");
   await expect(page.locator("#syllabus-coverage-summary")).toHaveText("0 / 0 covered · 0%");
 
   // Add two topics under General
@@ -737,7 +737,7 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
       await expect(page.locator("#map-root .map-tile-name", { hasText: "Inflation & Jobs" })).toBeVisible();
     }
     await target.click();
-    await page.locator(".map-side .btn-primary").click();
+    await page.getByRole("button", { name: "Study this now" }).click();
     await expect(page.locator("body")).toHaveAttribute("data-view", "focus");
     await page.clock.runFor(12 * 60000);
     await expect(page.locator("#timer-status-text")).toHaveText("Inflation & Jobs");
@@ -781,8 +781,6 @@ test("a topic chosen on the timer, or in an offline log, lights up on the map", 
   await page.locator("#finish-timer-button").click();
   await page.locator("#block-complete-done-button").click();
   await expect(page.locator("#map-root .map-tile", { hasText: "Courts & Writs" })).toHaveAttribute("data-memory", "fresh");
-  await expect(page.locator(".map-next-btn").first()).toBeVisible();
-
   await page.locator('.top-nav-links [data-nav="insights"]').click();
   await page.locator('[data-insights-tab="log"]').click();
   await page.locator("#log-session-button").click();
@@ -912,7 +910,7 @@ for (const width of [1280, 360]) {
 
     // The topic editor agrees with Progress.
     await page.locator('[data-nav="map"]:visible').click();
-    await page.getByRole("button", { name: "Edit topics" }).click();
+    await page.getByRole("button", { name: "Edit subjects" }).click();
     await expect(page.locator("#syllabus-coverage-summary")).toHaveText("0 / 50 covered · 0%");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.locator("#syllabus-back-btn").click();
@@ -947,8 +945,8 @@ for (const width of [1280, 360]) {
     await page.waitForTimeout(200);
 
     await page.reload();
-    await expect(page.locator(".map-next-btn").first()).toContainText("Courts & Writs");
-    await expect(page.locator(".map-next-btn").first()).toContainText("Wrong in a mock, study it again");
+    await expect(page.locator(".plan-row").first()).toContainText("Courts & Writs");
+    await expect(page.locator(".plan-row").first()).toContainText("Wrong in a mock, study it again");
 
     expect(errors).toEqual([]);
   });
@@ -1343,7 +1341,7 @@ test("a topic fills with hours, can be finished by hand, and its hours can be ch
   await expect(page.locator(".map-side")).toContainText("25 min of 8 hours done.");
 
   await page.getByRole("button", { name: "Close", exact: true }).click();
-  await page.getByRole("button", { name: "Edit topics" }).click();
+  await page.getByRole("button", { name: "Edit subjects" }).click();
   await page.locator(".syllabus-topic-info", { hasText: "Courts & Writs" }).click();
   await page.getByLabel("Hours needed for Courts & Writs").fill("5");
   await page.getByLabel("Hours needed for Courts & Writs").press("Tab");
@@ -1354,4 +1352,159 @@ test("a topic fills with hours, can be finished by hand, and its hours can be ch
   await page.getByRole("button", { name: "I’ve finished this topic" }).click();
   expect(await tile.evaluate((node) => node.style.getPropertyValue("--covered"))).toBe("100%");
   await expect(page.locator(".map-row", { hasText: "Polity" }).locator(".map-count")).toHaveText("5 of 63h");
+});
+
+for (const width of [1280, 360]) {
+  test(`planner (${width}px): plan topics for a day, change one, study it, and see it done`, async ({ page }) => {
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.setViewportSize({ width, height: 800 });
+    await page.clock.install({ time: new Date("2027-01-20T10:00:00") });
+    await page.goto("/");
+    await page.locator("#map-begin").click();
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    const rows = page.locator(".plan-row");
+    const days = page.locator(".plan-box .plan-day");
+    await expect(page.locator(".plan-box")).toContainText("Nothing planned for today yet.");
+
+    // Pick a topic and a whole subject for today, and a topic for tomorrow.
+    await page.getByRole("button", { name: "Choose topics" }).click();
+    await expect(page.locator("#map-heading")).toHaveText("Plan today");
+    await page.locator("#map-root .map-tile", { hasText: "Courts & Writs" }).click();
+    await page.locator(".map-subject-btn", { hasText: "Geography" }).click();
+    await expect(page.locator(".map-side-title")).toHaveText("2 planned");
+    await page.locator(".plan-day").nth(1).click();
+    await expect(page.locator("#map-heading")).toHaveText("Plan Thursday");
+    await page.locator("#map-root .map-tile", { hasText: "Climate Change" }).click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await expect(rows).toHaveCount(1);
+    await days.first().click();
+    await expect(rows).toHaveCount(2);
+
+    // Change the length and the time of one, and let the other repeat every day.
+    await rows.first().locator(".plan-words").click();
+    await page.locator(".plan-editor").getByLabel("Time").fill("18:30");
+    await page.locator(".plan-editor").getByLabel("Min").fill("30");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(rows.first()).toContainText("6:30 pm, Polity, 30m");
+    await rows.nth(1).locator(".plan-words").click();
+    await page.getByRole("button", { name: "Daily" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByRole("button", { name: "Next week" }).click();
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText("Geography");
+    await page.waitForTimeout(200);
+    await page.reload();
+    await expect(rows).toHaveCount(2);
+
+    // Studying it marks it done. Nothing has to be ticked by hand.
+    await page.getByRole("button", { name: "Start Courts & Writs" }).click();
+    await expect(page.locator("#timer-status-text")).toHaveText("Courts & Writs");
+    await page.clock.runFor(26 * 60000);
+    await page.locator("#primary-timer-button").click();
+    await page.locator("#finish-timer-button").click();
+    await page.locator("#block-complete-done-button").click();
+    const done = rows.filter({ hasText: "Courts & Writs" });
+    await expect(done).toContainText("30m, done");
+    await expect(done.locator(".plan-start")).toHaveCount(0);
+
+    // Removing can be undone.
+    await done.locator(".plan-words").click();
+    await page.getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(done).toHaveCount(0);
+    await page.locator("#toast-undo-button").click();
+    await expect(done).toHaveCount(1);
+
+    // The app can fill the empty days, and Undo takes that back too.
+    await page.getByRole("button", { name: "Plan my week for me" }).click();
+    await days.nth(3).click();
+    expect(await rows.count()).toBeGreaterThanOrEqual(3);
+    expect(errors).toEqual([]);
+  });
+
+  test(`subjects (${width}px): add, rename and remove one from the map`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/");
+    await page.locator("#map-begin").click();
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await page.getByRole("button", { name: "Edit subjects" }).click();
+    await page.locator("#syllabus-new-subject").fill("Sociology");
+    await page.locator(".syllabus-subject-form button").click();
+    await page.locator("#syllabus-topic-input").fill("Karl Marx");
+    await page.locator("#syllabus-add-btn").click();
+
+    // A new name keeps the topics, the hours and the plan.
+    await page.evaluate(() => {
+      const topic = state.topics.find((item) => item.name === "Courts & Writs");
+      state.sessions.push({ id: "s1", label: "Polity", topicId: topic.id, date: Core.getLocalDateString(new Date()), createdAt: Date.now(), durationSeconds: 7200, mode: "learn", note: "" });
+      savePlanner({ items: Core.addPlanItem([], { date: Core.getLocalDateString(new Date()), subject: "Polity", topicId: topic.id, minutes: 300 }) });
+    });
+    await page.getByRole("button", { name: "Edit Polity" }).click();
+    await page.getByLabel("Name of Polity").fill("Economy");
+    await page.getByRole("button", { name: "Rename" }).click();
+    await expect(page.locator(".syllabus-subject-editor .is-error")).toContainText("already");
+    await page.getByLabel("Name of Polity").fill("Constitution");
+    await page.getByRole("button", { name: "Rename" }).click();
+    await expect(page.getByRole("button", { name: "Edit Polity" })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.waitForTimeout(200);
+    await page.locator("#syllabus-back-btn").click();
+    const row = (name) => page.locator(".map-row", { hasText: name });
+    await expect(row("Constitution").first().locator(".map-tile")).toHaveCount(8);
+    await expect(row("Constitution").first().locator(".map-count")).toHaveText("2 of 66h");
+    await expect(row("Sociology").locator(".map-tile")).toHaveCount(1);
+    await expect(page.locator(".plan-row").first()).toContainText("Constitution, 2h of 5h");
+
+    // Removing takes it off the map, and Undo brings it back whole.
+    await page.getByRole("button", { name: "Edit subjects" }).click();
+    await page.getByRole("button", { name: "Edit Sociology" }).click();
+    await page.getByRole("button", { name: "Remove subject" }).click();
+    await expect(page.getByRole("button", { name: "Edit Sociology" })).toHaveCount(0);
+    await page.locator("#toast-undo-button").click();
+    await expect(page.getByRole("button", { name: "Edit Sociology" })).toHaveCount(1);
+    await page.waitForTimeout(200);
+    await page.reload();
+    await expect(row("Sociology").locator(".map-tile")).toHaveCount(1);
+  });
+}
+
+test("reminder: set from the map, shown once at its time, never while studying", async ({ page, context }) => {
+  await context.grantPermissions(["notifications"]);
+  await page.clock.install({ time: new Date("2027-01-20T18:00:00") });
+  await page.goto("/");
+  await page.locator("#map-begin").click();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.evaluate(() => {
+    const topic = state.topics.find((item) => item.name === "Courts & Writs");
+    const at = Date.now() - 10 * 86400000;
+    state.sessions.push({ id: "s1", label: "Polity", topicId: topic.id, date: Core.getLocalDateString(new Date(at)), createdAt: at, durationSeconds: 3600, mode: "learn", note: "" });
+    renderAll();
+  });
+  await expect(page.locator(".plan-box")).toContainText("Time to revise");
+  await page.getByRole("button", { name: "Remind me every day" }).click();
+  await expect(page.locator("#toast-message")).toContainText("Reminder set for");
+  await page.locator('.top-nav-links [data-nav="settings"]').click();
+  await expect(page.locator("#reminder-toggle")).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator("#reminder-calendar")).toHaveAttribute("href", /RRULE/);
+  await page.locator("#reminder-time").fill("18:30");
+  await page.locator("#reminder-time").press("Tab");
+
+  await page.clock.runFor(29 * 60000);
+  await expect(page.locator("#toast")).toBeHidden();
+  await page.clock.runFor(100000);
+  expect(await page.evaluate(() => state.planner.remindedAt)).toBeGreaterThan(new Date("2027-01-20T18:29:00").getTime());
+  expect(await page.locator("#toast-message").textContent()).toBe("Time to revise: Courts & Writs");
+  const shownAt = await page.evaluate(() => state.planner.remindedAt);
+  await page.clock.runFor(10 * 60000);
+  expect(await page.evaluate(() => state.planner.remindedAt)).toBe(shownAt);
+
+  // While the timer runs it stays quiet.
+  await page.evaluate(() => {
+    savePlanner({ remindedAt: 0 });
+    switchView("focus");
+  });
+  await page.locator("#primary-timer-button").click();
+  await page.clock.runFor(5 * 60000);
+  expect(await page.evaluate(() => state.planner.remindedAt)).toBe(0);
 });

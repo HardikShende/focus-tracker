@@ -379,6 +379,7 @@
         soundEnabled: DFTCore.normalizeSoundEnabled(rawSoundEnabled),
         audioPrefs: DFTCore.normalizeAudioPrefs(rawAudioPrefs),
         clockScale: DFTCore.normalizeClockScale(safeReadLocalJson(keys.CLOCK_SCALE)),
+        planner: DFTCore.normalizePlanner(safeReadLocalJson(keys.PLANNER)),
         mockTests: normalizeMockTestsList(rawMockTests),
         revisionQueue: normalizeRevisionList(rawRevisionQueue),
         exam: DFTCore.normalizeExam(rawExam),
@@ -571,6 +572,7 @@
         soundEnabled: soundEnabled,
         audioPrefs: audioPrefs,
         clockScale: DFTCore.normalizeClockScale(settingsMap.clockScale),
+        planner: DFTCore.normalizePlanner(settingsMap.planner),
         mockTests: mockTests,
         revisionQueue: revisionQueue,
         topics: topics,
@@ -682,6 +684,7 @@
               soundEnabled: true,
               audioPrefs: DFTCore.normalizeAudioPrefs(null),
               clockScale: DFTCore.normalizeClockScale(null),
+              planner: DFTCore.normalizePlanner(null),
               mockTests: [],
               revisionQueue: [],
               topics: [],
@@ -760,6 +763,7 @@
             soundEnabled: fallbackSettings.soundEnabled,
             audioPrefs: fallbackSettings.audioPrefs,
             clockScale: fallbackSettings.clockScale,
+            planner: fallbackSettings.planner,
             mockTests: fallbackSettings.mockTests,
             revisionQueue: fallbackSettings.revisionQueue,
             topics: fallbackTopics,
@@ -825,6 +829,7 @@
             soundEnabled: true,
             audioPrefs: DFTCore.normalizeAudioPrefs(null),
             clockScale: DFTCore.normalizeClockScale(null),
+            planner: DFTCore.normalizePlanner(null),
             mockTests: [],
             revisionQueue: [],
             topics: [],
@@ -1001,6 +1006,7 @@
           soundEnabled: true,
           audioPrefs: DFTCore.normalizeAudioPrefs(null),
           clockScale: DFTCore.normalizeClockScale(null),
+          planner: DFTCore.normalizePlanner(null),
           mockTests: [],
           revisionQueue: [],
           activePackId: null,
@@ -1047,6 +1053,7 @@
           soundEnabled: DFTCore.normalizeSoundEnabled(map.soundEnabled),
           audioPrefs: DFTCore.normalizeAudioPrefs(map.audioPrefs),
           clockScale: DFTCore.normalizeClockScale(map.clockScale),
+          planner: DFTCore.normalizePlanner(map.planner),
           mockTests: normalizeMockTestsList(map.mockTests),
           revisionQueue: normalizeRevisionList(map.revisionQueue),
           exam: DFTCore.normalizeExam(map.exam),
@@ -1083,6 +1090,7 @@
           soundEnabled: fallbackSettings.soundEnabled,
           audioPrefs: fallbackSettings.audioPrefs,
           clockScale: fallbackSettings.clockScale,
+          planner: fallbackSettings.planner,
           mockTests: fallbackSettings.mockTests,
           revisionQueue: fallbackSettings.revisionQueue,
           exam: fallbackSettings.exam,
@@ -1115,6 +1123,7 @@
         soundEnabled: fallbackSettings.soundEnabled,
         audioPrefs: fallbackSettings.audioPrefs,
         clockScale: fallbackSettings.clockScale,
+        planner: fallbackSettings.planner,
         mockTests: fallbackSettings.mockTests,
         revisionQueue: fallbackSettings.revisionQueue,
         exam: fallbackSettings.exam,
@@ -1169,6 +1178,9 @@
       }
       if (key === "clockScale") {
         return safeWriteLocalJson(keys.CLOCK_SCALE, DFTCore.normalizeClockScale(value));
+      }
+      if (key === "planner") {
+        return safeWriteLocalJson(keys.PLANNER, DFTCore.normalizePlanner(value));
       }
       if (key === "audioPrefs") {
         return safeWriteLocalJson(keys.AUDIO_PREFS, DFTCore.normalizeAudioPrefs(value));
@@ -1514,6 +1526,9 @@
             value: normalizeRevisionList(payload.revisionQueue),
           });
         }
+        if (payload.planner !== undefined) {
+          settingsStore.put({ key: "planner", value: DFTCore.normalizePlanner(payload.planner) });
+        }
         if (payload.sequenceSteps !== undefined) {
           settingsStore.put({
             key: "sequenceSteps",
@@ -1636,6 +1651,9 @@
       }
       if (payload.revisionQueue !== undefined) {
         safeWriteLocalJson(keys.REVISION_QUEUE, normalizeRevisionList(payload.revisionQueue));
+      }
+      if (payload.planner !== undefined) {
+        safeWriteLocalJson(keys.PLANNER, DFTCore.normalizePlanner(payload.planner));
       }
       if (payload.sequenceSteps !== undefined) {
         safeWriteLocalJson(

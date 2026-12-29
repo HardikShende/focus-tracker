@@ -8,7 +8,7 @@ Live app: **https://cadencelog.vercel.app**
 
 ## Key Features
 
-- **Map:** one tile per syllabus topic. A tile fills with colour as you put in the hours a topic needs, and fades with time. The map suggests what to study next. You can share what you studied as an image.
+- **Map:** one tile per syllabus topic. A tile fills with colour as you put in the hours a topic needs, and fades with time. Beside it is your own plan: pick topics or whole subjects for any day, once or repeating, or let the app fill the week from your weekly hours. Topics you are starting to forget are listed under it, with an optional daily reminder that works while the app is open. Subjects and topics can be added, renamed and removed. You can share what you studied as an image.
 - **Timer:** a Stopwatch or Pomodoro in a box that wears the subject's colour, with an adjustable size and a full-screen mode. A Pomodoro can be any sequence of study and break blocks. Time comes from the wall clock, so it survives pauses and reloads.
 - **Progress:** whether you will finish the syllabus before the exam, which topics to fix first, the last 7 days by subject, and every day as a dot. Tap a day to see what you did.
 - **Mocks and revision:** log a score and the topics you got wrong. Those topics dim on the map until you study them again.

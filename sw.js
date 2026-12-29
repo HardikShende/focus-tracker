@@ -1,6 +1,6 @@
 // Service Worker for Paperlamp
 // Bump CACHE_NAME whenever any app-shell asset changes so old caches are removed.
-const CACHE_NAME = "dft-shell-v62";
+const CACHE_NAME = "dft-shell-v63";
 
 const APP_SHELL_CORE = [
   "/",
@@ -136,6 +136,16 @@ self.addEventListener("fetch", function (event) {
         }
         return networkResponse;
       });
+    })
+  );
+});
+
+// Tapping a reminder opens the app, or brings its open tab to the front.
+self.addEventListener("notificationclick", function (event) {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(function (windows) {
+      return windows.length > 0 ? windows[0].focus() : self.clients.openWindow("/");
     })
   );
 });

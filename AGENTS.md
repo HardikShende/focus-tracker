@@ -18,14 +18,18 @@ Paperlamp (formerly Cadence) is a vanilla JavaScript syllabus map, focus timer a
 Use plain, descriptive JavaScript and short focused functions. Keep user-provided text out of `innerHTML`; build elements and assign `textContent` instead. Preserve existing features unless the task asks to change them.
 
 ## Direction: UPSC Prelims (v3)
-The app is being rebuilt for UPSC Prelims aspirants. The home screen is the syllabus map: one tile per topic that fills up with the hours studied and fades with time.
-- Memory, suggestions and pace are pure functions in `core.js` (`getTopicMemory`, `buildSyllabusMap`, `pickNextTopics`, `getSyllabusPace`). The screen is `renderMap` in `syllabus.js`.
+The app is being rebuilt for UPSC Prelims aspirants. The home screen is the syllabus map with today's plan beside it: one tile per topic that fills up with the hours studied and fades with time.
+- Memory, suggestions and pace are pure functions in `core.js` (`getTopicMemory`, `buildSyllabusMap`, `getTopicsToRevise`, `getSyllabusPace`). The screen is `renderMap` in `syllabus.js`.
+- The map's right side is the student's own plan (`fillDay` in `syllabus.js`): seven days, the topics planned for the chosen day, then "Time to revise" (`getTopicsToRevise`). The app adds to the plan only when "Plan my week for me" is tapped (`fillPlanWeek`), and Undo takes it back.
+- The plan is the `planner` setting: `items` (a topic or a whole subject on a day, once, daily or weekly), `reminder` and `remindedAt`. Whether an item is done is never stored; `getDayPlan` works it out from that day's sessions. Change it only through `savePlanner`.
+- Reminders (`checkReminder`) need the app open in some tab, because there is no server. Say so wherever they are offered. They never interrupt a running session.
+- Subjects are added, renamed and removed under "Edit subjects" on the map. Removing one hides its topics and keeps its sessions.
 - The timer has two modes: Stopwatch and Pomodoro. A countdown is a Pomodoro with one round. Pomodoro is stored as `sequence` in code and saved data; keep that key.
 - Every page follows the map: same left and right edge (1280px wide, 32px padding), a wide left side with a 300px right side, one big number on top, 4px corners, no cards. Text is 12, 14, 16, 22 or the big number. A browser test checks this.
 - `#timer-ring-shell` is the clock: one big map tile in the subject's colour that holds the time and nothing else, and fills as you study. All words and buttons sit outside it, and it must not move when Start is pressed. When a session ends it lights up fully. `--clock-scale` (saved as `clockScale`, 70 to 140) resizes it.
 - `#topic-tiles` under the clock is that subject's row of the map (`renderTopicTiles`). Tapping a tile picks the topic; on phones it opens the picker.
 - Profile shows weekly hours as bars you drag (`createHoursBar`), saved in `labelTargets`. Switches are "On"/"Off" tiles.
-- `#subject-popover` is the one place to pick subject, topic, Learn/Revise/Practice and a note. Nothing else goes on the idle timer: no suggestions, no offline logging, no countdown.
+- `#subject-popover` is the one place to pick subject, topic, Learn/Revise/Practice and a note. Nothing else goes on the idle timer: no suggestions, no plan, no offline logging, no countdown.
 - UPSC Prelims is the only exam on offer. `exam-packs.js` still holds other packs for old data, but nothing in the interface may offer them.
 - Background sound is removed for now. The saved `audioPrefs` setting stays so old backups still load.
 - `state.timerMode` is only what the student picked. What is running decides the rest (`getActiveTimerMode`), so never set it from a session or break.

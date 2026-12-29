@@ -824,6 +824,15 @@
               </button>
             </div>
             <div class="setting-row setting-row-inline">
+              <label class="setting-label" id="reminder-label" for="reminder-time">Reminder</label>
+              <div class="reminder-controls">
+                <input type="time" id="reminder-time" class="reminder-time" value="19:00">
+                <button type="button" id="reminder-toggle" class="toggle-switch" role="switch" aria-checked="false" aria-labelledby="reminder-label"></button>
+              </div>
+            </div>
+            <p id="reminder-hint" class="setting-hint" hidden></p>
+            <a id="reminder-calendar" class="btn-link" target="_blank" rel="noopener noreferrer" hidden>Add to Google Calendar</a>
+            <div class="setting-row setting-row-inline">
               <div class="setting-copy">
                 <span class="setting-label" id="sound-enabled-label">Sound when a round ends</span>
               </div>
