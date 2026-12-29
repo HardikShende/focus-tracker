@@ -18,21 +18,26 @@ Paperlamp (formerly Cadence) is a vanilla JavaScript syllabus map, focus timer a
 Use plain, descriptive JavaScript and short focused functions. Keep user-provided text out of `innerHTML`; build elements and assign `textContent` instead. Preserve existing features unless the task asks to change them.
 
 ## Direction: UPSC Prelims (v3)
-The app is being rebuilt for UPSC Prelims aspirants. The home screen is the syllabus map: one tile per topic that lights up when studied and fades with time.
+The app is being rebuilt for UPSC Prelims aspirants. The home screen is the syllabus map: one tile per topic that fills up with the hours studied and fades with time.
 - Memory, suggestions and pace are pure functions in `core.js` (`getTopicMemory`, `buildSyllabusMap`, `pickNextTopics`, `getSyllabusPace`). The screen is `renderMap` in `syllabus.js`.
 - The timer has two modes: Stopwatch and Pomodoro. A countdown is a Pomodoro with one round. Pomodoro is stored as `sequence` in code and saved data; keep that key.
-- `#timer-ring-shell` is a faint box in the subject's colour that holds the time and nothing else, and fills as you study. All words and buttons sit outside it, and it must not move when Start is pressed. `--clock-scale` (saved as `clockScale`, 70 to 140) resizes it.
+- Every page follows the map: same left and right edge (1280px wide, 32px padding), a wide left side with a 300px right side, one big number on top, 4px corners, no cards. Text is 12, 14, 16, 22 or the big number. A browser test checks this.
+- `#timer-ring-shell` is the clock: one big map tile in the subject's colour that holds the time and nothing else, and fills as you study. All words and buttons sit outside it, and it must not move when Start is pressed. When a session ends it lights up fully. `--clock-scale` (saved as `clockScale`, 70 to 140) resizes it.
+- `#topic-tiles` under the clock is that subject's row of the map (`renderTopicTiles`). Tapping a tile picks the topic; on phones it opens the picker.
+- Profile shows weekly hours as bars you drag (`createHoursBar`), saved in `labelTargets`. Switches are "On"/"Off" tiles.
 - `#subject-popover` is the one place to pick subject, topic, Learn/Revise/Practice and a note. Nothing else goes on the idle timer: no suggestions, no offline logging, no countdown.
 - UPSC Prelims is the only exam on offer. `exam-packs.js` still holds other packs for old data, but nothing in the interface may offer them.
 - Background sound is removed for now. The saved `audioPrefs` setting stays so old backups still load.
 - `state.timerMode` is only what the student picked. What is running decides the rest (`getActiveTimerMode`), so never set it from a session or break.
 - A Pomodoro in progress is saved as `sequenceRun`; change it only through `setSequenceRun`. Each step starts when the one before it ended, not when the app noticed, so rounds that end during sleep or a closed tab are counted once.
+- While running, the timer shows the topic, the time, small round marks and Pause. Finish and Discard appear when paused. The round caption stays for screen readers only.
 - Open tabs share one timer: after a "timer" sync a tab shows what is stored. Timed session ids come from the start time, so two tabs cannot save the same session twice.
-- Rounds are blocks with no buttons on them. Tapping one makes the clock and pickers edit it; with nothing selected they edit every round.
-- Progress opens with `getCoverageForecast` in `core.js`: topics started, and whether the current pace finishes before the revision weeks. Then what to fix first, the last 7 days, and every day. Tapping a day in either chart opens `renderDayDetail`.
+- A Pomodoro is any list of study and break blocks. With nothing selected, the Study, Break and Rounds numbers shape all of it; tapping a block swaps them for that block's minutes and type. Plus adds one block after the selected one. Changes go through `setPomodoroSteps`; the list logic is in `core.js` (`addSequenceBlock`, `setSequenceRounds`, `setSequenceBreaks`, `setSequenceStepType`).
+- A topic is covered by hours, never by one session: `getTopicMemory` returns `coverage` (hours studied out of hours needed) and `strength` (how well it is remembered). A tile fills with coverage and fades with strength. Hours needed are twice the topic's weight, an estimate, unless the student sets `targetMinutes`. A topic marked as known counts as covered. A day under 10 minutes adds hours but does not refresh the topic.
+- Progress opens with `getCoverageForecast` in `core.js`: the share of the syllabus covered, in hours, and whether the current pace finishes before the revision weeks. Then what to fix first, the last 7 days, and every day. Tapping a day in either chart opens `renderDayDetail`.
 - Colour: the interface is ink on paper with no accent colour. The only colours are the eight subject colours (`--ink-*`, read as `--tile`), soft in both themes, always with the subject's name nearby.
 - Mocks store the topics answered wrong in `weakTopicIds`. `getTopicMemory` dims those topics until they are studied again.
-- The share image is the map, drawn by `renderMapShareCanvas` in `app.js`. Its printed address is `SHARE_ADDRESS` in `core.js`.
+- The share image says how long you studied (today or the last 7 days), which subjects and which topics. Its content is `buildShareCard` in `core.js`, drawn by `renderShareCanvas` in `app.js`. No web address on it.
 - Topic history comes from sessions that carry a `topicId`. Do not store a second copy of it.
 - `officialExamDate` in `exam-packs.js` may only hold a date the exam body has announced.
 - `/?view=focus` (or `syllabus`, `insights`, `settings`) opens a view directly.

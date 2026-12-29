@@ -8,8 +8,8 @@ Live app: **https://cadencelog.vercel.app**
 
 ## Key Features
 
-- **Map:** one tile per syllabus topic. A tile lights up when you study it and fades with time. The map suggests what to study next and can be shared as an image.
-- **Timer:** a Stopwatch or Pomodoro in a box that wears the subject's colour, with an adjustable size and a full-screen mode. Every Pomodoro round and break can be edited. Time comes from the wall clock, so it survives pauses and reloads.
+- **Map:** one tile per syllabus topic. A tile fills with colour as you put in the hours a topic needs, and fades with time. The map suggests what to study next. You can share what you studied as an image.
+- **Timer:** a Stopwatch or Pomodoro in a box that wears the subject's colour, with an adjustable size and a full-screen mode. A Pomodoro can be any sequence of study and break blocks. Time comes from the wall clock, so it survives pauses and reloads.
 - **Progress:** whether you will finish the syllabus before the exam, which topics to fix first, the last 7 days by subject, and every day as a dot. Tap a day to see what you did.
 - **Mocks and revision:** log a score and the topics you got wrong. Those topics dim on the map until you study them again.
 - **Study log:** timed and offline sessions are kept apart. Timed sessions cannot be edited.
@@ -41,7 +41,7 @@ Shortcuts: `Space` start or pause, `F` full screen, `?` all shortcuts.
 ├── style.css                   # Responsive dark/light theme tokens and layout
 ├── core.js                     # Pure timer, date, validation, stats, CSV, and backup logic (no DOM)
 ├── storage.js                  # IndexedDB persistence, legacy localStorage migration, and fallback
-├── app.js                      # UI state, rendering, timer loop, audio, Wake Lock, Canvas ticket, SW registration
+├── app.js                      # UI state, rendering, timer loop, audio, Wake Lock, SW registration
 ├── sw.js                       # Service Worker for app-shell and static-asset caching
 ├── manifest.webmanifest        # PWA web app manifest (root scope)
 ├── vercel.json                 # Hosting headers for sw.js and manifest.webmanifest

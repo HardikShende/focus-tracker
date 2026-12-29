@@ -249,6 +249,8 @@
               </div>
             </div>
 
+            <!-- The clock is one big map tile. Under it, the tiles of the subject you picked. -->
+            <div class="focus-clock">
             <!-- The coloured box holds the time and nothing else. It fills as you study. -->
             <div id="timer-ring-shell" class="timer-display-shell" data-state="idle">
               <div class="clock-row">
@@ -259,8 +261,6 @@
                   class="timer-display tabular-nums"
                   aria-live="off"
                   aria-label="Change minutes"
-                  aria-haspopup="dialog"
-                  aria-expanded="false"
                   disabled
                 >00:00</button>
                 <button type="button" id="minutes-plus" class="minutes-btn" aria-label="More minutes" hidden>+</button>
@@ -271,6 +271,10 @@
               </div>
               <span id="timer-ring-meta" class="timer-ring-meta tabular-nums">Today · 0 / 1h</span>
             </div>
+            <div id="topic-tiles" class="map-tiles topic-tiles" role="group" aria-label="Topics in this subject" hidden></div>
+            </div>
+
+            <div class="focus-controls">
             <p id="sequence-step-indicator" class="sequence-step-indicator tabular-nums" aria-live="polite" hidden></p>
 
             <!-- Pomodoro: one block per round. Tap a block and the clock above edits it. -->
@@ -278,21 +282,32 @@
 
             <!-- Centered controls below the timer -->
             <div class="focus-below-ring">
-              <!-- Quick setups, or actions for the block that is selected -->
+              <!-- Nothing selected: these three numbers shape every round. Block selected: they shape that block. -->
               <div id="sequence-builder" class="pomodoro-actions" role="group" aria-label="Pomodoro setup" hidden>
-                <div id="pomodoro-presets" class="pomodoro-row">
-                  <button type="button" class="pomodoro-action" data-seq-preset="50-0-1">50 × 1</button>
-                  <button type="button" class="pomodoro-action" data-seq-preset="25-5-4">25 × 4</button>
-                  <button type="button" class="pomodoro-action" data-seq-preset="50-10-2">50 × 2</button>
-                  <button type="button" id="sequence-auto-plan-btn" class="pomodoro-action">Plan for me</button>
+                <div id="pomodoro-presets">
+                  <div class="pomodoro-fields">
+                    <label class="pomodoro-field">Study<input type="number" id="pomodoro-study" inputmode="numeric" min="1" max="240" placeholder="–" aria-label="Study minutes"></label>
+                    <label class="pomodoro-field">Break<input type="number" id="pomodoro-break" inputmode="numeric" min="0" max="240" placeholder="–" aria-label="Break minutes"></label>
+                    <label class="pomodoro-field">Rounds<input type="number" id="pomodoro-rounds" inputmode="numeric" min="1" max="12"></label>
+                  </div>
+                  <div class="pomodoro-row">
+                    <button type="button" class="pomodoro-action" data-seq-preset="25-5-4">25 × 4</button>
+                    <button type="button" class="pomodoro-action" data-seq-preset="50-10-2">50 × 2</button>
+                    <button type="button" id="sequence-auto-plan-btn" class="pomodoro-action">Plan for me</button>
+                  </div>
                 </div>
-                <div id="pomodoro-edit" class="pomodoro-row" hidden>
-                  <button type="button" id="round-earlier" class="pomodoro-action">Earlier</button>
-                  <button type="button" id="round-later" class="pomodoro-action">Later</button>
-                  <button type="button" id="round-add-break" class="pomodoro-action">Add break</button>
-                  <button type="button" id="break-all" class="pomodoro-action">Use for all breaks</button>
-                  <button type="button" id="round-remove" class="pomodoro-action">Remove</button>
-                  <button type="button" id="round-done" class="pomodoro-action">Done</button>
+                <div id="pomodoro-edit" hidden>
+                  <div class="pomodoro-fields">
+                    <label class="pomodoro-field">Min<input type="number" id="block-minutes" inputmode="numeric" min="1" max="240" aria-label="Minutes in this block"></label>
+                    <button type="button" class="pomodoro-type" data-block-type="study">Study</button>
+                    <button type="button" class="pomodoro-type" data-block-type="break">Break</button>
+                  </div>
+                  <div class="pomodoro-row">
+                    <button type="button" id="round-earlier" class="pomodoro-action">Earlier</button>
+                    <button type="button" id="round-later" class="pomodoro-action">Later</button>
+                    <button type="button" id="round-remove" class="pomodoro-action">Remove</button>
+                    <button type="button" id="round-done" class="pomodoro-action">Done</button>
+                  </div>
                 </div>
               </div>
 
@@ -424,6 +439,7 @@
                 Break over
               </p>
             </div>
+            </div>
           </div>
         </div>
       </section>
@@ -448,30 +464,15 @@
            ================================================================ -->
       <section id="view-insights" class="view view-insights" aria-labelledby="insights-heading" hidden>
         <div class="view-inner view-inner-wide">
-          <header class="view-header insights-view-header">
-            <div class="insights-title-cluster">
-              <h1 id="insights-heading" class="view-title">Progress</h1>
-            </div>
-            <button
-              type="button"
-              id="insights-share-ticket-button"
-              class="btn btn-secondary btn-compact share-ticket-btn"
-              hidden
-            >
-              <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"></path>
-                <polyline points="16 6 12 2 8 6"></polyline>
-                <line x1="12" y1="2" x2="12" y2="15"></line>
-              </svg>
-              <span>Share</span>
-            </button>
-          </header>
-
+          <h1 id="insights-heading" class="visually-hidden">Progress</h1>
+          <div class="insights-bar">
           <!-- Insights Sub-Tabs (Overview | Revisions & Mocks | Study Log) -->
           <div id="insights-subtabs" class="insights-subtabs" role="tablist" aria-label="Insights sections">
             <button type="button" class="mode-tab-btn insights-tab-btn" data-insights-tab="overview" role="tab" aria-selected="true" aria-controls="insights-tab-overview">Overview</button>
             <button type="button" class="mode-tab-btn insights-tab-btn" data-insights-tab="revisions" role="tab" aria-selected="false" aria-controls="insights-tab-revisions">Mocks &amp; revision</button>
             <button type="button" class="mode-tab-btn insights-tab-btn" data-insights-tab="log" role="tab" aria-selected="false" aria-controls="insights-tab-log">Study log</button>
+          </div>
+          <button type="button" id="share-button" class="map-link" hidden>Share</button>
           </div>
 
           <!-- TAB 1: Overview -->
@@ -691,15 +692,41 @@
            ================================================================ -->
       <section id="view-settings" class="view view-settings" aria-labelledby="settings-heading" hidden>
         <div class="view-inner view-inner-narrow">
-          <header class="view-header">
-            <h1 id="settings-heading" class="view-title">Profile</h1>
-          </header>
+          <h1 id="settings-heading" class="visually-hidden">Profile</h1>
+          <p id="plan-hours" class="map-days"></p>
+          <p id="plan-line" class="map-line"></p>
 
           <div class="settings-columns">
+            <div class="settings-column settings-board">
+              <section class="settings-section" aria-labelledby="settings-subjects">
+                <div class="settings-section-header">
+                  <h2 id="settings-subjects" class="settings-section-heading">Subjects</h2>
+                  <button type="button" id="edit-subjects-button" class="btn-link" aria-pressed="false">Edit</button>
+                </div>
+                <div class="settings-group">
+            <ul id="settings-labels-list" class="manage-labels-list" aria-label="Manage subjects">
+              <!-- Populated by app.js -->
+            </ul>
+            <form id="settings-add-label-form" class="settings-add-label" hidden novalidate>
+              <label for="settings-label-input" class="visually-hidden">Add subject</label>
+              <input
+                type="text"
+                id="settings-label-input"
+                class="text-input"
+                placeholder="Add subject"
+                maxlength="40"
+                autocomplete="off"
+              >
+              <button type="submit" class="btn btn-secondary btn-compact">Add</button>
+            </form>
+            <p id="settings-label-feedback" class="feedback-line setting-feedback" aria-live="polite"></p>
+                </div>
+              </section>
+            </div>
             <div class="settings-column">
               <section class="settings-section" aria-labelledby="settings-exam">
                 <div class="settings-section-header">
-                  <h2 id="settings-exam" class="settings-section-heading">Your exam</h2>
+                  <h2 id="settings-exam" class="settings-section-heading">Exam</h2>
                 </div>
                 <div class="settings-group">
             <div class="setting-row setting-row-inline">
@@ -783,7 +810,7 @@
             <p id="goal-feedback" class="feedback-line setting-feedback" aria-live="polite"></p>
             <div class="setting-row setting-row-inline">
               <div class="setting-copy">
-                <span class="setting-label" id="keep-awake-label">Keep screen on while studying</span>
+                <span class="setting-label" id="keep-awake-label">Keep screen on</span>
               </div>
               <button
                 type="button"
@@ -861,33 +888,6 @@
               </button>
             </div>
             <p id="backup-feedback" class="feedback-line setting-feedback" aria-live="polite"></p>
-                </div>
-              </section>
-            </div>
-            <div class="settings-column">
-              <section class="settings-section" aria-labelledby="settings-subjects">
-                <div class="settings-section-header">
-                  <h2 id="settings-subjects" class="settings-section-heading">Subjects</h2>
-                  <button type="button" id="edit-subjects-button" class="btn-link" aria-pressed="false">Edit</button>
-                </div>
-                <div class="settings-group">
-            <p class="settings-hint">Hours you plan for each in a week</p>
-            <ul id="settings-labels-list" class="manage-labels-list" aria-label="Manage subjects">
-              <!-- Populated by app.js -->
-            </ul>
-            <form id="settings-add-label-form" class="settings-add-label" hidden novalidate>
-              <label for="settings-label-input" class="visually-hidden">Add subject</label>
-              <input
-                type="text"
-                id="settings-label-input"
-                class="text-input"
-                placeholder="Add subject"
-                maxlength="40"
-                autocomplete="off"
-              >
-              <button type="submit" class="btn btn-secondary btn-compact">Add</button>
-            </form>
-            <p id="settings-label-feedback" class="feedback-line setting-feedback" aria-live="polite"></p>
                 </div>
               </section>
               <section class="settings-section" aria-labelledby="settings-help">
@@ -990,48 +990,6 @@
   <div id="toast" class="toast" role="status" aria-live="polite" hidden>
     <span id="toast-message" class="toast-message"></span>
     <button type="button" id="toast-undo-button" class="toast-undo-btn" hidden>Undo</button>
-  </div>
-
-  <!-- Study Block Duration Picker Popover/Modal -->
-  <div id="duration-backdrop" class="dialog-backdrop" hidden>
-    <div
-      id="duration-dialog"
-      class="dialog dialog-compact"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="duration-dialog-title"
-    >
-      <div class="dialog-header">
-        <h2 id="duration-dialog-title" class="dialog-title">Minutes</h2>
-        <button type="button" id="duration-close-button" class="icon-btn icon-btn-sm" aria-label="Close duration picker">
-          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18"></line>
-            <line x1="6" y1="6" x2="18" y2="18"></line>
-          </svg>
-        </button>
-      </div>
-      <div class="duration-preset-grid" role="group" aria-label="Preset durations">
-        <button type="button" class="duration-preset-btn tabular-nums" data-countdown-preset="25" aria-pressed="false">25m</button>
-        <button type="button" class="duration-preset-btn tabular-nums" data-countdown-preset="50" aria-pressed="true">50m</button>
-        <button type="button" class="duration-preset-btn tabular-nums" data-countdown-preset="90" aria-pressed="false">90m</button>
-        <button type="button" class="duration-preset-btn tabular-nums" data-countdown-preset="180" aria-pressed="false">3h</button>
-      </div>
-      <form id="custom-duration-form" class="custom-duration-form" novalidate>
-        <label for="custom-block-minutes" class="visually-hidden">Custom minutes (1 to 240)</label>
-        <input
-          type="number"
-          id="custom-block-minutes"
-          class="text-input custom-duration-input tabular-nums"
-          min="1"
-          max="240"
-          step="1"
-          inputmode="numeric"
-          placeholder="Minutes (1–240)"
-        >
-        <button type="submit" class="btn btn-primary btn-compact custom-duration-submit">Set</button>
-      </form>
-      <p id="custom-duration-feedback" class="feedback-line duration-feedback" aria-live="polite"></p>
-    </div>
   </div>
 
   <!-- Keyboard shortcuts dialog (opened from Settings or "?") -->
@@ -1179,43 +1137,27 @@
     </div>
   </div>
 
-  <!-- Daily Study Ticket Preview Modal -->
-  <div id="ticket-backdrop" class="dialog-backdrop" hidden>
-    <div
-      id="ticket-dialog"
-      class="dialog dialog-ticket"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="ticket-dialog-title"
-    >
+  <!-- Share image: hours studied, and what -->
+  <div id="share-backdrop" class="dialog-backdrop" hidden>
+    <div id="share-dialog" class="dialog dialog-share" role="dialog" aria-modal="true" aria-labelledby="share-dialog-title">
       <div class="dialog-header">
-        <h2 id="ticket-dialog-title" class="dialog-title">Share</h2>
-        <div class="ticket-header-controls">
-          <div class="segmented segmented-compact" id="ticket-scope-group" role="group" aria-label="Period">
-            <button type="button" class="segmented-btn" data-ticket-scope="today" aria-pressed="true">Today</button>
-            <button type="button" class="segmented-btn" data-ticket-scope="week" aria-pressed="false">7D</button>
-          </div>
-          <div class="segmented segmented-compact" role="group" aria-label="Image colours">
-            <button type="button" class="segmented-btn" data-ticket-theme="dark" aria-pressed="true">Dark</button>
-            <button type="button" class="segmented-btn" data-ticket-theme="light" aria-pressed="false">Light</button>
-          </div>
-          <button type="button" id="ticket-close-button" class="icon-btn icon-btn-sm" aria-label="Close share image">
-            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <line x1="18" y1="6" x2="6" y2="18"></line>
-              <line x1="6" y1="6" x2="18" y2="18"></line>
-            </svg>
-          </button>
-        </div>
+        <h2 id="share-dialog-title" class="dialog-title">Share</h2>
+        <button type="button" id="share-close-button" class="icon-btn" aria-label="Close share image">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
       </div>
-
-      <div class="ticket-preview-wrap">
-        <img id="ticket-preview-img" class="ticket-preview-img" alt="">
+      <div class="segmented" id="share-scope-group" role="group" aria-label="Period">
+        <button type="button" class="segmented-btn" data-share-scope="today" aria-pressed="true">Today</button>
+        <button type="button" class="segmented-btn" data-share-scope="week" aria-pressed="false">Last 7 days</button>
       </div>
-
-      <p id="ticket-feedback" class="feedback-line ticket-feedback" aria-live="polite"></p>
-      <div class="dialog-actions ticket-actions">
-        <button type="button" id="ticket-copy-button" class="btn btn-secondary">Copy image</button>
-        <button type="button" id="ticket-download-button" class="btn btn-primary">Save image</button>
+      <img id="share-preview" class="share-preview" alt="">
+      <p id="share-feedback" class="feedback-line" aria-live="polite"></p>
+      <div class="dialog-actions share-actions">
+        <button type="button" id="share-send-button" class="btn btn-secondary">Copy image</button>
+        <button type="button" id="share-save-button" class="btn btn-primary">Save image</button>
       </div>
     </div>
   </div>

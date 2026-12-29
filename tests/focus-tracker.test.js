@@ -1696,7 +1696,7 @@ describe("v2-redesign fixes: presets, fallback parity, startedAtOriginal, midnig
   });
 });
 
-describe("Stage 4B: distinct active inks, Day-1 behind suppression, Exam Pace, manual sessions & Study Ticket", () => {
+describe("Stage 4B: distinct active inks, Day-1 behind suppression, Exam Pace & manual sessions", () => {
   it("assigns distinct SUBJECT_INKS across every active exam preset without collisions", () => {
     for (const preset of core.EXAM_PRESETS) {
       const inkMap = core.getActiveSubjectInkMap(preset.subjects);
@@ -2007,68 +2007,6 @@ describe("Stage 4B: distinct active inks, Day-1 behind suppression, Exam Pace, m
     expect(core.updateSessionRecord(existing, { durationMinutes: 0 }).valid).toBe(false);
     expect(core.updateSessionRecord(null, { durationMinutes: 30 }).valid).toBe(false);
   });
-
-  it("builds Study Ticket data using Today scope with Last 7 Days fallback and distinct inks", () => {
-    const refDate = new Date(2026, 11, 23, 12, 0, 0, 0);
-    const labels = core.EXAM_PRESETS.find((p) => p.id === "upsc").subjects;
-    const exam = { name: "UPSC Prelims", date: core.getPresetExamDate(100, refDate) };
-
-    const todayTicket = core.buildStudyTicketData({
-      sessions: [
-        { id: "t1", date: "2026-12-23", label: "Polity", durationSeconds: 5400, createdAt: 1 },
-        { id: "t2", date: "2026-12-23", label: "Economy", durationSeconds: 3600, createdAt: 2 },
-        { id: "y1", date: "2026-12-22", label: "History", durationSeconds: 7200, createdAt: 3 },
-      ],
-      labels,
-      goalMinutes: 240,
-      exam,
-      referenceDate: refDate,
-    });
-    expect(todayTicket.scope).toBe("today");
-    expect(todayTicket.scopeLabel).toBe("TODAY");
-    expect(todayTicket.totalSeconds).toBe(9000);
-    expect(todayTicket.totalFormatted).toBe("2h 30m");
-    expect(todayTicket.timedSeconds).toBe(9000);
-    expect(todayTicket.offlineSeconds).toBe(0);
-    expect(todayTicket.hasOffline).toBe(false);
-    expect(todayTicket.splitText).toBe("");
-    expect(todayTicket.goalPercent).toBe(63);
-    expect(todayTicket.examBadgeText).toBe("UPSC PRELIMS · 100D LEFT");
-    expect(todayTicket.topSubjects.map((s) => s.label)).toEqual(["Polity", "Economy"]);
-    expect(todayTicket.topSubjects[0].inkId).not.toBe(todayTicket.topSubjects[1].inkId);
-    expect(todayTicket.footerText).toBe("cadencelog.vercel.app");
-
-    // Ticket exact additive check for 90m + 75m timed + 65m offline = 230m (3h 50m)
-    const driftFreeTicket = core.buildStudyTicketData({
-      sessions: [
-        { id: "d1", date: "2026-12-23", label: "DBMS", durationSeconds: 90 * 60, createdAt: 1 },
-        { id: "d2", date: "2026-12-23", label: "Math", durationSeconds: 75 * 60, createdAt: 2 },
-        { id: "d3", date: "2026-12-23", label: "Aptitude", durationSeconds: 65 * 60, createdAt: 3, source: "offline" },
-      ],
-      labels: core.EXAM_PRESETS.find((p) => p.id === "gate").subjects,
-      goalMinutes: 360,
-      referenceDate: refDate,
-    });
-    expect(driftFreeTicket.totalFormatted).toBe("3h 50m");
-    expect(driftFreeTicket.splitText).toBe("2h 45m timed · 1h 05m offline");
-    expect(driftFreeTicket.goalRatioText).toBe("3h 50m / 6h");
-    expect(driftFreeTicket.topSubjects.map((s) => s.formatted)).toEqual(["1h 30m", "1h 15m", "1h 05m"]);
-
-    const weekFallbackTicket = core.buildStudyTicketData({
-      sessions: [
-        { id: "w1", date: "2026-12-21", label: "History", durationSeconds: 7200, createdAt: 1 },
-        { id: "w2", date: "2026-12-22", label: "CSAT", durationSeconds: 1800, createdAt: 2 },
-      ],
-      labels,
-      goalMinutes: 120,
-      exam: null,
-      referenceDate: refDate,
-    });
-    expect(weekFallbackTicket.scope).toBe("week");
-    expect(weekFallbackTicket.scopeLabel).toBe("LAST 7 DAYS");
-    expect(weekFallbackTicket.examBadgeText).toBe("");
-    expect(weekFallbackTicket.topSubjects.map((s) => s.label)).toEqual(["History", "CSAT"]);
-  });
 });
 
 describe("Pass 1: Timed vs Offline separation, unified heatmap constant, rename validation & storage helpers", () => {
@@ -2109,8 +2047,7 @@ describe("Pass 1: Timed vs Offline separation, unified heatmap constant, rename 
     expect(validated.data.sessions.find((s) => s.id === "timed-1").source).toBeUndefined();
   });
 
-  it("computes and formats Timed vs Offline split and includes it on Study Ticket data", () => {
-    const refDate = new Date(2026, 11, 23, 12, 0, 0, 0);
+  it("computes and formats Timed vs Offline split", () => {
     const sessions = [
       { id: "s1", date: "2026-12-23", label: "Polity", durationSeconds: 4 * 3600, createdAt: 1 },
       { id: "s2", date: "2026-12-23", label: "Polity", durationSeconds: 2 * 3600, createdAt: 2, source: "offline" },
@@ -2128,18 +2065,6 @@ describe("Pass 1: Timed vs Offline separation, unified heatmap constant, rename 
       "4h timed · 2h offline"
     );
     expect(core.formatTimedOfflineSplit(4 * 3600, 0)).toBe("");
-
-    const ticket = core.buildStudyTicketData({
-      sessions,
-      labels: ["Polity", "History"],
-      goalMinutes: 360,
-      referenceDate: refDate,
-    });
-    expect(ticket.totalSeconds).toBe(6 * 3600);
-    expect(ticket.timedSeconds).toBe(4 * 3600);
-    expect(ticket.offlineSeconds).toBe(2 * 3600);
-    expect(ticket.hasOffline).toBe(true);
-    expect(ticket.splitText).toBe("4h timed · 2h offline");
   });
 
   it("defaults heatmap to 30 weeks for recent logs and expands up to 38 weeks for older history", () => {
@@ -2894,7 +2819,7 @@ describe("3-tier storage fallback & hard max limits", () => {
   });
 });
 
-describe("v3-local stabilization: streak >=15m rule, ticket scaling, rename cascade, full CRUD & prefs", () => {
+describe("v3-local stabilization: streak >=15m rule, rename cascade, full CRUD & prefs", () => {
   it("qualifies streak days at >=15m and keeps yesterday's streak live with atRiskToday until midnight", () => {
     expect(core.STREAK_MIN_MINUTES).toBe(15);
     const today = new Date(2026, 11, 24, 15, 0, 0, 0);
@@ -2942,26 +2867,6 @@ describe("v3-local stabilization: streak >=15m rule, ticket scaling, rename casc
     expect(infoStale.streak).toBe(0);
     expect(infoStale.bestStreak).toBe(1);
     expect(infoStale.atRiskToday).toBe(false);
-  });
-
-  it("scales Study Ticket subject bars relative to the top subject duration, not total duration", () => {
-    const refDate = new Date(2026, 11, 24, 12, 0, 0, 0);
-    const ticket = core.buildStudyTicketData({
-      sessions: [
-        { id: "s1", date: "2026-12-24", label: "Algorithms & DS", durationSeconds: 7200, createdAt: 1 }, // 2h (top)
-        { id: "s2", date: "2026-12-24", label: "DBMS", durationSeconds: 3600, createdAt: 2 }, // 1h (50% of top)
-        { id: "s3", date: "2026-12-24", label: "Math", durationSeconds: 1800, createdAt: 3 }, // 30m (25% of top)
-      ],
-      labels: ["Algorithms & DS", "DBMS", "Math"],
-      goalMinutes: 360,
-      referenceDate: refDate,
-    });
-    expect(ticket.totalSeconds).toBe(12600);
-    expect(ticket.topSubjects[0].fraction).toBeCloseTo(1, 6);
-    expect(ticket.topSubjects[1].fraction).toBeCloseTo(0.5, 6);
-    expect(ticket.topSubjects[2].fraction).toBeCloseTo(0.25, 6);
-    // shareFraction retains proportion of overall total
-    expect(ticket.topSubjects[0].shareFraction).toBeCloseTo(7200 / 12600, 6);
   });
 
   it("cascades subject renames across sessions, targets, revisions, sequence steps, and active session", () => {
@@ -3383,7 +3288,7 @@ describe("Pass 1: Exam-Aware Priority Engine (getRecommendedPlan & buildAutoSequ
     expect(singleTargetSeq.summary).toBe("Planned 2 blocks from weekly targets & recent history");
   });
 
-  it("supports excludeRevisions on getRecommendedPlan and Today/7D period selection on Study Ticket", () => {
+  it("supports excludeRevisions on getRecommendedPlan", () => {
     const state = {
       labels: ["Operating Systems", "Algorithms & DS"],
       labelTargets: { "Operating Systems": 300, "Algorithms & DS": 420 },
@@ -3418,43 +3323,6 @@ describe("Pass 1: Exam-Aware Priority Engine (getRecommendedPlan & buildAutoSequ
       reason: "7h left",
       revisionId: null,
     });
-
-    // Study Ticket defaults to 7D when today < 15m and 7-day history exists, and honors explicit scope overrides
-    const ticketSessions = [
-      { id: "t-short", date: "2026-12-24", label: "Algorithms & DS", durationSeconds: 5 * 60, createdAt: 20 },
-      { id: "w-prev", date: "2026-12-22", label: "Operating Systems", durationSeconds: 120 * 60, createdAt: 10 },
-    ];
-    const autoTicket = core.buildStudyTicketData({
-      sessions: ticketSessions,
-      labels: state.labels,
-      goalMinutes: 120,
-      referenceDate: fixedNow,
-    });
-    expect(autoTicket.scope).toBe("week");
-    expect(autoTicket.totalSeconds).toBe(125 * 60);
-
-    const forcedToday = core.buildStudyTicketData({
-      sessions: ticketSessions,
-      labels: state.labels,
-      goalMinutes: 120,
-      scope: "today",
-      referenceDate: fixedNow,
-    });
-    expect(forcedToday.scope).toBe("today");
-    expect(forcedToday.totalSeconds).toBe(5 * 60);
-
-    const forcedWeek = core.buildStudyTicketData({
-      sessions: [
-        { id: "t-long", date: "2026-12-24", label: "Algorithms & DS", durationSeconds: 30 * 60, createdAt: 30 },
-        { id: "w-prev", date: "2026-12-22", label: "Operating Systems", durationSeconds: 90 * 60, createdAt: 10 },
-      ],
-      labels: state.labels,
-      goalMinutes: 120,
-      scope: "week",
-      referenceDate: fixedNow,
-    });
-    expect(forcedWeek.scope).toBe("week");
-    expect(forcedWeek.totalSeconds).toBe(120 * 60);
   });
 });
 
@@ -4642,6 +4510,7 @@ describe("Syllabus map: memory, suggestions and pace", () => {
     topicId: topic.id,
     createdAt: now - daysAgo * DAY,
     date: core.getLocalDateString(new Date(now - daysAgo * DAY)),
+    durationSeconds: 1800,
     ...extra,
   });
 
@@ -4680,9 +4549,48 @@ describe("Syllabus map: memory, suggestions and pace", () => {
   it("leaves hidden topics out and paces the rest around a revision window", () => {
     const topics = topicsFor("upsc").map((t, i) => (i === 0 ? { ...t, hidden: true } : t));
     expect(core.buildSyllabusMap(topics, [], now).total).toBe(topics.length - 1);
-    expect(core.getSyllabusPace(46, 145)).toEqual({ perWeek: 3, revisionDays: 30 });
+    expect(core.getSyllabusPace(406, 145)).toEqual({ perWeek: 25, revisionDays: 30 });
     expect(core.getSyllabusPace(0, 145)).toBeNull();
     expect(core.getSyllabusPace(10, null)).toBeNull();
+  });
+
+  it("covers a topic only after its hours are done, not after one short session", () => {
+    const topic = topicsFor("upsc").find((item) => item.name === "Courts & Writs"); // weight 4, so 8 hours
+    const one = core.getTopicMemory(topic, [studied(topic, 0, { durationSeconds: 25 * 60 })], now);
+    expect(one).toMatchObject({ state: "fresh", studiedMinutes: 25, neededMinutes: 480 });
+    expect(one.coverage).toBeCloseTo(25 / 480);
+    const days = [0, 1, 2, 3].map((day) => studied(topic, day, { durationSeconds: 7200 }));
+    expect(core.getTopicMemory(topic, days.slice(1), now).coverage).toBe(0.75);
+    expect(core.getTopicMemory(topic, days.concat(studied(topic, 5)), now).coverage).toBe(1);
+    // Marking it as known is the student's own word for it.
+    expect(core.getTopicMemory({ ...topic, status: "covered" }, [], now).coverage).toBe(1);
+  });
+
+  it("adds up minutes from very short sessions without refreshing the topic", () => {
+    const topic = topicsFor("upsc")[0];
+    const short = (daysAgo) => studied(topic, daysAgo, { durationSeconds: 300 });
+    expect(core.getTopicMemory(topic, [short(1)], now)).toMatchObject({ state: "new", visits: 0, studiedMinutes: 5 });
+    expect(core.getTopicMemory(topic, [studied(topic, 5), short(0)], now)).toMatchObject({ daysSince: 5, visits: 1 });
+    expect(core.getTopicMemory(topic, [short(0), short(0)], now).visits).toBe(1);
+  });
+
+  it("lets the student set a topic's hours, and keeps them in a backup and a pack update", () => {
+    const topics = topicsFor("upsc");
+    const changed = core.setTopicHours(topics, topics[0].id, "3", now);
+    expect(core.getTopicMemory(changed.topic, [studied(topics[0], 0, { durationSeconds: 5400 })], now).coverage).toBe(0.5);
+    const loaded = core.normalizeTopic(JSON.parse(JSON.stringify(changed.topic)), now);
+    expect(loaded.targetMinutes).toBe(180);
+    const updated = core.applyExamPackTopics(changed.topics, examPacks.getExamPackById("upsc"), now).topics;
+    expect(updated.find((item) => item.id === topics[0].id).targetMinutes).toBe(180);
+    const cleared = core.setTopicHours(changed.topics, topics[0].id, "", now).topic;
+    expect(core.getTopicMemory(cleared, [], now).neededMinutes).toBe(topics[0].weightage * 120);
+  });
+
+  it("suggests carrying on with a topic before starting another new one", () => {
+    const topics = topicsFor("upsc");
+    const picks = core.pickNextTopics(core.buildSyllabusMap(topics, [studied(topics[0], 0)], now), 3);
+    expect(picks[0].topic.id).toBe(topics[0].id);
+    expect(picks.slice(1).every((pick) => pick.memory.state === "new")).toBe(true);
   });
 
   it("carries the topic from a running session, through pause and reload, into the saved session", () => {
@@ -4723,6 +4631,42 @@ describe("Pomodoro editing", () => {
     expect(core.findNeighbourRound(steps, 4, 1)).toBe(-1);
   });
 
+  it("builds any sequence one block at a time", () => {
+    let steps = [study("a", 50)];
+    const add = (index) => {
+      const result = core.addSequenceBlock(steps, index, "Polity");
+      steps = result.steps;
+      return result.block;
+    };
+    expect(add(-1)).toMatchObject({ type: "break", minutes: 10 });
+    expect(add(-1)).toMatchObject({ type: "study", minutes: 50, label: "Polity" });
+    // In the middle: after study with a break already behind it comes more study.
+    add(0);
+    expect(steps.map((step) => step.type)).toEqual(["study", "study", "break", "study"]);
+    steps = core.setSequenceStepType(steps, 1, "break", "Polity");
+    expect(steps.map((step) => step.type)).toEqual(["study", "break", "break", "study"]);
+    expect(steps[1]).toEqual({ id: steps[1].id, type: "break", minutes: 50 });
+    steps = core.setSequenceStepType(steps, 1, "study", "Polity");
+    expect(steps[1]).toMatchObject({ type: "study", label: "Polity", minutes: 50 });
+    expect(core.setSequenceStepType([study("a", 25)], 0, "break", "Polity")[0].type).toBe("study");
+    for (let i = 0; i < 40; i += 1) add(-1);
+    expect(steps).toHaveLength(24);
+    expect(add(-1)).toBeNull();
+  });
+
+  it("sets the number of rounds and every break, including none", () => {
+    const steps = [study("a", 50), rest("b", 10), { ...study("c", 30), label: "History" }];
+    const minutes = (list) => list.map((step) => step.minutes);
+    expect(minutes(core.setSequenceRounds(steps, 4, "Polity"))).toEqual([50, 10, 30, 10, 30, 10, 30]);
+    expect(ids(core.setSequenceRounds(steps, 1, "Polity"))).toEqual(["a"]);
+    expect(core.setSequenceRounds(steps, 12, "Polity")).toHaveLength(23);
+    expect(minutes(core.setSequenceBreaks(steps, 7))).toEqual([50, 7, 30]);
+    const bare = core.setSequenceBreaks(steps, 0);
+    expect(minutes(bare)).toEqual([50, 30]);
+    expect(minutes(core.setSequenceRounds(bare, 3, "Polity"))).toEqual([50, 30, 30]);
+    expect(minutes(core.setSequenceBreaks(bare, 5))).toEqual([50, 5, 30]);
+  });
+
   it("keeps each round's topic when a plan is saved and loaded", () => {
     const saved = core.normalizeSequenceSteps([{ ...study("a", 25), topicId: "t-1" }], ["Polity"], "Polity");
     expect(saved[0].topicId).toBe("t-1");
@@ -4733,33 +4677,38 @@ describe("Coverage forecast", () => {
   const DAY = 24 * 60 * 60 * 1000;
   const now = new Date(2027, 0, 20, 12).getTime();
   const topics = () => core.applyExamPackTopics([], examPacks.getExamPackById("upsc"), now).topics;
-  const studyOne = (topic, daysAgo) => ({
+  const studyOne = (topic, daysAgo, hours = 5) => ({
     topicId: topic.id,
     createdAt: now - daysAgo * DAY,
     date: core.getLocalDateString(new Date(now - daysAgo * DAY)),
+    durationSeconds: hours * 3600,
   });
   const forecast = (list, sessions, exam = "2027-05-23") => core.getCoverageForecast(list, sessions, exam, now);
 
   it("says what is needed before any study", () => {
-    expect(forecast(topics(), [])).toMatchObject({ status: "not-started", started: 0, finishMs: null, neededPerWeek: 4 });
+    expect(forecast(topics(), [])).toMatchObject({ status: "not-started", doneMinutes: 0, finishMs: null, neededPerWeek: 31 });
     expect(forecast(topics(), [], "").status).toBe("no-date");
   });
 
-  it("compares the last two weeks of new topics with the time before revision", () => {
+  it("compares the hours of the last two weeks with the time before revision", () => {
     const list = topics();
     const fast = list.slice(0, 14).map((topic, i) => studyOne(topic, i));
     const onTrack = forecast(list, fast);
-    expect(onTrack).toMatchObject({ status: "on-track", started: 14 });
+    expect(onTrack).toMatchObject({ status: "on-track", doneMinutes: 14 * 300, covered: 0 });
     expect(onTrack.finishMs).toBeLessThan(onTrack.revisionMs);
     const slow = [studyOne(list[0], 13), studyOne(list[1], 2)];
     expect(forecast(list, slow).status).toBe("behind");
-    // Studying the same topic again is revision, not new coverage.
-    expect(forecast(list, slow.concat(slow)).started).toBe(2);
+    // Hours past what a topic needs are revision, not new coverage.
+    const long = [studyOne(list[0], 3, 20), studyOne(list[0], 1, 20)];
+    expect(forecast(list, long)).toMatchObject({ doneMinutes: list[0].weightage * 120, covered: 1 });
   });
 
   it("counts topics marked as known, but not towards the pace", () => {
     const list = topics().map((topic, i) => (i < 20 ? { ...topic, status: "covered" } : topic));
-    expect(forecast(list, [])).toMatchObject({ started: 20, perWeek: 0, status: "not-started" });
+    expect(forecast(list, [])).toMatchObject({ covered: 20, perWeek: 0, status: "not-started" });
+    // Hours studied before the topic was marked are not counted twice.
+    const both = forecast(list, [studyOne(list[0], 1, 2)]);
+    expect(both.doneMinutes).toBe(forecast(list, []).doneMinutes);
     expect(forecast(list.map((topic) => ({ ...topic, status: "covered" })), []).status).toBe("done");
   });
 });
@@ -4772,7 +4721,7 @@ describe("Mocks on the syllabus map", () => {
     createdAt: now - daysAgo * DAY,
     date: core.getLocalDateString(new Date(now - daysAgo * DAY)),
   });
-  const study = (topic, daysAgo) => ({ topicId: topic.id, ...at(daysAgo) });
+  const study = (topic, daysAgo) => ({ topicId: topic.id, durationSeconds: 1800, ...at(daysAgo) });
   const mock = (ids, daysAgo) => ({ weakTopicIds: ids, ...at(daysAgo) });
   const memoryOf = (topic, sessions, mocks, time = now) =>
     core
@@ -4856,5 +4805,55 @@ describe("Saved Pomodoro run", () => {
     expect(core.computeFinishOutcome(running, now).savedSession.id).toBe(
       core.computeFinishOutcome(running, now).savedSession.id
     );
+  });
+});
+
+describe("Share image content", () => {
+  const referenceDate = new Date(2026, 11, 29, 18, 0, 0);
+  const session = (date, label, minutes, topicId) => ({ id: date + label + minutes, date, label, durationSeconds: minutes * 60, topicId, createdAt: 1 });
+  const options = {
+    sessions: [
+      session("2026-12-29", "Polity", 50, "t1"),
+      session("2026-12-29", "Polity", 40, "t1"),
+      session("2026-12-29", "Economy", 100, "t2"),
+      session("2026-12-23", "Polity", 60),
+      session("2026-12-22", "History", 600),
+    ],
+    topics: [{ id: "t1", name: "Courts & Writs" }, { id: "t2", name: "Inflation & Jobs" }],
+    exam: { name: "UPSC Prelims", date: "2027-05-23" },
+    doneMinutes: 1900,
+    neededMinutes: 24360,
+    referenceDate,
+  };
+
+  it("says how long and what was studied today", () => {
+    const card = core.buildShareCard({ ...options, scope: "today" });
+    expect(card.totalText).toBe("3h 10m");
+    expect(card.caption).toBe("studied today for UPSC Prelims");
+    expect(card.dateText).toBe("29 Dec 2026");
+    expect(card.rows).toEqual([
+      { label: "Economy", seconds: 6000, topics: ["Inflation & Jobs"] },
+      { label: "Polity", seconds: 5400, topics: ["Courts & Writs"] },
+    ]);
+    expect(card.days).toEqual([]);
+    expect(card.footer).toBe("145 days to go, 7.7% of the syllabus covered");
+  });
+
+  it("covers exactly the last 7 days, and every day adds up", () => {
+    const card = core.buildShareCard({ ...options, scope: "week" });
+    expect(card.totalText).toBe("4h 10m");
+    expect(card.caption).toBe("studied in 7 days for UPSC Prelims");
+    expect(card.dateText).toBe("23 Dec to 29 Dec 2026");
+    expect(card.days).toHaveLength(7);
+    expect(card.days.reduce((sum, day) => sum + day.seconds, 0)).toBe(card.totalSeconds);
+    expect(card.days[6].parts.map((part) => part.label)).toEqual(["Polity", "Economy"]);
+  });
+
+  it("works without an exam or topics, and drops an exam that has passed", () => {
+    const plain = core.buildShareCard({ ...options, exam: null, topics: [], doneMinutes: 0, scope: "today" });
+    expect(plain.caption).toBe("studied today");
+    expect(plain.footer).toBe("");
+    const passed = core.buildShareCard({ ...options, exam: { name: "UPSC Prelims", date: "2026-05-24" }, scope: "today" });
+    expect(passed.caption).toBe("studied today");
   });
 });

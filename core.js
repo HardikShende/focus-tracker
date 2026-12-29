@@ -2721,7 +2721,7 @@
   }
 
   // ========================================================================
-  // 5b. Manual Session Entry, Editing & Study Ticket Data
+  // 5b. Manual Session Entry, and Editing
   // ========================================================================
   function validateManualSessionInput(rawInput) {
     const input = rawInput && typeof rawInput === "object" ? rawInput : {};
@@ -2918,120 +2918,75 @@
     };
   }
 
-  // Printed on shared images. Change it here when the app moves to its new address.
-  const SHARE_ADDRESS = "cadencelog.vercel.app";
-
-  function buildStudyTicketData(options) {
-    const opts = options || {};
-    const sessionList = Array.isArray(opts.sessions) ? opts.sessions : [];
-    const activeLabels = Array.isArray(opts.labels) ? opts.labels : [];
-    const goalMinutes = normalizeGoalMinutes(opts.goalMinutes).goalMinutes;
-    const refDate = opts.referenceDate ? new Date(opts.referenceDate.getTime()) : new Date();
-    const todayStr = getLocalDateString(refDate);
-    const weekDates = getLastNDaysDateStrings(7, refDate);
-    const weekSet = Object.create(null);
-    for (let i = 0; i < weekDates.length; i += 1) {
-      weekSet[weekDates[i]] = true;
-    }
-
-    const todaySessions = [];
-    const weekSessions = [];
-    for (let i = 0; i < sessionList.length; i += 1) {
-      const s = sessionList[i];
-      if (!s || typeof s.durationSeconds !== "number" || s.durationSeconds <= 0) {
-        continue;
-      }
-      if (s.date === todayStr) {
-        todaySessions.push(s);
-      }
-      if (weekSet[s.date]) {
-        weekSessions.push(s);
-      }
-    }
-
-    const todaySeconds = calculateTotalSeconds(todaySessions);
-    let useToday;
-    if (opts.scope === "today") {
-      useToday = true;
-    } else if (opts.scope === "week") {
-      useToday = false;
-    } else {
-      useToday = todaySeconds >= STREAK_MIN_MINUTES * 60 || weekSessions.length === 0;
-    }
-    const scopeSessions = useToday ? todaySessions : weekSessions;
-    const scope = useToday ? "today" : "week";
-    const scopeLabel = useToday ? "TODAY" : "LAST 7 DAYS";
-    const goalSeconds = useToday ? goalMinutes * 60 : goalMinutes * 60 * 7;
-    const totalSeconds = calculateTotalSeconds(scopeSessions);
-    const split = calculateTimedOfflineSplit(scopeSessions);
-    const goalPercent = goalSeconds > 0 ? Math.min(999, Math.round((totalSeconds / goalSeconds) * 100)) : 0;
-    const streakDays = calculateStreak(sessionList, STREAK_MIN_MINUTES, refDate);
-    const examCountdown = getExamCountdown(opts.exam, refDate);
-
-    const bySubject = Object.create(null);
-    for (let i = 0; i < scopeSessions.length; i += 1) {
-      const s = scopeSessions[i];
-      if (typeof s.label !== "string" || s.label.trim().length === 0) {
-        continue;
-      }
-      const key = s.label.trim();
-      bySubject[key] = (bySubject[key] || 0) + s.durationSeconds;
-    }
-
-    const sortedSubjects = Object.keys(bySubject)
-      .map(function (label) {
-        const seconds = bySubject[label];
-        const ink = getSubjectInk(label, activeLabels);
-        return {
-          label: label,
-          seconds: seconds,
-          formatted: fmtSessionDur(seconds),
-          inkId: ink.id,
-          darkHex: ink.dark,
-          lightHex: ink.light,
-        };
-      })
-      .sort(function (a, b) {
-        if (a.seconds !== b.seconds) {
-          return b.seconds - a.seconds;
-        }
-        return a.label.localeCompare(b.label);
-      })
-      .slice(0, 5);
-
-    const maxSubjectSeconds = sortedSubjects.length > 0 ? sortedSubjects[0].seconds : 0;
-    const subjectRows = sortedSubjects.map(function (row) {
-      return Object.assign({}, row, {
-        // Scale bars relative to the top subject (top subject = 1.0 / 100%).
-        fraction: maxSubjectSeconds > 0 ? row.seconds / maxSubjectSeconds : 0,
-        shareFraction: totalSeconds > 0 ? row.seconds / totalSeconds : 0,
-      });
+  // Everything the share image says: how long, which subjects, which topics.
+  function buildShareCard(options) {
+    const refDate = options.referenceDate || new Date();
+    const dates = getLastNDaysDateStrings(7, refDate);
+    const today = getLocalDateString(refDate);
+    const isToday = options.scope === "today";
+    const sessions = options.sessions.filter(function (session) {
+      return session.durationSeconds > 0 && (isToday ? session.date === today : dates.includes(session.date));
+    });
+    const topicNames = Object.create(null);
+    options.topics.forEach(function (topic) {
+      topicNames[topic.id] = topic.name;
     });
 
-    const dateLabel = useToday
-      ? formatReadableDate(todayStr)
-      : formatReadableDate(weekDates[0]) + " – " + formatReadableDate(todayStr);
+    const bySubject = Object.create(null);
+    sessions.forEach(function (session) {
+      const row = bySubject[session.label] || { label: session.label, seconds: 0, topics: [] };
+      const topicName = topicNames[session.topicId];
+      row.seconds += session.durationSeconds;
+      if (topicName && !row.topics.includes(topicName)) {
+        row.topics.push(topicName);
+      }
+      bySubject[session.label] = row;
+    });
+    const rows = Object.values(bySubject).sort(function (a, b) {
+      return b.seconds - a.seconds || a.label.localeCompare(b.label);
+    });
+    const days = dates.map(function (date) {
+      const ofDay = sessions.filter(function (session) {
+        return session.date === date;
+      });
+      return {
+        date: date,
+        seconds: calculateTotalSeconds(ofDay),
+        parts: rows
+          .map(function (row) {
+            return {
+              label: row.label,
+              seconds: calculateTotalSeconds(ofDay.filter(function (session) {
+                return session.label === row.label;
+              })),
+            };
+          })
+          .filter(function (part) {
+            return part.seconds > 0;
+          }),
+      };
+    });
 
+    const exam = getExamCountdown(options.exam, refDate);
+    const isUpcoming = exam !== null && exam.daysRemaining >= 0;
+    const footer = [];
+    if (exam && exam.daysRemaining > 0) {
+      footer.push(exam.daysRemaining + (exam.daysRemaining === 1 ? " day to go" : " days to go"));
+    }
+    if (options.doneMinutes > 0) {
+      footer.push(formatPercent(options.doneMinutes, options.neededMinutes) + " of the syllabus covered");
+    }
     return {
-      scope: scope,
-      scopeLabel: scopeLabel,
-      dateKey: todayStr,
-      dateLabel: dateLabel,
-      totalSeconds: totalSeconds,
-      totalFormatted: totalSeconds < 3600 && totalSeconds > 0 ? fmtSessionDur(totalSeconds) : fmtHours(totalSeconds),
-      timedSeconds: split.timedSeconds,
-      offlineSeconds: split.offlineSeconds,
-      hasOffline: split.hasOffline,
-      splitText: formatTimedOfflineSplit(split.timedSeconds, split.offlineSeconds),
-      goalSeconds: goalSeconds,
-      goalPercent: goalPercent,
-      goalRatioText: fmtRatio(totalSeconds, goalSeconds),
-      streakDays: streakDays,
-      examCountdown: examCountdown,
-      examBadgeText: examCountdown ? formatCountdownPillText(examCountdown).toUpperCase() : "",
-      topSubjects: subjectRows,
-      sessionCount: scopeSessions.length,
-      footerText: SHARE_ADDRESS,
+      dateText: isToday
+        ? formatReadableDate(today)
+        : formatReadableDate(dates[0]).replace(/ \d+$/, "") + " to " + formatReadableDate(today),
+      totalSeconds: calculateTotalSeconds(sessions),
+      totalText: fmtSessionDur(calculateTotalSeconds(sessions)),
+      caption:
+        (isToday ? "studied today" : "studied in 7 days") + (isUpcoming ? " for " + exam.name : ""),
+      rows: rows,
+      days: isToday ? [] : days,
+      footer: footer.join(", "),
     };
   }
 
@@ -4492,32 +4447,107 @@
   }
 
   // Adds a study round like the last one, with a break before it.
-  function addSequenceRound(steps, fallbackLabel) {
-    const isStudy = function (step) {
-      return step.type === "study";
-    };
-    const lastStudy = steps.filter(isStudy).pop();
-    const lastBreak = steps.filter(function (step) {
-      return step.type === "break";
-    }).pop();
-    const next = steps.slice();
-    if (next.length > 0 && next[next.length - 1].type === "study") {
-      next.push({
-        id: createSequenceStepId("break", next.length),
-        type: "break",
-        minutes: lastBreak ? lastBreak.minutes : 5,
-      });
-    }
-    next.push(
-      Object.assign({ minutes: 25, label: fallbackLabel }, lastStudy, {
-        id: createSequenceStepId("study", next.length),
-        type: "study",
+  function isStudyStep(step) {
+    return step.type === "study";
+  }
+
+  function getLastStep(steps, type) {
+    return steps
+      .filter(function (step) {
+        return step.type === type;
       })
-    );
+      .pop();
+  }
+
+  function createStudyStep(steps, fallbackLabel) {
+    return Object.assign({ minutes: 25, label: fallbackLabel }, getLastStep(steps, "study"), {
+      id: createSequenceStepId("study", steps.length),
+      type: "study",
+    });
+  }
+
+  function createBreakStep(steps, minutes) {
+    const last = getLastStep(steps, "break");
+    const study = getLastStep(steps, "study");
+    const usual = last ? last.minutes : study && study.minutes >= 45 ? 10 : 5;
+    return { id: createSequenceStepId("break", steps.length), type: "break", minutes: minutes || usual };
+  }
+
+  // Another round like the last one. A plan made without breaks stays without them.
+  function addSequenceRound(steps, fallbackLabel) {
+    const next = steps.slice();
+    const hasNoBreaks = steps.filter(isStudyStep).length > 1 && !getLastStep(steps, "break");
+    if (next.length > 0 && isStudyStep(next[next.length - 1]) && !hasNoBreaks) {
+      next.push(createBreakStep(steps));
+    }
+    next.push(createStudyStep(steps, fallbackLabel));
     return next.length > MAX_SEQUENCE_STEPS ? steps.slice() : next;
   }
 
-  // Removing a round takes its break too, so no break is left on its own.
+  // One new block after the given one (or at the end): a break after study, study after a break.
+  function addSequenceBlock(steps, index, fallbackLabel) {
+    if (steps.length >= MAX_SEQUENCE_STEPS) {
+      return { steps: steps.slice(), block: null };
+    }
+    const at = index >= 0 && index < steps.length ? index : steps.length - 1;
+    const before = steps.slice(0, at + 1);
+    const after = steps.slice(at + 1);
+    const wantsBreak = isStudyStep(steps[at]) && !(after[0] && after[0].type === "break");
+    const block = wantsBreak ? createBreakStep(steps) : createStudyStep(before, fallbackLabel);
+    return { steps: before.concat(block, after), block: block };
+  }
+
+  function setSequenceRounds(steps, count, fallbackLabel) {
+    let next = steps.slice();
+    while (next.filter(isStudyStep).length > Math.max(1, count)) {
+      next.splice(next.lastIndexOf(getLastStep(next, "study")));
+      while (next[next.length - 1].type === "break") {
+        next.pop();
+      }
+    }
+    while (next.filter(isStudyStep).length < count) {
+      const longer = addSequenceRound(next, fallbackLabel);
+      if (longer.length === next.length) {
+        break;
+      }
+      next = longer;
+    }
+    return next;
+  }
+
+  // Sets every break. Zero takes them out; from zero they come back between rounds.
+  function setSequenceBreaks(steps, minutes) {
+    if (minutes === 0) {
+      return steps.filter(isStudyStep);
+    }
+    if (getLastStep(steps, "break")) {
+      return steps.map(function (step) {
+        return isStudyStep(step) ? step : Object.assign({}, step, { minutes: minutes });
+      });
+    }
+    const next = [];
+    steps.forEach(function (step, index) {
+      if (index > 0 && steps.length + index <= MAX_SEQUENCE_STEPS) {
+        next.push(createBreakStep(next, minutes));
+      }
+      next.push(step);
+    });
+    return next;
+  }
+
+  function setSequenceStepType(steps, index, type, fallbackLabel) {
+    const step = steps[index];
+    if (!step || step.type === type || (type === "break" && steps.filter(isStudyStep).length < 2)) {
+      return steps.slice();
+    }
+    const next = steps.slice();
+    next[index] =
+      type === "break"
+        ? { id: step.id, type: "break", minutes: step.minutes }
+        : Object.assign(createStudyStep(steps.slice(0, index), fallbackLabel), { id: step.id, minutes: step.minutes });
+    return next;
+  }
+
   function removeSequenceStep(steps, index) {
     const step = steps[index];
     const studyCount = steps.filter(function (item) {
@@ -4541,8 +4571,8 @@
 
   // Index of the study round before or after this one, or -1.
   function findNeighbourRound(steps, index, direction) {
-    for (let i = index + direction; i >= 0 && i < steps.length; i += direction) {
-      if (steps[i].type === "study") {
+    for (let i = index + direction; steps[index] && i >= 0 && i < steps.length; i += direction) {
+      if (steps[i].type === steps[index].type) {
         return i;
       }
     }
@@ -5407,30 +5437,76 @@
     return missed;
   }
 
+  // Hours a topic needs before it counts as covered: the student's own number, or an
+  // estimate from how much the topic weighs in the exam (4 to 10 hours in the UPSC pack).
+  const MINUTES_PER_WEIGHT = 120;
+  // A day with less study than this does not refresh a topic. Its minutes still count.
+  const MIN_VISIT_SECONDS = 10 * 60;
+
+  function getTopicMinutesNeeded(topic) {
+    return topic.targetMinutes || topic.weightage * MINUTES_PER_WEIGHT;
+  }
+
+  function setTopicHours(topics, topicId, hours, nowMs) {
+    const minutes = Number(hours) > 0 ? normalizeTopicTarget(Number(hours) * 60) : null;
+    const next = topics.map(function (topic) {
+      return topic.id === topicId
+        ? Object.assign({}, topic, { targetMinutes: minutes, updatedAt: nowMs })
+        : topic;
+    });
+    return {
+      topics: next,
+      topic: next.find(function (topic) {
+        return topic.id === topicId;
+      }),
+    };
+  }
+
+  function normalizeTopicTarget(value) {
+    return typeof value === "number" && Number.isFinite(value) && value > 0
+      ? Math.max(30, Math.min(6000, Math.round(value)))
+      : null;
+  }
+
+  // Coverage is how much of a topic is done; strength is how well it is remembered.
   // A wrong answer dims the topic until it is studied again, and each one costs a
   // step of the spacing, so the topic also fades sooner afterwards.
   function getTopicMemory(topic, topicSessions, nowMs, missedTimes) {
     const list = Array.isArray(topicSessions) ? topicSessions : [];
     const misses = missedTimes || [];
-    const days = Object.create(null);
+    const secondsByDay = Object.create(null);
+    let totalSeconds = 0;
+    list.forEach(function (session) {
+      const seconds = session.durationSeconds || 0;
+      totalSeconds += seconds;
+      secondsByDay[session.date] = (secondsByDay[session.date] || 0) + seconds;
+    });
     let lastMs = null;
     let lastSession = null;
-    for (let i = 0; i < list.length; i += 1) {
-      days[list[i].date] = true;
-      const studiedMs = getStudiedMs(list[i]);
-      if (lastMs === null || studiedMs > lastMs) {
+    list.forEach(function (session) {
+      const studiedMs = getStudiedMs(session);
+      if (secondsByDay[session.date] >= MIN_VISIT_SECONDS && (lastMs === null || studiedMs > lastMs)) {
         lastMs = studiedMs;
-        lastSession = list[i];
+        lastSession = session;
       }
-    }
-    let visits = Object.keys(days).length;
-    if (topic.status !== DEFAULT_TOPIC_STATUS) {
+    });
+    let visits = Object.keys(secondsByDay).filter(function (date) {
+      return secondsByDay[date] >= MIN_VISIT_SECONDS;
+    }).length;
+    const isMarked = topic.status !== DEFAULT_TOPIC_STATUS;
+    if (isMarked) {
       const markedMs = topic.lastRevisedAt || topic.updatedAt;
       lastMs = lastMs === null ? markedMs : Math.max(lastMs, markedMs);
       visits = Math.max(visits, topic.status === "proficient" ? 3 : 1);
     }
+    const neededMinutes = getTopicMinutesNeeded(topic);
+    const progress = {
+      studiedMinutes: totalSeconds / 60,
+      neededMinutes: neededMinutes,
+      coverage: isMarked ? 1 : Math.min(1, totalSeconds / 60 / neededMinutes),
+    };
     if (visits === 0 || lastMs === null) {
-      return {
+      return Object.assign(progress, {
         state: "new",
         strength: 0,
         daysSince: null,
@@ -5438,7 +5514,7 @@
         freshDays: 0,
         urgency: 0,
         missed: misses.length > 0,
-      };
+      });
     }
 
     const missed = misses.length > 0 && Math.max.apply(null, misses) > lastMs;
@@ -5451,7 +5527,7 @@
       freshDays = freshDays * 1.5;
     }
     const elapsedDays = Math.max(0, (nowMs - lastMs) / MS_PER_DAY);
-    return {
+    return Object.assign(progress, {
       state: missed || elapsedDays >= freshDays ? "fading" : "fresh",
       strength: Math.pow(2, -elapsedDays / freshDays) * (missed ? 0.3 : 1),
       daysSince: Math.floor(elapsedDays),
@@ -5459,7 +5535,13 @@
       freshDays: freshDays,
       urgency: (elapsedDays / freshDays + (missed ? 2 : 0)) * topic.weightage,
       missed: missed,
-    };
+    });
+  }
+
+  // 0.4% early on, whole numbers later, and never 100% before everything is done.
+  function formatPercent(done, total) {
+    const percent = total > 0 ? Math.min(100, (done / total) * 100) : 0;
+    return (percent < 10 ? Math.floor(percent * 10 + 1e-6) / 10 : Math.floor(percent + 1e-6)) + "%";
   }
 
   function buildSyllabusMap(topics, sessions, nowMs, mockTests) {
@@ -5473,7 +5555,7 @@
 
     const groups = [];
     const groupBySubject = Object.create(null);
-    const counts = { total: 0, fresh: 0, fading: 0, started: 0 };
+    const counts = { total: 0, fresh: 0, fading: 0, started: 0, covered: 0 };
     (Array.isArray(topics) ? topics : [])
       .filter(function (topic) {
         return topic && !topic.hidden;
@@ -5484,18 +5566,36 @@
       .forEach(function (topic) {
         const memory = getTopicMemory(topic, byTopic[topic.id], nowMs, missedTimes[topic.id]);
         if (!groupBySubject[topic.subject]) {
-          groupBySubject[topic.subject] = { subject: topic.subject, tiles: [] };
+          groupBySubject[topic.subject] = {
+            subject: topic.subject,
+            tiles: [],
+            doneMinutes: 0,
+            neededMinutes: 0,
+          };
           groups.push(groupBySubject[topic.subject]);
         }
         groupBySubject[topic.subject].tiles.push({ topic: topic, memory: memory });
+        groupBySubject[topic.subject].doneMinutes += memory.coverage * memory.neededMinutes;
+        groupBySubject[topic.subject].neededMinutes += memory.neededMinutes;
         counts.total += 1;
+        if (memory.coverage >= 1) {
+          counts.covered += 1;
+        }
         if (memory.state !== "new") {
           counts[memory.state] += 1;
           counts.started += 1;
         }
       });
+    const sumOf = function (key) {
+      return groups.reduce(function (sum, group) {
+        return sum + group[key];
+      }, 0);
+    };
     return {
       groups: groups,
+      doneMinutes: sumOf("doneMinutes"),
+      neededMinutes: sumOf("neededMinutes"),
+      covered: counts.covered,
       total: counts.total,
       fresh: counts.fresh,
       fading: counts.fading,
@@ -5503,24 +5603,22 @@
     };
   }
 
-  // Up to two topics being forgotten, then new ones, never two new from one subject.
+  // Up to two topics being forgotten, then one to carry on with, then new ones.
+  // Never two of the last kinds from one subject.
   function pickNextTopics(map, limit) {
     const max = limit || 3;
     const tiles = [];
     map.groups.forEach(function (group) {
-      const started = group.tiles.filter(function (tile) {
-        return tile.memory.state !== "new";
-      }).length;
       group.tiles.forEach(function (tile) {
-        tiles.push({ tile: tile, share: started / group.tiles.length });
+        tiles.push({ tile: tile, memory: tile.memory, share: group.doneMinutes / group.neededMinutes });
       });
     });
     const picks = tiles
       .filter(function (item) {
-        return item.tile.memory.state === "fading";
+        return item.memory.state === "fading";
       })
       .sort(function (a, b) {
-        return b.tile.memory.urgency - a.tile.memory.urgency;
+        return b.memory.urgency - a.memory.urgency;
       })
       .slice(0, 2)
       .map(function (item) {
@@ -5530,73 +5628,106 @@
     picks.forEach(function (tile) {
       usedSubjects[tile.topic.subject] = true;
     });
+    const isUnderWay = function (item) {
+      return item.memory.state === "fresh" && item.memory.coverage < 1;
+    };
+    let carryOn = 0;
     tiles
       .filter(function (item) {
-        return item.tile.memory.state === "new";
+        return item.memory.state === "new" || isUnderWay(item);
       })
       .sort(function (a, b) {
         return (
-          Number(b.tile.memory.missed) - Number(a.tile.memory.missed) ||
+          Number(b.memory.missed) - Number(a.memory.missed) ||
+          Number(isUnderWay(b)) - Number(isUnderWay(a)) ||
+          (isUnderWay(a) ? b.memory.coverage - a.memory.coverage : 0) ||
           a.share - b.share ||
           b.tile.topic.weightage - a.tile.topic.weightage
         );
       })
       .forEach(function (item) {
-        if (picks.length < max && !usedSubjects[item.tile.topic.subject]) {
-          usedSubjects[item.tile.topic.subject] = true;
-          picks.push(item.tile);
+        if (picks.length >= max || usedSubjects[item.tile.topic.subject]) {
+          return;
         }
+        if (isUnderWay(item)) {
+          carryOn += 1;
+          if (carryOn > 1) {
+            return;
+          }
+        }
+        usedSubjects[item.tile.topic.subject] = true;
+        picks.push(item.tile);
       });
     return picks;
   }
 
-  // New topics per week that still leaves the last stretch free for revision.
-  function getSyllabusPace(newTopicCount, daysLeft) {
-    if (newTopicCount <= 0 || typeof daysLeft !== "number" || daysLeft <= 0) {
+  // Hours a week that finish the syllabus and still leave time to revise it.
+  function getSyllabusPace(hoursLeft, daysLeft) {
+    if (hoursLeft <= 0 || typeof daysLeft !== "number" || daysLeft <= 0) {
       return null;
     }
     const revisionDays = Math.min(30, Math.floor(daysLeft / 4));
     const weeks = Math.max(1, (daysLeft - revisionDays) / 7);
-    return { perWeek: Math.ceil(newTopicCount / weeks), revisionDays: revisionDays };
+    return { perWeek: Math.ceil(hoursLeft / weeks), revisionDays: revisionDays };
   }
 
   // Is the syllabus on course to be finished before the revision weeks begin?
-  // The pace is the number of topics first studied in the last two weeks.
+  // Only hours that move a topic towards covered count. Extra hours are revision.
   function getCoverageForecast(topics, sessions, examDate, nowMs) {
     const visible = (Array.isArray(topics) ? topics : []).filter(function (topic) {
       return !topic.hidden;
     });
-    const firstStudied = Object.create(null);
+    const byTopic = Object.create(null);
     let firstEver = null;
     (Array.isArray(sessions) ? sessions : []).forEach(function (session) {
       if (session && typeof session.topicId === "string") {
         const ms = getStudiedMs(session);
-        firstStudied[session.topicId] = Math.min(ms, firstStudied[session.topicId] || Infinity);
+        (byTopic[session.topicId] = byTopic[session.topicId] || []).push({
+          ms: ms,
+          minutes: (session.durationSeconds || 0) / 60,
+          isStudy: true,
+        });
         firstEver = firstEver === null ? ms : Math.min(firstEver, ms);
       }
     });
 
-    const starts = [];
+    const gains = [];
+    let totalMinutes = 0;
+    let doneMinutes = 0;
+    let covered = 0;
     let recent = 0;
     visible.forEach(function (topic) {
-      const studiedMs = firstStudied[topic.id];
-      if (studiedMs !== undefined) {
-        starts.push(studiedMs);
-        if (nowMs - studiedMs < 14 * MS_PER_DAY) {
-          recent += 1;
-        }
-      } else if (topic.status !== DEFAULT_TOPIC_STATUS) {
-        starts.push(topic.lastRevisedAt || topic.updatedAt);
+      const needed = getTopicMinutesNeeded(topic);
+      const steps = byTopic[topic.id] || [];
+      if (topic.status !== DEFAULT_TOPIC_STATUS) {
+        steps.push({ ms: topic.lastRevisedAt || topic.updatedAt, minutes: needed, isStudy: false });
       }
+      steps.sort(function (a, b) {
+        return a.ms - b.ms;
+      });
+      let done = 0;
+      steps.forEach(function (step) {
+        const minutes = Math.min(step.minutes, needed - done);
+        if (minutes > 0) {
+          done += minutes;
+          gains.push({ ms: step.ms, minutes: minutes });
+          if (step.isStudy && nowMs - step.ms < 14 * MS_PER_DAY) {
+            recent += minutes;
+          }
+        }
+      });
+      totalMinutes += needed;
+      doneMinutes += done;
+      covered += done >= needed ? 1 : 0;
     });
-    starts.sort(function (a, b) {
-      return a - b;
+    gains.sort(function (a, b) {
+      return a.ms - b.ms;
     });
 
     const examMs = isValidDateString(examDate) ? parseLocalDateTimeMs(examDate, "00:00") : null;
     const daysLeft = examMs === null ? null : Math.ceil((examMs - nowMs) / MS_PER_DAY);
-    const remaining = visible.length - starts.length;
-    const pace = getSyllabusPace(remaining, daysLeft);
+    const remaining = totalMinutes - doneMinutes;
+    const pace = getSyllabusPace(remaining / 60, daysLeft);
     // A new user is measured over the days they have, but never fewer than seven.
     const days =
       firstEver === null ? 14 : Math.min(14, Math.max(7, (nowMs - firstEver) / MS_PER_DAY));
@@ -5615,8 +5746,10 @@
     return {
       status: status,
       total: visible.length,
-      started: starts.length,
-      starts: starts,
+      covered: covered,
+      totalMinutes: totalMinutes,
+      doneMinutes: doneMinutes,
+      gains: gains,
       perWeek: perWeek,
       neededPerWeek: pace ? pace.perWeek : null,
       finishMs: remaining === 0 ? null : finishMs,
@@ -5798,7 +5931,7 @@
         ? raw.updatedAt
         : createdAt;
 
-    return {
+    const topic = {
       id: id,
       subject: subject,
       name: name,
@@ -5812,6 +5945,11 @@
       createdAt: createdAt,
       updatedAt: updatedAt,
     };
+    const targetMinutes = normalizeTopicTarget(raw.targetMinutes);
+    if (targetMinutes !== null) {
+      topic.targetMinutes = targetMinutes;
+    }
+    return topic;
   }
 
   function normalizeTopics(list, nowOrOptions) {
@@ -6102,6 +6240,12 @@
     buildSyllabusMap: buildSyllabusMap,
     pickNextTopics: pickNextTopics,
     getSyllabusPace: getSyllabusPace,
+    setTopicHours: setTopicHours,
+    formatPercent: formatPercent,
+    addSequenceBlock: addSequenceBlock,
+    setSequenceRounds: setSequenceRounds,
+    setSequenceBreaks: setSequenceBreaks,
+    setSequenceStepType: setSequenceStepType,
     getCoverageForecast: getCoverageForecast,
     formatCountdownPillText: formatCountdownPillText,
     normalizeExam: normalizeExam,
@@ -6123,6 +6267,7 @@
     normalizeSoundEnabled: normalizeSoundEnabled,
     normalizeAudioPrefs: normalizeAudioPrefs,
     normalizeClockScale: normalizeClockScale,
+    buildShareCard: buildShareCard,
     normalizeSequenceRun: normalizeSequenceRun,
     matchSequenceRun: matchSequenceRun,
     getCountdownEndMs: getCountdownEndMs,
@@ -6179,8 +6324,6 @@
     sessionsToCsv: sessionsToCsv,
     resolveCrossTabActiveSession: resolveCrossTabActiveSession,
     isCrossTabSyncMessage: isCrossTabSyncMessage,
-    SHARE_ADDRESS: SHARE_ADDRESS,
-    buildStudyTicketData: buildStudyTicketData,
     buildBackupPayload: buildBackupPayload,
     validateAndMigrateBackup: validateAndMigrateBackup,
     mergeLabels: mergeLabels,

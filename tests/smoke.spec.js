@@ -12,8 +12,9 @@ async function dismissOnboardingIfVisible(page) {
 async function startAndSaveSession(page) {
   await dismissOnboardingIfVisible(page);
   await page.locator("#primary-timer-button").click();
-  await expect(page.locator("#finish-timer-button")).toBeVisible();
+  await expect(page.locator("#primary-timer-button")).toHaveText("Pause");
   await page.waitForTimeout(10_200);
+  await page.locator("#primary-timer-button").click();
   await page.locator("#finish-timer-button").click();
   await expect(page.locator("#block-complete-panel")).toBeVisible();
   await page.locator("#block-complete-done-button").click();
@@ -236,7 +237,7 @@ test.describe("v3-local stabilization smoke tests (desktop 1440x900 & mobile 390
 
     // Pomodoro: three quick setups, no per-block buttons
     await page.locator('[data-timer-mode="sequence"]').click();
-    await expect(page.locator("#pomodoro-presets [data-seq-preset]")).toHaveCount(3);
+    await expect(page.locator("#pomodoro-presets [data-seq-preset]")).toHaveCount(2);
     await expect(page.locator("#sequence-auto-plan-btn")).toBeHidden();
     await expect(page.locator("#subject-popover")).toBeHidden();
 
@@ -247,8 +248,9 @@ test.describe("v3-local stabilization smoke tests (desktop 1440x900 & mobile 390
     await page.locator("#session-note-input").fill("Initial note");
     await page.keyboard.press("Escape");
     await page.locator("#primary-timer-button").click();
-    await expect(page.locator("#finish-timer-button")).toBeVisible();
+    await expect(page.locator("#primary-timer-button")).toHaveText("Pause");
     await page.waitForTimeout(10_200);
+    await page.locator("#primary-timer-button").click();
     await page.locator("#finish-timer-button").click();
 
     await expect(page.locator("#block-complete-panel")).toBeVisible();
@@ -514,8 +516,9 @@ test("post-session confidence rating persists across reload and offline modal su
 
   // Complete a timed session and rate confidence on the Study Stamp
   await page.locator("#primary-timer-button").click();
-  await expect(page.locator("#finish-timer-button")).toBeVisible();
+  await expect(page.locator("#primary-timer-button")).toHaveText("Pause");
   await page.waitForTimeout(10_200);
+  await page.locator("#primary-timer-button").click();
   await page.locator("#finish-timer-button").click();
 
   await expect(page.locator("#block-complete-panel")).toBeVisible();
@@ -652,6 +655,7 @@ test("UPSC set-up fills the topic editor, preserves Covered status on re-apply a
 
   await page.locator('.top-nav-links [data-nav="map"]').click();
   await page.goto("/?view=syllabus");
+  await expect(page.locator("body")).toHaveAttribute("data-hydrated", "ready");
   await page.evaluate(() => startUpscMap());
 
   await expect(page.locator("#syllabus-pack-meta")).toContainText("UPSC Prelims");
@@ -720,26 +724,27 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
     await page.locator("#map-begin").click();
-    const known = page.locator(".map-tile").first();
+    const known = page.locator("#map-root .map-tile").first();
     await known.click();
     await expect(known).toHaveAttribute("data-memory", "fresh");
     await page.locator(".map-side .btn-primary").click();
 
-    const target = page.locator(".map-tile", { hasText: "Inflation & Jobs" });
+    const target = page.locator("#map-root .map-tile", { hasText: "Inflation & Jobs" });
     if (size.width < 1024) {
       // Subjects are colour strips on a phone; tapping one shows its topic names.
-      await expect(page.locator(".map-tile-name", { hasText: "Inflation & Jobs" })).toBeHidden();
+      await expect(page.locator("#map-root .map-tile-name", { hasText: "Inflation & Jobs" })).toBeHidden();
       await page.locator(".map-subject-btn", { hasText: "Economy" }).click();
-      await expect(page.locator(".map-tile-name", { hasText: "Inflation & Jobs" })).toBeVisible();
+      await expect(page.locator("#map-root .map-tile-name", { hasText: "Inflation & Jobs" })).toBeVisible();
     }
     await target.click();
     await page.locator(".map-side .btn-primary").click();
     await expect(page.locator("body")).toHaveAttribute("data-view", "focus");
-    await page.clock.runFor(60000);
+    await page.clock.runFor(12 * 60000);
     await expect(page.locator("#timer-status-text")).toHaveText("Inflation & Jobs");
+    await page.locator("#primary-timer-button").click();
     await page.locator("#finish-timer-button").click();
     await expect(page.locator("#stamp-subject-name")).toHaveText("Inflation & Jobs");
-    await expect(page.locator("#stamp-memory-line")).toContainText("3 days");
+    await expect(page.locator("#stamp-memory-line")).toContainText("12 min of 8 hours done. Starts fading in about 3 days");
     await page.locator('[data-confidence="low"]').click();
     await expect(page.locator("#stamp-memory-line")).toContainText("2 days");
     await page.locator('[data-confidence="high"]').click();
@@ -747,6 +752,7 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
     await page.locator("#keep-going-button").click();
     await expect(page.locator("#timer-status-text")).toHaveText("Inflation & Jobs");
     await page.clock.runFor(60000);
+    await page.locator("#primary-timer-button").click();
     await page.locator("#finish-timer-button").click();
     await page.locator("#block-complete-done-button").click();
     await expect(page.locator("body")).toHaveAttribute("data-view", "map");
@@ -768,12 +774,13 @@ test("a topic chosen on the timer, or in an offline log, lights up on the map", 
   await page.locator(".topic-option", { hasText: "Courts & Writs" }).click();
   await expect(page.locator("#topic-selector-label")).toHaveText("Courts & Writs");
   await page.locator("#primary-timer-button").click();
-  await page.clock.runFor(60000);
+  await page.clock.runFor(12 * 60000);
   await page.reload();
   await expect(page.locator("#timer-status-text")).toHaveText("Courts & Writs");
+  await page.locator("#primary-timer-button").click();
   await page.locator("#finish-timer-button").click();
   await page.locator("#block-complete-done-button").click();
-  await expect(page.locator(".map-tile", { hasText: "Courts & Writs" })).toHaveAttribute("data-memory", "fresh");
+  await expect(page.locator("#map-root .map-tile", { hasText: "Courts & Writs" })).toHaveAttribute("data-memory", "fresh");
   await expect(page.locator(".map-next-btn").first()).toBeVisible();
 
   await page.locator('.top-nav-links [data-nav="insights"]').click();
@@ -784,7 +791,7 @@ test("a topic chosen on the timer, or in an offline log, lights up on the map", 
   await page.locator("#manual-session-date").fill("2027-01-10");
   await page.locator("#manual-session-save-button").click();
   // Studied ten days ago, so it is on the map but already fading, and stays so after a reload.
-  const offlineTile = page.locator(".map-tile", { hasText: "Climate & Oceans" });
+  const offlineTile = page.locator("#map-root .map-tile", { hasText: "Climate & Oceans" });
   await page.locator('.top-nav-links [data-nav="map"]').click();
   await expect(offlineTile).toHaveAttribute("data-memory", "fading");
   await page.waitForTimeout(200);
@@ -802,22 +809,24 @@ for (const size of [{ width: 1280, height: 800 }, { width: 360, height: 640 }]) 
     await page.locator("#map-begin").click();
     await page.locator('[data-nav="focus"]:visible').click();
     await page.locator('[data-timer-mode="sequence"]').click();
-    await page.locator('[data-seq-preset="50-0-1"]').click();
     const blocks = page.locator("#pomodoro-strip .pomodoro-block:not(.is-add)");
     const clock = page.locator("#timer-display");
-    await expect(blocks).toHaveText(["50"]);
 
-    // Nothing selected: the clock changes every round.
-    await page.locator("#round-add").click();
-    await page.locator("#round-add").click();
+    // Nothing selected: three numbers shape the whole Pomodoro, and the clock changes every round.
+    await clock.click();
+    await expect(page.locator("#pomodoro-study")).toBeFocused();
+    await page.keyboard.type("50");
+    await page.locator("#pomodoro-break").fill("5");
+    await page.locator("#pomodoro-rounds").fill("3");
+    await expect(blocks).toHaveText(["50", "5", "50", "5", "50"]);
     await page.locator("#minutes-minus").click();
     await expect(blocks).toHaveText(["45", "5", "45", "5", "45"]);
 
-    // One block: its own length and topic. Exact minutes by tapping the clock.
+    // One block: its own length and topic.
     await blocks.nth(2).click();
     await clock.click();
-    await page.locator("#custom-block-minutes").fill("37");
-    await page.locator("#custom-duration-form button").click();
+    await expect(page.locator("#block-minutes")).toBeFocused();
+    await page.keyboard.type("37");
     await page.locator("#subject-selector-button").click();
     await page.locator("#subject-popover-list [role=option]", { hasText: "Geography" }).click();
     await page.locator(".topic-option", { hasText: "Climate & Oceans" }).click();
@@ -825,8 +834,9 @@ for (const size of [{ width: 1280, height: 800 }, { width: 360, height: 640 }]) 
     await page.locator("#round-earlier").click();
     await expect(blocks).toHaveText(["37", "5", "45", "5", "45"]);
     await blocks.nth(1).click();
-    await page.locator("#minutes-plus").click();
-    await page.locator("#break-all").click();
+    await page.locator("#round-done").click();
+    await page.locator("#pomodoro-break").fill("10");
+    await expect(page.locator("#pomodoro-study")).toHaveValue("");
     await expect(blocks).toHaveText(["37", "10", "45", "10", "45"]);
     await blocks.nth(4).click();
     await page.locator("#round-remove").click();
@@ -850,7 +860,7 @@ for (const size of [{ width: 1280, height: 800 }, { width: 360, height: 640 }]) 
     await page.locator("#block-complete-done-button").click();
     await expect(page.locator("#today-segments span")).toHaveCount(2);
     await page.locator('[data-nav="map"]:visible').click();
-    await expect(page.locator(".map-tile", { hasText: "Climate & Oceans" })).toHaveAttribute("data-memory", "fresh");
+    await expect(page.locator("#map-root .map-tile", { hasText: "Climate & Oceans" })).toHaveAttribute("data-memory", "fresh");
     expect(errors).toEqual([]);
   });
 }
@@ -864,10 +874,11 @@ test("starting a topic from the map in Pomodoro uses that topic and keeps the sa
   await page.locator('[data-seq-preset="25-5-4"]').click();
   await page.locator('.top-nav-links [data-nav="map"]').click();
   await page.getByRole("button", { name: "Done", exact: true }).click();
-  await page.locator(".map-tile", { hasText: "Ancient India" }).click();
+  await page.locator("#map-root .map-tile", { hasText: "Ancient India" }).click();
   await page.getByRole("button", { name: "Study this now" }).click();
   await expect(page.locator("#timer-status-text")).toHaveText("Ancient India");
   await expect(page.locator("#sequence-step-indicator")).toContainText("Round 1 of 4");
+  await page.locator("#primary-timer-button").click();
   await page.locator("#discard-timer-button").click();
   await page.locator("#confirm-ok-button").click();
   await expect(page.locator("#pomodoro-strip .pomodoro-block").first()).toHaveAttribute("aria-label", /Polity/);
@@ -882,18 +893,18 @@ for (const width of [1280, 360]) {
     await page.goto("/");
     await page.locator("#map-begin").click();
     await page.locator('[data-nav="insights"]:visible').click();
-    await expect(page.locator("#coverage-heading")).toHaveText("0 of 50");
-    await expect(page.locator("#coverage-verdict")).toContainText("new topics a week");
+    await expect(page.locator("#coverage-heading")).toHaveText("0%");
+    await expect(page.locator("#coverage-verdict")).toContainText("hours a week");
     await expect(page.locator("#insights-empty-card")).toBeVisible();
 
     await page.locator("#insights-empty-log-btn").click();
     await page.locator("#manual-session-topic").selectOption({ label: "Courts & Writs" });
     await page.locator("#manual-session-save-button").click();
-    await expect(page.locator("#coverage-heading")).toHaveText("1 of 50");
-    await expect(page.locator("#coverage-line")).toHaveText("topics started, 1 still fresh");
+    await expect(page.locator("#coverage-heading")).toHaveText("0.1%");
+    await expect(page.locator("#coverage-line")).toHaveText("of the syllabus covered, about 1 of 406 hours");
     await expect(page.locator("#coverage-verdict")).toContainText("won’t finish before the exam");
     await expect(page.locator("#coverage-chart svg")).toBeVisible();
-    await expect(page.locator("#subject-breakdown-list")).toContainText("1/8 topics");
+    await expect(page.locator("#subject-breakdown-list")).toContainText("% covered");
     for (const view of ["insights", "settings"]) {
       await page.locator(`[data-nav="${view}"]:visible`).click();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -902,7 +913,7 @@ for (const width of [1280, 360]) {
     // The topic editor agrees with Progress.
     await page.locator('[data-nav="map"]:visible').click();
     await page.getByRole("button", { name: "Edit topics" }).click();
-    await expect(page.locator("#syllabus-coverage-summary")).toHaveText("1 / 50 covered · 2%");
+    await expect(page.locator("#syllabus-coverage-summary")).toHaveText("0 / 50 covered · 0%");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.locator("#syllabus-back-btn").click();
     await expect(page.locator("body")).toHaveAttribute("data-view", "map");
@@ -911,13 +922,13 @@ for (const width of [1280, 360]) {
 }
 
 for (const width of [1280, 360]) {
-  test(`mocks and sharing (${width}px): wrong topics dim on the map, and the map can be shared`, async ({ page }) => {
+  test(`mocks (${width}px): wrong topics dim on the map`, async ({ page }) => {
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.setViewportSize({ width, height: 740 });
     await page.goto("/");
     await page.locator("#map-begin").click();
-    await page.locator(".map-tile", { hasText: "Courts & Writs" }).click();
+    await page.locator("#map-root .map-tile", { hasText: "Courts & Writs" }).click();
     await page.getByRole("button", { name: "Done", exact: true }).click();
 
     await page.locator('[data-nav="insights"]:visible').click();
@@ -939,14 +950,6 @@ for (const width of [1280, 360]) {
     await expect(page.locator(".map-next-btn").first()).toContainText("Courts & Writs");
     await expect(page.locator(".map-next-btn").first()).toContainText("Wrong in a mock, study it again");
 
-    await page.locator(".map-links").getByRole("button", { name: "Share", exact: true }).click();
-    const image = page.locator("#ticket-preview-img");
-    await expect(image).toHaveAttribute("alt", "Syllabus map: 1 of 50 topics started");
-    await expect.poll(() => image.evaluate((img) => [img.naturalWidth, img.naturalHeight])).toEqual([1080, 1350]);
-    await expect(page.locator("#ticket-scope-group")).toBeHidden();
-    const download = page.waitForEvent("download");
-    await page.locator("#ticket-download-button").click();
-    expect((await download).suggestedFilename()).toMatch(/^paperlamp-\d{4}-\d{2}-\d{2}\.png$/);
     expect(errors).toEqual([]);
   });
 }
@@ -973,7 +976,6 @@ for (const size of [{ width: 1280, height: 800 }, { width: 360, height: 640 }]) 
 
     const box = page.locator("#timer-ring-shell");
     expect((await box.innerText()).trim()).toBe("00:00");
-    expect((await box.boundingBox()).width).toBeLessThanOrEqual(660);
     expect(await inside()).toBe(true);
 
     const polity = await colour();
@@ -1048,6 +1050,7 @@ test.describe("timer stays honest and never gets stuck", () => {
   test("a Pomodoro finished in the first seconds leaves Stopwatch free to pick", async ({ page }) => {
     await openTimer(page);
     await startPomodoro(page);
+    await page.locator("#primary-timer-button").click();
     await page.locator("#finish-timer-button").click();
     await expect(page.locator("#toast-message")).toHaveText("Too short to save");
     await page.locator('[data-timer-mode="stopwatch"]').click();
@@ -1059,6 +1062,7 @@ test.describe("timer stays honest and never gets stuck", () => {
     await openTimer(page);
     await page.locator("#primary-timer-button").click();
     await passTime(page, 1500);
+    await page.locator("#primary-timer-button").click();
     await page.locator("#finish-timer-button").click();
     await page.locator("[data-break-minutes]").first().click();
     await passTime(page, 400);
@@ -1099,7 +1103,7 @@ test.describe("timer stays honest and never gets stuck", () => {
       }
     };
     await tick();
-    await expect(other.locator("#finish-timer-button")).toBeVisible();
+    await expect(other.locator("#primary-timer-button")).toHaveText("Pause");
     await page.clock.fastForward(1510 * 1000);
     await tick();
     for (const tab of [page, other]) {
@@ -1111,4 +1115,243 @@ test.describe("timer stays honest and never gets stuck", () => {
     await expect(other.locator("#primary-timer-button")).toHaveText("Start");
     await expect(other.locator("#primary-timer-button")).toBeVisible();
   });
+});
+
+test("a running timer shows only the topic, the time, round marks and Pause", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-12-29T18:00:00") });
+  await page.goto("/?view=focus");
+  await page.locator('[data-timer-mode="sequence"]').click();
+  await page.locator('[data-seq-preset="25-5-4"]').click();
+  const box = page.locator("#timer-ring-shell");
+  const before = await box.boundingBox();
+  await page.locator("#primary-timer-button").click();
+  await page.mouse.move(5, 700);
+  await page.clock.runFor(4500);
+  await expect(page.locator("#timer-actions button:visible")).toHaveText(["Pause"]);
+  await expect(page.locator("#pomodoro-strip .pomodoro-block:visible")).toHaveCount(4);
+  await expect(page.locator(".right-panel")).toBeHidden();
+  await expect(page.locator("#timer-context-sub")).toBeHidden();
+  await expect(page.locator(".top-nav")).toHaveCSS("opacity", "0");
+  expect((await box.boundingBox()).y).toBeCloseTo(before.y, 0);
+  await page.mouse.move(200, 600);
+  await expect(page.locator(".top-nav")).not.toHaveCSS("opacity", "0");
+  await page.locator("#primary-timer-button").click();
+  await expect(page.locator("#timer-actions button:visible")).toHaveText(["Resume", "Finish", "Discard"]);
+});
+
+for (const width of [1280, 360]) {
+  test(`share image (${width}px): hours for today or 7 days, and it can be saved`, async ({ page }) => {
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.setViewportSize({ width, height: 740 });
+    await page.goto("/?view=insights");
+    await expect(page.locator("body")).toHaveAttribute("data-hydrated", "ready");
+    await expect(page.locator("#share-button")).toBeHidden();
+    await page.evaluate(() => {
+      startUpscMap();
+      const add = (id, daysAgo, minutes) => {
+        const when = new Date();
+        when.setDate(when.getDate() - daysAgo);
+        const topic = state.topics.find((item) => item.name === "Courts & Writs");
+        state.sessions.push({ id, label: topic.subject, topicId: topic.id, date: Core.getLocalDateString(when), createdAt: when.getTime(), durationSeconds: minutes * 60, mode: "learn", note: "" });
+      };
+      add("a", 0, 90);
+      add("b", 2, 60);
+      switchView("insights");
+      renderAll();
+    });
+    await page.locator("#share-button").click();
+    const image = page.locator("#share-preview");
+    await expect(image).toHaveAttribute("alt", "1h 30m studied today for UPSC Prelims. Polity 1h 30m");
+    await page.locator('[data-share-scope="week"]').click();
+    await expect(image).toHaveAttribute("alt", "2h 30m studied in 7 days for UPSC Prelims. Polity 2h 30m");
+    expect(await page.locator("#share-dialog").evaluate((box) => box.scrollWidth <= box.clientWidth)).toBe(true);
+    await expect(page.locator("#share-save-button")).toBeInViewport({ ratio: 1 });
+    const download = page.waitForEvent("download");
+    await page.locator("#share-save-button").click();
+    expect((await download).suggestedFilename()).toMatch(/^paperlamp-\d{4}-\d{2}-\d{2}\.png$/);
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#share-backdrop")).toBeHidden();
+    await page.locator('[data-nav="map"]:visible').click();
+    await page.locator(".map-links").getByRole("button", { name: "Share", exact: true }).click();
+    await expect(page.locator("#share-dialog")).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}
+
+test("every page shares one left edge, one set of text sizes and one corner", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.goto("/");
+  await expect(page.locator("body")).toHaveAttribute("data-hydrated", "ready");
+  await page.evaluate(() => startUpscMap());
+  for (const view of ["map", "focus", "insights", "settings", "syllabus"]) {
+    await page.evaluate((name) => switchView(name), view);
+    const look = await page.evaluate(() => {
+      const sizes = new Set();
+      const corners = new Set();
+      const edges = [];
+      for (const node of document.querySelectorAll(".workspace-shell *, .top-nav *")) {
+        const box = node.getBoundingClientRect();
+        if (!box.width || !node.checkVisibility({ visibilityProperty: true }) || node.closest(".visually-hidden, #timer-display, svg, .minutes-btn")) continue;
+        const style = getComputedStyle(node);
+        if ([...node.childNodes].some((child) => child.nodeType === 3 && child.textContent.trim())) sizes.add(parseFloat(style.fontSize));
+        if (style.backgroundColor !== "rgba(0, 0, 0, 0)" && style.borderTopLeftRadius !== "50%") corners.add(style.borderTopLeftRadius);
+        if (box.width > 40) edges.push(Math.round(box.left));
+      }
+      const brand = Math.round(document.querySelector(".brand-name").getBoundingClientRect().left);
+      return { sizes: [...sizes], corners: [...corners], isAligned: edges.includes(brand) };
+    });
+    expect(look.sizes.filter((size) => ![12, 14, 16, 22].includes(size) && size < 40), view).toEqual([]);
+    expect(look.corners.filter((corner) => !["0px", "2px", "4px"].includes(corner)), view).toEqual([]);
+    expect(look.isAligned, view).toBe(true);
+  }
+});
+
+test("a tile under the clock picks the topic, and lights up when the session ends", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.clock.install({ time: new Date("2026-12-29T18:00:00") });
+  await page.goto("/?view=focus");
+  await expect(page.locator("body")).toHaveAttribute("data-hydrated", "ready");
+  await page.evaluate(() => startUpscMap());
+  await page.evaluate(() => switchView("focus"));
+  const tile = page.locator("#topic-tiles .map-tile", { hasText: "Courts & Writs" });
+  await expect(tile).toHaveAttribute("data-memory", "new");
+  await tile.click();
+  await expect(tile).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#topic-selector-label")).toHaveText("Courts & Writs");
+  await page.locator("#primary-timer-button").click();
+  await expect(tile).toBeDisabled();
+  await page.clock.fastForward(1800 * 1000);
+  await page.clock.runFor(500);
+  await expect(page.locator("#timer-display")).toHaveText(/^30:0/);
+  await page.locator("#primary-timer-button").click();
+  await page.locator("#finish-timer-button").click();
+  await expect(tile).toHaveAttribute("data-memory", "fresh");
+  await expect(tile).toHaveClass(/just-lit/);
+});
+
+test("weekly hours can be dragged or typed, and are kept", async ({ page }) => {
+  await page.goto("/?view=settings");
+  await expect(page.locator("body")).toHaveAttribute("data-hydrated", "ready");
+  await page.evaluate(() => startUpscMap());
+  await page.evaluate(() => switchView("settings"));
+  await expect(page.locator("#plan-hours")).toHaveText("56 hours");
+  const bar = page.getByLabel("Weekly hours for Polity");
+  const number = page.getByLabel("Weekly target hours for Polity");
+  await bar.fill("12");
+  await expect(number).toHaveValue("12");
+  await expect(page.locator("#plan-hours")).toHaveText("59 hours");
+  await expect(page.locator("#plan-line")).toContainText("3 more than your daily goal");
+  await number.fill("6.5");
+  await number.press("Enter");
+  await expect(page.locator("#plan-hours")).toHaveText("53.5 hours");
+  await bar.fill("0");
+  await expect(number).toHaveValue("");
+  await number.fill("30");
+  await number.press("Enter");
+  await expect(bar).toHaveValue("20");
+  await page.waitForTimeout(200);
+  await page.reload();
+  await expect(number).toHaveValue("30");
+});
+
+test("a custom sequence can be typed block by block, and it runs in that order", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.clock.install({ time: new Date("2027-01-20T10:00:00") });
+  await page.goto("/");
+  await page.locator("#map-begin").click();
+  await page.locator('.top-nav-links [data-nav="focus"]').click();
+  await page.locator('[data-timer-mode="sequence"]').click();
+  const blocks = page.locator("#pomodoro-strip .pomodoro-block:not(.is-add)");
+  const add = page.locator("#round-add");
+
+  await page.locator("#pomodoro-rounds").fill("1");
+  await page.locator("#pomodoro-study").fill("40");
+  await expect(blocks).toHaveText(["40"]);
+  // Plus adds a block and waits for its minutes: a break, study, then a break at the end.
+  for (const minutes of ["7", "22", "15"]) {
+    await add.click();
+    await expect(page.locator("#block-minutes")).toBeFocused();
+    await page.keyboard.type(minutes);
+  }
+  await expect(blocks).toHaveText(["40", "7", "22", "15"]);
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#pomodoro-edit")).toBeHidden();
+  await blocks.nth(1).click();
+  await page.locator('[data-block-type="study"]').click();
+  await expect(blocks.nth(1)).toHaveAttribute("aria-label", /Round 2 of 3/);
+  await page.locator('[data-block-type="break"]').click();
+  await page.locator("#round-done").click();
+  // Typing 12 passes through 1 without losing the blocks that were there.
+  await page.locator("#pomodoro-rounds").pressSequentially("2");
+  await expect(blocks).toHaveText(["40", "7", "22", "15"]);
+
+  await page.locator("#primary-timer-button").click();
+  await page.clock.runFor(40 * 60000 + 1500);
+  await expect(page.locator("#timer-status-text")).toHaveText("Break");
+  await page.clock.runFor(7 * 60000 + 1500);
+  await expect(page.locator("#sequence-step-indicator")).toContainText("Round 2 of 2");
+  await page.clock.runFor(22 * 60000 + 1500);
+  await expect(page.locator("#timer-status-text")).toHaveText("Break");
+  await page.clock.runFor(15 * 60000 + 1500);
+  expect(await page.evaluate(() => [state.sequenceRun, state.breakSession, state.sessions.length])).toEqual([null, null, 2]);
+});
+
+for (const width of [1280, 360]) {
+  test(`timer (${width}px): minus and plus are equally far from the number`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 760 });
+    await page.goto("/?view=focus");
+    await expect(page.locator("body")).toHaveAttribute("data-hydrated", "ready");
+    await page.locator('[data-timer-mode="sequence"]').click();
+    for (const minutes of ["50", "25", "5", "100"]) {
+      await page.locator("#pomodoro-study").fill(minutes);
+      const [left, right] = await page.evaluate(() => {
+        const middle = (box) => (box.left + box.right) / 2;
+        const digits = document.querySelectorAll("#timer-display > span");
+        const range = document.createRange();
+        range.selectNodeContents(digits[0]);
+        const start = range.getBoundingClientRect().left;
+        range.selectNodeContents(digits[digits.length - 1]);
+        const end = range.getBoundingClientRect().right;
+        return [
+          start - middle(document.querySelector("#minutes-minus").getBoundingClientRect()),
+          middle(document.querySelector("#minutes-plus").getBoundingClientRect()) - end,
+        ];
+      });
+      expect(left, minutes).toBeGreaterThan(14);
+      expect(Math.abs(left - right), minutes).toBeLessThan(5);
+    }
+  });
+}
+
+test("a topic fills with hours, can be finished by hand, and its hours can be changed", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await page.locator("#map-begin").click();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  const tile = page.locator("#map-root .map-tile", { hasText: "Courts & Writs" });
+  const study = (minutes) =>
+    page.evaluate((length) => {
+      const topic = state.topics.find((item) => item.name === "Courts & Writs");
+      state.sessions.push({ id: "s" + state.sessions.length, label: topic.subject, topicId: topic.id, date: Core.getLocalDateString(new Date()), createdAt: Date.now(), durationSeconds: length * 60, mode: "learn", note: "" });
+      renderAll();
+    }, minutes);
+  await study(25);
+  await expect(tile).toHaveAttribute("aria-label", /25 min of 8 hours/);
+  expect(await tile.evaluate((node) => parseFloat(node.style.getPropertyValue("--covered")))).toBeLessThan(10);
+  await tile.click();
+  await expect(page.locator(".map-side")).toContainText("25 min of 8 hours done.");
+
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Edit topics" }).click();
+  await page.locator(".syllabus-topic-info", { hasText: "Courts & Writs" }).click();
+  await page.getByLabel("Hours needed for Courts & Writs").fill("5");
+  await page.getByLabel("Hours needed for Courts & Writs").press("Tab");
+  await expect(page.locator(".syllabus-topic-info", { hasText: "Courts & Writs" })).toContainText("25 min of 5 hours");
+  await page.locator("#syllabus-back-btn").click();
+
+  await tile.click();
+  await page.getByRole("button", { name: "I’ve finished this topic" }).click();
+  expect(await tile.evaluate((node) => node.style.getPropertyValue("--covered"))).toBe("100%");
+  await expect(page.locator(".map-row", { hasText: "Polity" }).locator(".map-count")).toHaveText("5 of 63h");
 });

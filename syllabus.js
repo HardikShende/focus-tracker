@@ -421,10 +421,11 @@
             hiddenTag.textContent = "Hidden";
             nameLine.appendChild(hiddenTag);
           }
-          if (topic.status !== "not_covered") {
+          if (topic.status !== "not_covered" || topic.studiedMinutes > 0) {
             const statusTag = document.createElement("span");
             statusTag.className = "syllabus-status-tag";
-            statusTag.textContent = DFTCore.formatTopicStatus(topic.status);
+            statusTag.textContent =
+              topic.status === "not_covered" ? describeHours(topic) : DFTCore.formatTopicStatus(topic.status);
             nameLine.appendChild(statusTag);
           }
           info.appendChild(nameLine);
@@ -462,7 +463,7 @@
             statusBtn.setAttribute("data-topic-status", statusKey);
             statusBtn.setAttribute("aria-pressed", topic.status === statusKey ? "true" : "false");
             statusBtn.textContent = DFTCore.formatTopicStatus(statusKey);
-            statusBtn.disabled = statusKey === "not_covered" && Boolean(topic.hasStudy);
+            statusBtn.disabled = statusKey === "not_covered" && Boolean(topic.isCoveredByStudy);
             statusBtn.addEventListener("click", (function (id, nextStatus) {
               return function () {
                 if (typeof ctx.onSetStatus === "function") {
@@ -524,7 +525,24 @@
           actionGroup.appendChild(downBtn);
           actionGroup.appendChild(hideBtn);
 
+          const hoursLabel = document.createElement("label");
+          hoursLabel.className = "pomodoro-field syllabus-hours";
+          hoursLabel.textContent = "Hours needed";
+          const hoursInput = document.createElement("input");
+          hoursInput.type = "number";
+          hoursInput.min = "0.5";
+          hoursInput.max = "100";
+          hoursInput.step = "0.5";
+          hoursInput.setAttribute("inputmode", "decimal");
+          hoursInput.setAttribute("aria-label", "Hours needed for " + topic.name);
+          hoursInput.value = formatHours(topic.neededMinutes);
+          hoursInput.addEventListener("change", function () {
+            ctx.onSetHours(topic.id, hoursInput.value);
+          });
+          hoursLabel.appendChild(hoursInput);
+
           controls.appendChild(statusGroup);
+          controls.appendChild(hoursLabel);
           controls.appendChild(actionGroup);
 
           row.appendChild(info);
@@ -584,6 +602,43 @@
     return memory.state === "fading" ? seen + ", fading" : seen;
   }
 
+  function formatHours(minutes) {
+    return String(Math.round(minutes / 6) / 10);
+  }
+
+  function describeHours(memory) {
+    const minutes = Math.round(memory.studiedMinutes);
+    return (minutes < 60 ? minutes + " min" : formatHours(minutes)) + " of " + formatHours(memory.neededMinutes) + " hours";
+  }
+
+  // Why a topic is suggested, in one short line.
+  function describeNext(memory) {
+    if (memory.missed || memory.coverage >= 1) {
+      return describeMemory(memory);
+    }
+    if (memory.state === "new") {
+      return "Not started, about " + formatHours(memory.neededMinutes) + " hours";
+    }
+    return (memory.state === "fading" ? "Fading, " : "") + describeHours(memory);
+  }
+
+  // How a tile shows a topic: it fills with the hours studied, and the colour fades with
+  // memory. The map and the timer both use it.
+  function paintMemory(button, topic, memory) {
+    const isCovered = memory.coverage >= 1;
+    // Half-filled tiles never get so bright that the name on them is hard to read.
+    const glow = Math.min(isCovered ? 100 : 79, 20 + memory.strength * 80);
+    const isUnderWay = memory.state !== "new" && !isCovered;
+    button.setAttribute("data-memory", memory.state);
+    button.setAttribute(
+      "aria-label",
+      topic.name + ". " + describeMemory(memory) + (isUnderWay ? ". " + describeHours(memory) : "")
+    );
+    button.style.setProperty("--glow", Math.round(glow) + "%");
+    button.style.setProperty("--covered", (isCovered ? 100 : Math.max(5, memory.coverage * 100)) + "%");
+    button.classList.toggle("is-bright", isCovered && memory.strength > 0.74);
+  }
+
   function renderMap(container, ctx) {
     if (ctx.litTopicId) {
       mapState.marking = false; // Coming back from a session: show the map itself.
@@ -641,12 +696,7 @@
 
     const tileButtons = Object.create(null);
     const paintTile = function (tile) {
-      const button = tileButtons[tile.topic.id];
-      const memory = tile.memory;
-      button.setAttribute("data-memory", memory.state);
-      button.setAttribute("aria-label", tile.topic.name + ". " + describeMemory(memory));
-      button.style.setProperty("--glow", Math.round(20 + memory.strength * 80) + "%");
-      button.classList.toggle("is-bright", memory.strength > 0.74);
+      paintMemory(tileButtons[tile.topic.id], tile.topic, tile.memory);
     };
 
     if (marking) {
@@ -661,9 +711,6 @@
     let position = 0;
     map.groups.forEach(function (group) {
       const row = el("section", "map-row");
-      const lit = group.tiles.filter(function (tile) {
-        return tile.memory.state !== "new";
-      }).length;
       const title = el("h2", "map-subject");
       const isOpen = marking || mapState.openSubject === group.subject;
       const toggleSubject = function () {
@@ -679,7 +726,11 @@
         title.appendChild(titleBox);
       }
       titleBox.appendChild(el("span", "", group.subject));
-      titleBox.appendChild(el("span", "map-count", lit + "/" + group.tiles.length));
+      titleBox.appendChild(el(
+        "span",
+        "map-count",
+        Math.round(group.doneMinutes / 60) + " of " + Math.round(group.neededMinutes / 60) + "h"
+      ));
       row.appendChild(title);
 
       const tiles = el("div", "map-tiles");
@@ -729,7 +780,7 @@
     if (ctx.isPreview) {
       side.appendChild(el("h2", "map-side-title", "The whole Prelims syllabus, on one screen."));
       side.appendChild(
-        el("p", "map-side-text", "Every topic you study lights up. Every topic you leave alone slowly fades, just like your memory of it.")
+        el("p", "map-side-text", "Every topic fills with colour as you put in the hours. Every topic you leave alone slowly fades, just like your memory of it.")
       );
       const begin = mapButton("btn btn-primary map-main-btn", "Start my map", function () {
         mapState.marking = true;
@@ -739,7 +790,7 @@
       begin.id = "map-begin";
       side.appendChild(begin);
     } else if (marking) {
-      side.appendChild(el("h2", "map-side-title", plural(map.started, "topic") + " lit"));
+      side.appendChild(el("h2", "map-side-title", plural(map.covered, "topic") + " covered"));
       side.appendChild(
         el("p", "map-side-text", "Be honest. This stays on your device, and it decides what to study next.")
       );
@@ -777,23 +828,43 @@
           describeMemory(selected.memory) + (visits > 1 ? ". Studied on " + visits + " days." : ".")
         )
       );
+      if (selected.memory.coverage < 1) {
+        side.appendChild(
+          el(
+            "p",
+            "map-side-text",
+            selected.memory.studiedMinutes > 0
+              ? describeHours(selected.memory) + " done."
+              : "It usually takes about " + formatHours(selected.memory.neededMinutes) + " hours."
+          )
+        );
+      }
       side.appendChild(
         mapButton("btn btn-primary map-main-btn", "Study this now", function () {
           mapState.selectedId = null;
           ctx.onStudy(topic.id);
         })
       );
-      side.appendChild(
-        mapButton("map-link map-offline", "I studied this offline", function () {
+      const links = el("div", "map-links");
+      links.appendChild(
+        mapButton("map-link", "I studied this offline", function () {
           ctx.onLogOffline(topic);
         })
       );
-      side.appendChild(
+      if (selected.memory.coverage < 1) {
+        links.appendChild(
+          mapButton("map-link", "I’ve finished this topic", function () {
+            ctx.onSetKnown(topic.id, true);
+          })
+        );
+      }
+      links.appendChild(
         mapButton("map-link", "Close", function () {
           mapState.selectedId = null;
           redraw();
         })
       );
+      side.appendChild(links);
     }
 
     function fillNext(side) {
@@ -821,25 +892,26 @@
         });
       });
       DFTCore.pickNextTopics(map, 3).slice(0, 3 - planned.length).forEach(function (tile) {
-        addItem(tile.topic.subject, tile.topic.name, describeMemory(tile.memory), function () {
+        addItem(tile.topic.subject, tile.topic.name, describeNext(tile.memory), function () {
           ctx.onStudy(tile.topic.id);
         });
       });
       next.appendChild(list);
       const more = el("div", "map-more");
       side.appendChild(more);
-      const pace = DFTCore.getSyllabusPace(map.total - map.started, daysLeft);
+      const hoursLeft = (map.neededMinutes - map.doneMinutes) / 60;
+      const pace = DFTCore.getSyllabusPace(hoursLeft, daysLeft);
       if (pace) {
         more.appendChild(
           el(
             "p",
             "map-side-text",
-            plural(map.total - map.started, "topic") + " left to start. Begin " + pace.perWeek +
-              " a week and the last " + pace.revisionDays + " days stay free for revision."
+            "About " + plural(Math.ceil(hoursLeft), "hour") + " of syllabus left. " + plural(pace.perWeek, "hour") +
+              " a week keeps the last " + pace.revisionDays + " days free for revision."
           )
         );
-      } else if (map.started === map.total && map.total > 0) {
-        more.appendChild(el("p", "map-side-text", "Every topic is started. Now keep it lit."));
+      } else if (map.covered === map.total && map.total > 0) {
+        more.appendChild(el("p", "map-side-text", "Every topic is covered. Now keep it lit."));
       }
       const links = el("div", "map-links");
       links.appendChild(
@@ -850,7 +922,7 @@
         })
       );
       links.appendChild(mapButton("map-link", "Edit topics", ctx.onEditTopics));
-      if (map.started > 0) {
+      if (ctx.onShare) {
         links.appendChild(mapButton("map-link", "Share", ctx.onShare));
       }
       more.appendChild(links);
@@ -859,6 +931,9 @@
 
   return {
     describeMemory: describeMemory,
+    describeHours: describeHours,
+    describeNext: describeNext,
+    paintMemory: paintMemory,
     renderMap: renderMap,
     render: render,
   };

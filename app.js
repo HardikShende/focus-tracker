@@ -13,6 +13,7 @@ const DEFAULT_TITLE = "Paperlamp";
 const TOAST_UNDO_DURATION_MS = 6000;
 const TOAST_INFO_DURATION_MS = 3000;
 const IMMERSIVE_IDLE_DELAY_MS = 3000;
+const HOURS_BAR_MAX = 20;
 const NOTE_SAVE_DEBOUNCE_MS = 300;
 const LOG_INITIAL_LIMIT = 15;
 const LOG_PAGE_STEP = 20;
@@ -72,13 +73,16 @@ const elements = {
   sequenceAutoPlanBtn: document.getElementById("sequence-auto-plan-btn"),
   minutesMinus: document.getElementById("minutes-minus"),
   minutesPlus: document.getElementById("minutes-plus"),
+  pomodoroStudy: document.getElementById("pomodoro-study"),
+  pomodoroBreak: document.getElementById("pomodoro-break"),
+  pomodoroRounds: document.getElementById("pomodoro-rounds"),
+  blockMinutes: document.getElementById("block-minutes"),
+  blockTypeButtons: document.querySelectorAll("[data-block-type]"),
   pomodoroStrip: document.getElementById("pomodoro-strip"),
   pomodoroPresets: document.getElementById("pomodoro-presets"),
   pomodoroEdit: document.getElementById("pomodoro-edit"),
   roundEarlier: document.getElementById("round-earlier"),
   roundLater: document.getElementById("round-later"),
-  roundAddBreak: document.getElementById("round-add-break"),
-  breakAll: document.getElementById("break-all"),
   roundRemove: document.getElementById("round-remove"),
   roundDone: document.getElementById("round-done"),
   todaySegments: document.getElementById("today-segments"),
@@ -92,6 +96,15 @@ const elements = {
   timerActions: document.getElementById("timer-actions"),
   primaryTimerButton: document.getElementById("primary-timer-button"),
   finishTimerButton: document.getElementById("finish-timer-button"),
+  shareButton: document.getElementById("share-button"),
+  shareBackdrop: document.getElementById("share-backdrop"),
+  shareCloseButton: document.getElementById("share-close-button"),
+  shareScopeGroup: document.getElementById("share-scope-group"),
+  shareScopeButtons: document.querySelectorAll("[data-share-scope]"),
+  sharePreview: document.getElementById("share-preview"),
+  shareFeedback: document.getElementById("share-feedback"),
+  shareSendButton: document.getElementById("share-send-button"),
+  shareSaveButton: document.getElementById("share-save-button"),
   discardTimerButton: document.getElementById("discard-timer-button"),
   blockCompletePanel: document.getElementById("block-complete-panel"),
   manualTopicField: document.getElementById("manual-topic-field"),
@@ -129,7 +142,6 @@ const elements = {
   panelGoalOvertimeFill: document.getElementById("panel-goal-overtime-fill"),
 
   // Insights view
-  insightsShareTicketButton: document.getElementById("insights-share-ticket-button"),
   insightsTabButtons: document.querySelectorAll("[data-insights-tab]"),
   insightsTabPanels: {
     overview: document.getElementById("insights-tab-overview"),
@@ -156,6 +168,8 @@ const elements = {
   sessionModesSummary: document.getElementById("session-modes-summary"),
   examName: document.getElementById("exam-name"),
   examDays: document.getElementById("exam-days"),
+  planHours: document.getElementById("plan-hours"),
+  planLine: document.getElementById("plan-line"),
   upscSetupRow: document.getElementById("upsc-setup-row"),
   upscSetupButton: document.getElementById("upsc-setup-button"),
   editSubjectsButton: document.getElementById("edit-subjects-button"),
@@ -165,6 +179,7 @@ const elements = {
   clockSizeSlider: document.getElementById("clock-size-slider"),
   topicSelectorLabel: document.getElementById("topic-selector-label"),
   topicOptions: document.getElementById("topic-options"),
+  topicTiles: document.getElementById("topic-tiles"),
   statStreak: document.getElementById("stat-streak"),
   heatmapReadout: document.getElementById("heatmap-readout"),
   heatmapScroll: document.getElementById("heatmap-scroll"),
@@ -242,12 +257,6 @@ const elements = {
   toastUndoButton: document.getElementById("toast-undo-button"),
 
   // Study Block duration picker
-  durationBackdrop: document.getElementById("duration-backdrop"),
-  durationCloseButton: document.getElementById("duration-close-button"),
-  durationPresetButtons: document.querySelectorAll("#duration-backdrop [data-countdown-preset]"),
-  customDurationForm: document.getElementById("custom-duration-form"),
-  customBlockMinutes: document.getElementById("custom-block-minutes"),
-  customDurationFeedback: document.getElementById("custom-duration-feedback"),
 
 
   // Shortcuts dialog
@@ -276,16 +285,6 @@ const elements = {
   manualSessionCancelButton: document.getElementById("manual-session-cancel-button"),
   manualSessionSaveButton: document.getElementById("manual-session-save-button"),
 
-  // Daily Study Ticket preview dialog
-  ticketBackdrop: document.getElementById("ticket-backdrop"),
-  ticketCloseButton: document.getElementById("ticket-close-button"),
-  ticketThemeButtons: document.querySelectorAll("[data-ticket-theme]"),
-  ticketScopeGroup: document.getElementById("ticket-scope-group"),
-  ticketScopeButtons: document.querySelectorAll("[data-ticket-scope]"),
-  ticketPreviewImg: document.getElementById("ticket-preview-img"),
-  ticketFeedback: document.getElementById("ticket-feedback"),
-  ticketCopyButton: document.getElementById("ticket-copy-button"),
-  ticketDownloadButton: document.getElementById("ticket-download-button"),
 
   // Confirm dialog
   confirmBackdrop: document.getElementById("confirm-backdrop"),
@@ -387,12 +386,9 @@ const state = {
   manualSessionSource: "offline",
   stampNoteSaveTimeoutId: null,
   lastHeatmapBucket: "",
-  ticketTheme: "dark",
-  ticketScope: "today",
-  ticketData: null,
   mockWeakIds: [],
-  ticketBlob: null,
-  ticketObjectUrl: "",
+  shareScope: "today",
+  shareBlob: null,
   heatmapDefaultReadout: "",
   wakeLockSentinel: null,
   rafId: null,
@@ -1190,7 +1186,6 @@ function startSequenceStepAt(sequenceRun, startMs) {
   setSequenceRun({ steps: sequenceRun.steps, currentIndex: idx });
   state.blockComplete = null;
   hideBreakCompleteCue();
-  closeDurationDialog();
   closeInlineAddLabel();
 
   if (step.type === "break") {
@@ -1372,15 +1367,17 @@ function applyPickToPomodoro() {
   }
 }
 
+function getStudyCount(steps) {
+  return steps.filter(function (step) {
+    return step.type === "study";
+  }).length;
+}
+
 function describeRound(steps, index) {
-  const rounds = steps.filter(function (step) {
-    return step.type === "study";
-  }).length;
-  const round = steps.slice(0, index + 1).filter(function (step) {
-    return step.type === "study";
-  }).length;
+  const rounds = getStudyCount(steps);
+  const round = getStudyCount(steps.slice(0, index + 1));
   return steps[index].type === "break"
-    ? "Break after round " + round
+    ? round === 0 ? "Break first" : "Break after round " + round
     : "Round " + round + " of " + rounds;
 }
 
@@ -1404,14 +1401,8 @@ function getPomodoroCaption() {
   if (selected) {
     return describeRound(state.sequenceSteps, state.sequenceSteps.indexOf(selected));
   }
-  if (hasMixedRounds() || !canEditMinutes()) {
-    return "Tap a block to change it";
-  }
-  const rounds = getStudySteps().length;
   const studySeconds = Core.getSequenceRunTotals(state.sequenceSteps).studyMinutes * 60;
-  return rounds === 1
-    ? "1 round"
-    : rounds + " rounds, " + Core.fmtSessionDur(studySeconds) + " of study";
+  return Core.fmtSessionDur(studySeconds) + " of study. Tap a block to change it.";
 }
 
 function renderPomodoroCaption() {
@@ -1420,6 +1411,7 @@ function renderPomodoroCaption() {
     elements.sequenceStepIndicator.textContent = text;
   }
   elements.sequenceStepIndicator.hidden = text === "";
+  elements.sequenceStepIndicator.classList.toggle("visually-hidden", state.sequenceRun !== null);
 }
 
 function renderPomodoroStrip() {
@@ -1429,7 +1421,8 @@ function renderPomodoroStrip() {
   const strip = elements.pomodoroStrip;
   const hadFocus = strip.contains(document.activeElement);
   strip.textContent = "";
-  strip.hidden = steps.length === 0 || (run !== null && steps.length === 1);
+  strip.classList.toggle("is-run", run !== null);
+  strip.hidden = steps.length === 0 || (run !== null && getStudyCount(steps) === 1);
   steps.forEach(function (step, index) {
     const isBreak = step.type === "break";
     const isSelected = idle && step.id === state.selectedStepId;
@@ -1446,9 +1439,10 @@ function renderPomodoroStrip() {
     block.setAttribute("aria-label", name + ", " + step.minutes + " minutes");
     if (idle) {
       block.setAttribute("aria-pressed", isSelected ? "true" : "false");
-      block.addEventListener("click", function () {
+      block.addEventListener("click", function (event) {
         state.selectedStepId = isSelected ? null : step.id;
         setPomodoroSteps(state.sequenceSteps);
+        focusBlockMinutes(event);
       });
     } else {
       block.disabled = true;
@@ -1462,19 +1456,91 @@ function renderPomodoroStrip() {
       block.focus();
     }
   });
-  if (idle && steps.length + 2 <= 24) {
+  if (idle && steps.length < Core.LIMITS.MAX_SEQUENCE_STEPS) {
     const add = document.createElement("button");
     add.type = "button";
     add.id = "round-add";
     add.className = "pomodoro-block is-add";
     add.textContent = "+";
-    add.setAttribute("aria-label", "Add a round");
-    add.addEventListener("click", function () {
-      setPomodoroSteps(Core.addSequenceRound(state.sequenceSteps, state.selectedLabel));
-      document.getElementById("round-add")?.focus();
+    add.setAttribute("aria-label", "Add a block");
+    add.addEventListener("click", function (event) {
+      const at = steps.indexOf(getSelectedStep());
+      const result = Core.addSequenceBlock(steps, at, state.selectedLabel);
+      state.selectedStepId = result.block.id;
+      setPomodoroSteps(result.steps);
+      focusBlockMinutes(event);
     });
     strip.appendChild(add);
   }
+}
+
+// With a mouse or keyboard you can type the minutes right away. On a phone that would
+// throw the keyboard over the screen, so there it waits for a tap.
+function focusBlockMinutes(event) {
+  const isKeyboard = event.detail === 0;
+  if (getSelectedStep() && !isKeyboard && window.matchMedia("(pointer: fine)").matches) {
+    elements.blockMinutes.focus();
+  }
+}
+
+// The same number for every block of a kind, or "" when they differ.
+function getSharedMinutes(type) {
+  const blocks = state.sequenceSteps.filter(function (step) {
+    return step.type === type;
+  });
+  if (blocks.length === 0) {
+    return "0";
+  }
+  const isSame = blocks.every(function (step) {
+    return step.minutes === blocks[0].minutes;
+  });
+  return isSame ? String(blocks[0].minutes) : "";
+}
+
+function renderPomodoroFields() {
+  const selected = getSelectedStep();
+  showFieldValue(elements.pomodoroStudy, getSharedMinutes("study"));
+  showFieldValue(elements.pomodoroBreak, getSharedMinutes("break"));
+  showFieldValue(elements.pomodoroRounds, String(getStudySteps().length));
+  showFieldValue(elements.blockMinutes, selected ? String(selected.minutes) : "");
+}
+
+function showFieldValue(input, value) {
+  if (document.activeElement !== input) {
+    input.value = value;
+  }
+}
+
+// Every keystroke is worked out from the plan as it was when typing began, so
+// passing through "1" on the way to "12" does not lose the other rounds.
+function bindPomodoroField(input, applyNumber) {
+  let before = state.sequenceSteps;
+  input.addEventListener("focus", function () {
+    before = state.sequenceSteps;
+    input.select();
+  });
+  input.addEventListener("input", function () {
+    const number = Number(input.value);
+    if (input.value !== "" && Number.isInteger(number) && number >= Number(input.min) && number <= Number(input.max)) {
+      setPomodoroSteps(applyNumber(before, number));
+    }
+  });
+  // Only the numbers: redrawing the blocks here would swallow the tap that caused the blur.
+  input.addEventListener("blur", renderPomodoroFields);
+  input.addEventListener("keydown", function (event) {
+    if (event.key === "Enter") {
+      input.blur();
+      if (input === elements.blockMinutes) {
+        elements.roundDone.click();
+      }
+    }
+  });
+}
+
+function setBlockMinutes(steps, matches, minutes) {
+  return steps.map(function (step) {
+    return matches(step) ? Object.assign({}, step, { minutes: minutes }) : step;
+  });
 }
 
 function renderSequenceBuilder() {
@@ -1499,18 +1565,21 @@ function renderSequenceBuilder() {
     const presetShape = preset.map(function (step) { return step.type + step.minutes; }).join();
     button.setAttribute("aria-pressed", shape === presetShape ? "true" : "false");
   });
+  renderPomodoroFields();
   if (!selected) {
     return;
   }
   const index = steps.indexOf(selected);
   const isStudy = selected.type === "study";
-  const next = steps[index + 1];
-  elements.roundEarlier.hidden = !isStudy || Core.findNeighbourRound(steps, index, -1) === -1;
-  elements.roundLater.hidden = !isStudy || Core.findNeighbourRound(steps, index, 1) === -1;
-  elements.roundAddBreak.hidden = !isStudy || !next || next.type === "break";
-  elements.breakAll.hidden =
-    isStudy || steps.filter(function (step) { return step.type === "break"; }).length < 2;
-  elements.roundRemove.hidden = isStudy && getStudySteps().length === 1;
+  const isOnlyRound = isStudy && getStudySteps().length === 1;
+  elements.roundEarlier.hidden = Core.findNeighbourRound(steps, index, -1) === -1;
+  elements.roundLater.hidden = Core.findNeighbourRound(steps, index, 1) === -1;
+  elements.roundRemove.hidden = isOnlyRound;
+  elements.blockTypeButtons.forEach(function (button) {
+    const type = button.getAttribute("data-block-type");
+    button.setAttribute("aria-pressed", type === selected.type ? "true" : "false");
+    button.disabled = type === "break" && isOnlyRound;
+  });
 }
 
 function moveSelectedRound(direction) {
@@ -1539,22 +1608,24 @@ function bindPomodoroEvents() {
   elements.roundLater.addEventListener("click", function () {
     moveSelectedRound(1);
   });
-  elements.roundAddBreak.addEventListener("click", function () {
-    const steps = state.sequenceSteps.slice();
-    steps.splice(steps.indexOf(getSelectedStep()) + 1, 0, {
-      id: "seq-b-" + Date.now().toString(36),
-      type: "break",
-      minutes: 5,
+  elements.blockTypeButtons.forEach(function (button) {
+    button.addEventListener("click", function () {
+      const index = state.sequenceSteps.indexOf(getSelectedStep());
+      const type = button.getAttribute("data-block-type");
+      setPomodoroSteps(
+        Core.setSequenceStepType(state.sequenceSteps, index, type, state.selectedLabel || state.labels[0])
+      );
     });
-    setPomodoroSteps(steps);
   });
-  elements.breakAll.addEventListener("click", function () {
-    const minutes = getSelectedStep().minutes;
-    setPomodoroSteps(
-      state.sequenceSteps.map(function (step) {
-        return step.type === "break" ? Object.assign({}, step, { minutes: minutes }) : step;
-      })
-    );
+  bindPomodoroField(elements.pomodoroStudy, function (steps, minutes) {
+    return setBlockMinutes(steps, function (step) { return step.type === "study"; }, minutes);
+  });
+  bindPomodoroField(elements.pomodoroBreak, Core.setSequenceBreaks);
+  bindPomodoroField(elements.pomodoroRounds, function (steps, count) {
+    return Core.setSequenceRounds(steps, count, state.selectedLabel);
+  });
+  bindPomodoroField(elements.blockMinutes, function (steps, minutes) {
+    return setBlockMinutes(steps, function (step) { return step.id === state.selectedStepId; }, minutes);
   });
   elements.roundRemove.addEventListener("click", function () {
     const index = state.sequenceSteps.indexOf(getSelectedStep());
@@ -1835,11 +1906,6 @@ function setTimerMode(nextMode) {
   renderTimerLive(Date.now());
 }
 
-function setCountdownPreset(minutes) {
-  patchPomodoro({ minutes: Core.normalizeCountdownMinutes(Number(minutes)) });
-  closeDurationDialog();
-}
-
 function persistActiveNoteNow() {
   if (state.noteSaveTimeoutId !== null) {
     window.clearTimeout(state.noteSaveTimeoutId);
@@ -1883,7 +1949,6 @@ function startSession() {
   unlockAudioContext();
   state.blockComplete = null;
   hideBreakCompleteCue();
-  closeDurationDialog();
   closeInlineAddLabel();
   const labelToUse = state.selectedLabel || state.labels[0];
   state.selectedLabel = labelToUse;
@@ -1936,7 +2001,6 @@ function startBreak(minutes, startMs) {
   unlockAudioContext();
   state.blockComplete = null;
   hideBreakCompleteCue();
-  closeDurationDialog();
   closeInlineAddLabel();
 
   state.breakSession = {
@@ -2799,6 +2863,7 @@ function updateLabelTarget(labelName, rawHours, inputElement) {
   state.labelTargets = nextTargets;
   saveLabelTargets(state.labelTargets);
   setFeedback(elements.settingsLabelFeedback, "", "");
+  renderPlanLead();
   renderSequenceBuilder();
   if (state.currentView === "insights") {
     renderSubjectBreakdown();
@@ -3350,9 +3415,8 @@ function getActiveOpenDialog() {
     elements.confirmBackdrop,
     elements.mockDialogBackdrop,
     elements.revisionDialogBackdrop,
-    elements.ticketBackdrop,
+    elements.shareBackdrop,
     elements.sessionDialogBackdrop,
-    elements.durationBackdrop,
     elements.shortcutsBackdrop,
   ];
   for (let i = 0; i < stack.length; i += 1) {
@@ -3418,32 +3482,6 @@ function trapFocusInDialog(event) {
     return true;
   }
   return true;
-}
-
-function openDurationDialog() {
-  if (!canEditMinutes()) {
-    return;
-  }
-  state.dialogLastFocus = document.activeElement;
-  elements.customBlockMinutes.value = String(getShownStep().minutes);
-  setFeedback(elements.customDurationFeedback, "", "");
-  renderTimerModeControls();
-  elements.durationBackdrop.hidden = false;
-  elements.timerDisplay.setAttribute("aria-expanded", "true");
-  elements.customBlockMinutes.focus();
-  elements.customBlockMinutes.select();
-}
-
-function closeDurationDialog() {
-  if (elements.durationBackdrop.hidden) {
-    return;
-  }
-  elements.durationBackdrop.hidden = true;
-  elements.timerDisplay.setAttribute("aria-expanded", "false");
-  if (state.dialogLastFocus && typeof state.dialogLastFocus.focus === "function") {
-    state.dialogLastFocus.focus();
-  }
-  state.dialogLastFocus = null;
 }
 
 function getInstallGuideSteps(platform) {
@@ -3790,404 +3828,179 @@ function submitManualSessionForm(event) {
 }
 
 // ==========================================================================
-// 7d. Daily Study Ticket (Shareable Client-Side Canvas PNG)
+// 7d. Share image: how long you studied, and what
 // ==========================================================================
-function getResolvedTheme() {
-  const attr = document.documentElement.getAttribute("data-theme");
-  if (attr === "light" || attr === "dark") {
-    return attr;
-  }
-  if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) {
-    return "light";
-  }
-  return "dark";
+const SHARE_MAX_ROWS = 6;
+
+function getShareSessions(scope) {
+  const dates = scope === "today" ? [getLocalDateString(new Date())] : getLastSevenDateStrings();
+  return state.sessions.filter(function (session) {
+    return dates.includes(session.date);
+  });
 }
 
-function revokeTicketObjectUrl() {
-  if (state.ticketObjectUrl) {
-    try {
-      URL.revokeObjectURL(state.ticketObjectUrl);
-    } catch (err) {
-      // Ignore revoke errors
+function canShareStudy() {
+  return getShareSessions("week").length > 0;
+}
+
+function getShareCard() {
+  const map = getSyllabusMapNow();
+  return Core.buildShareCard({
+    sessions: state.sessions,
+    topics: state.topics,
+    exam: state.exam,
+    scope: state.shareScope,
+    doneMinutes: map.doneMinutes,
+    neededMinutes: map.neededMinutes,
+    referenceDate: new Date(),
+  });
+}
+
+function fitCanvasText(ctx, text, maxWidth) {
+  let shown = text;
+  while (shown.length > 1 && ctx.measureText(shown === text ? text : shown + "…").width > maxWidth) {
+    shown = shown.slice(0, -1).trimEnd();
+  }
+  return shown === text ? text : shown + "…";
+}
+
+// The colours on screen, so the image always matches the app and its theme.
+function readShareColors(labels) {
+  const page = window.getComputedStyle(document.body);
+  const swatch = document.createElement("span");
+  swatch.hidden = true;
+  document.body.appendChild(swatch);
+  const tiles = {};
+  labels.forEach(function (label) {
+    swatch.setAttribute("data-ink", Core.getSubjectInk(label, state.labels).id);
+    tiles[label] = window.getComputedStyle(swatch).getPropertyValue("--tile").trim();
+  });
+  swatch.remove();
+  const read = function (name) {
+    return page.getPropertyValue(name).trim();
+  };
+  return { bg: read("--bg"), text: read("--text"), muted: read("--muted"), idle: read("--surface-active"), tiles: tiles };
+}
+
+function drawShareWeek(ctx, days, colors, write, left, top, width, height) {
+  const gap = 18;
+  const barWidth = (width - gap * 6) / 7;
+  const longest = Math.max.apply(null, days.map(function (day) {
+    return day.seconds;
+  }));
+  days.forEach(function (day, index) {
+    const x = left + index * (barWidth + gap);
+    const middle = x + barWidth / 2;
+    const isToday = index === days.length - 1;
+    const name = new Date(day.date + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short" });
+    write(name, middle, top + height + 44, 28, isToday ? colors.text : colors.muted, isToday ? "600" : "400", "center");
+    if (day.seconds === 0) {
+      ctx.fillStyle = colors.idle;
+      ctx.fillRect(x, top + height - 6, barWidth, 6);
+      return;
     }
-    state.ticketObjectUrl = "";
-  }
+    let y = top + height;
+    day.parts.forEach(function (part) {
+      const partHeight = Math.max(3, (part.seconds / longest) * height);
+      y -= partHeight;
+      ctx.fillStyle = colors.tiles[part.label];
+      ctx.fillRect(x, y, barWidth, partHeight);
+    });
+    write(Core.fmtSessionDur(day.seconds), middle, y - 14, 25, colors.text, "500", "center");
+  });
 }
 
-function drawRoundedRectPath(ctx, x, y, width, height, radius) {
-  const r = Math.min(radius, width / 2, height / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + width, y, x + width, y + height, r);
-  ctx.arcTo(x + width, y + height, x, y + height, r);
-  ctx.arcTo(x, y + height, x, y, r);
-  ctx.arcTo(x, y, x + width, y, r);
-  ctx.closePath();
-}
-
-function truncateCanvasText(ctx, text, maxWidth) {
-  if (ctx.measureText(text).width <= maxWidth) {
-    return text;
-  }
-  let truncated = text;
-  while (truncated.length > 1 && ctx.measureText(truncated + "…").width > maxWidth) {
-    truncated = truncated.slice(0, -1);
-  }
-  return truncated + "…";
-}
-
-function drawTicketDivider(ctx, x1, x2, y, color, dashed) {
-  ctx.save();
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 2;
-  if (dashed) {
-    ctx.setLineDash([8, 8]);
-  }
-  ctx.beginPath();
-  ctx.moveTo(x1, y);
-  ctx.lineTo(x2, y);
-  ctx.stroke();
-  ctx.restore();
-}
-
-function renderStudyTicketCanvas(ticketData, themeMode) {
-  const isLight = themeMode === "light";
-  const palette = isLight
-    ? {
-        bg: "#F4F1EA",
-        surface: "#FCFBF8",
-        surface2: "#EDE8DC",
-        border: "#DCD6C8",
-        dash: "#C9C1B0",
-        text: "#161616",
-        muted: "#6A665E",
-        accent: "#C43C1A",
-        accentSoft: "rgba(196, 60, 26, 0.10)",
-      }
-    : {
-        bg: "#111214",
-        surface: "#181A1D",
-        surface2: "#22252A",
-        border: "#2B2F36",
-        dash: "#343842",
-        text: "#F2EFE9",
-        muted: "#8E9197",
-        accent: "#E84A27",
-        accentSoft: "rgba(232, 74, 39, 0.14)",
-      };
-
-  const width = 960;
-  const subjectCount = Math.max(0, ticketData.topSubjects.length);
-  const subjectsBlockHeight = subjectCount > 0 ? 74 + subjectCount * 78 : 80;
-  const examBadgeHeight = ticketData.examBadgeText ? 74 : 0;
-  const splitHeight = ticketData.hasOffline && ticketData.splitText ? 34 : 0;
-  const height = 730 + examBadgeHeight + splitHeight + subjectsBlockHeight;
-
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
-
-  const monoFont = '"Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
-  const sansFont = '"Geist", system-ui, -apple-system, sans-serif';
-
-  // Outer desk backdrop
-  ctx.fillStyle = palette.bg;
-  ctx.fillRect(0, 0, width, height);
-
-  // Printed receipt sheet
-  const padX = 56;
-  const padY = 56;
-  const cardX = padX;
-  const cardY = padY;
-  const cardW = width - padX * 2;
-  const cardH = height - padY * 2;
-
-  drawRoundedRectPath(ctx, cardX, cardY, cardW, cardH, 24);
-  ctx.fillStyle = palette.surface;
-  ctx.fill();
-  ctx.strokeStyle = palette.border;
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  const innerX = cardX + 56;
-  const innerRight = cardX + cardW - 56;
-  const innerW = innerRight - innerX;
-  let y = cardY + 56;
-
-  // Header: plain text-only "cadence" wordmark + human-readable date
-  ctx.save();
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = palette.text;
-  ctx.font = "500 28px " + sansFont;
-  if ("letterSpacing" in ctx) {
-    ctx.letterSpacing = "-0.03em";
-  }
-  ctx.textAlign = "left";
-  ctx.fillText("paperlamp", innerX, y + 20);
-  ctx.restore();
-
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = palette.muted;
-  ctx.font = "500 20px " + monoFont;
-  ctx.textAlign = "right";
-  ctx.fillText(ticketData.dateLabel, innerRight, y + 20);
-
-  y += 72;
-  drawTicketDivider(ctx, innerX, innerRight, y, palette.dash, true);
-  y += 40;
-
-  // Optional Exam Countdown Badge
-  if (ticketData.examBadgeText) {
-    ctx.font = "600 18px " + monoFont;
-    const badgeText = truncateCanvasText(ctx, ticketData.examBadgeText, innerW - 44);
-    const badgeW = Math.min(innerW, ctx.measureText(badgeText).width + 36);
-    const badgeH = 44;
-    drawRoundedRectPath(ctx, innerX, y, badgeW, badgeH, 999);
-    ctx.fillStyle = palette.accentSoft;
-    ctx.fill();
-    ctx.strokeStyle = palette.accent;
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-
-    ctx.fillStyle = palette.accent;
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.fillText(badgeText, innerX + 18, y + badgeH / 2 + 1);
-    y += 74;
-  }
-
-  // Scope label
-  ctx.fillStyle = palette.muted;
-  ctx.font = "600 18px " + monoFont;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "top";
-  ctx.fillText(ticketData.scopeLabel, innerX, y);
-  y += 34;
-
-  // Oversized monospace total study time (auto-fits width so long Xh Ym strings never overflow)
-  ctx.fillStyle = palette.text;
-  let totalFontSize = 124;
-  ctx.font = "600 " + totalFontSize + "px " + monoFont;
-  while (totalFontSize > 64 && ctx.measureText(ticketData.totalFormatted).width > innerW) {
-    totalFontSize -= 4;
-    ctx.font = "600 " + totalFontSize + "px " + monoFont;
-  }
-  ctx.fillText(ticketData.totalFormatted, innerX - 4, y);
-  y += 148;
-
-  // Goal progress bar
-  const barH = 14;
-  const fillFraction = Math.min(1, ticketData.goalSeconds > 0 ? ticketData.totalSeconds / ticketData.goalSeconds : 0);
-  drawRoundedRectPath(ctx, innerX, y, innerW, barH, 999);
-  ctx.fillStyle = palette.surface2;
-  ctx.fill();
-  if (fillFraction > 0) {
-    drawRoundedRectPath(ctx, innerX, y, Math.max(barH, innerW * fillFraction), barH, 999);
-    ctx.fillStyle = palette.accent;
-    ctx.fill();
-  }
-  y += 32;
-
-  // Goal completion + streak row
-  ctx.font = "500 22px " + monoFont;
-  ctx.fillStyle = palette.text;
-  ctx.textAlign = "left";
-  ctx.fillText(
-    "Goal " + ticketData.goalRatioText + " (" + ticketData.goalPercent + "%)",
-    innerX,
-    y
-  );
-
-  if (ticketData.streakDays >= 1) {
-    ctx.textAlign = "right";
-    ctx.fillStyle = palette.accent;
-    ctx.fillText(ticketData.streakDays + "d streak", innerRight, y);
-  }
-  y += 38;
-
-  // Explicit Timed vs. Offline breakout when offline sessions are present
-  if (ticketData.hasOffline && ticketData.splitText) {
-    ctx.font = "500 18px " + monoFont;
-    ctx.fillStyle = palette.muted;
-    ctx.textAlign = "left";
-    ctx.fillText(ticketData.splitText, innerX, y);
-    y += 34;
-  } else {
-    y += 18;
-  }
-
-  drawTicketDivider(ctx, innerX, innerRight, y, palette.dash, true);
-  y += 40;
-
-  // Top Subjects section
-  ctx.textAlign = "left";
-  ctx.fillStyle = palette.muted;
-  ctx.font = "600 17px " + monoFont;
-  ctx.fillText(
-    ticketData.scope === "today" ? "SUBJECTS TODAY" : "TOP SUBJECTS · 7D",
-    innerX,
-    y
-  );
-
-  const countLabel = formatSessionCount(ticketData.sessionCount);
-  ctx.textAlign = "right";
-  ctx.fillText(countLabel.toUpperCase(), innerRight, y);
-  y += 42;
-
-  if (subjectCount === 0) {
-    ctx.textAlign = "left";
-    ctx.fillStyle = palette.muted;
-    ctx.font = "500 24px " + sansFont;
-    ctx.fillText("No logged sessions yet", innerX, y);
-    y += 46;
-  } else {
-    for (let i = 0; i < ticketData.topSubjects.length; i += 1) {
-      const row = ticketData.topSubjects[i];
-      const inkHex = isLight ? row.lightHex : row.darkHex;
-
-      // Dot + subject name
-      ctx.beginPath();
-      ctx.arc(innerX + 8, y + 14, 7, 0, Math.PI * 2);
-      ctx.fillStyle = inkHex;
-      ctx.fill();
-
-      ctx.textAlign = "left";
-      ctx.textBaseline = "top";
-      ctx.fillStyle = palette.text;
-      ctx.font = "500 26px " + sansFont;
-      const safeName = truncateCanvasText(ctx, row.label, innerW - 220);
-      ctx.fillText(safeName, innerX + 28, y);
-
-      ctx.textAlign = "right";
-      ctx.font = "600 24px " + monoFont;
-      ctx.fillStyle = palette.text;
-      ctx.fillText(row.formatted, innerRight, y + 2);
-
-      // Subject Ink bar
-      const subBarY = y + 40;
-      const subBarH = 8;
-      drawRoundedRectPath(ctx, innerX, subBarY, innerW, subBarH, 999);
-      ctx.fillStyle = palette.surface2;
-      ctx.fill();
-
-      const subW = Math.max(subBarH, innerW * Math.min(1, Math.max(0.03, row.fraction)));
-      drawRoundedRectPath(ctx, innerX, subBarY, subW, subBarH, 999);
-      ctx.fillStyle = inkHex;
-      ctx.fill();
-
-      y += 78;
-    }
-  }
-
-  // Footer
-  const footerY = cardY + cardH - 86;
-  drawTicketDivider(ctx, innerX, innerRight, footerY - 22, palette.dash, true);
-
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = palette.muted;
-  ctx.font = "500 20px " + monoFont;
-  ctx.fillText(ticketData.footerText, width / 2, footerY + 18);
-
-  return canvas;
-}
-
-// The share image is the syllabus map itself: 4:5, so it fits a chat or a feed.
-function renderMapShareCanvas(map, themeMode) {
-  const isLight = themeMode === "light";
-  const palette = isLight
-    ? { bg: "#F6F6F4", idle: "#E2E3DF", text: "#17181A", muted: "#63666B" }
-    : { bg: "#18191B", idle: "#242528", text: "#E9E7E2", muted: "#A09E99" };
-  const font = window.getComputedStyle(document.body).fontFamily;
+// The image is only as tall as what is in it.
+function renderShareCanvas(card) {
   const width = 1080;
-  const height = 1350;
   const margin = 72;
-  const innerWidth = width - margin * 2;
+  const inner = width - margin * 2;
+  const isWeek = card.days.length > 0;
+  const rows = card.rows.slice(0, SHARE_MAX_ROWS);
+  const hiddenRows = card.rows.length - rows.length;
+  const rowHeights = rows.map(function (row) {
+    return row.topics.length > 0 ? 112 : 78;
+  });
+  const chartTop = 420;
+  const chartHeight = isWeek ? 250 : 36;
+  const rowsTop = chartTop + chartHeight + (isWeek ? 116 : 64);
+  const rowsHeight = rowHeights.reduce(function (sum, height) {
+    return sum + height;
+  }, hiddenRows > 0 ? 56 : 0);
+  const height = rowsTop + rowsHeight + 130;
+
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext("2d");
+  const font = window.getComputedStyle(document.body).fontFamily;
+  const colors = readShareColors(card.rows.map(function (row) {
+    return row.label;
+  }));
+  const setFont = function (size, weight) {
+    ctx.font = weight + " " + size + "px " + font;
+  };
   const write = function (text, x, y, size, color, weight, align) {
-    ctx.font = (weight || "400") + " " + size + "px " + font;
+    setFont(size, weight || "400");
     ctx.fillStyle = color;
     ctx.textAlign = align || "left";
     ctx.fillText(text, x, y);
   };
 
-  ctx.fillStyle = palette.bg;
+  ctx.fillStyle = colors.bg;
   ctx.fillRect(0, 0, width, height);
+  write(card.dateText, margin, 104, 34, colors.muted);
   if ("letterSpacing" in ctx) {
-    ctx.letterSpacing = "-6px";
+    ctx.letterSpacing = "-7px";
   }
-  write(map.started + " of " + map.total, margin - 6, 196, 168, palette.text, "600");
+  write(card.totalText, margin - 8, 278, 184, colors.text, "600");
   if ("letterSpacing" in ctx) {
     ctx.letterSpacing = "0px";
   }
-  write("topics started, " + map.fresh + " still fresh", margin, 256, 38, palette.text);
-  const countdown = Core.getExamCountdown(state.exam);
-  if (countdown && countdown.daysRemaining > 0) {
-    const days = countdown.daysRemaining + (countdown.daysRemaining === 1 ? " day" : " days");
-    ctx.font = "400 38px " + font;
-    write(truncateCanvasText(ctx, days + " to " + state.exam.name, innerWidth), margin, 308, 38, palette.muted);
+  setFont(42, "400");
+  write(fitCanvasText(ctx, card.caption, inner), margin, 346, 42, colors.text);
+
+  if (isWeek) {
+    drawShareWeek(ctx, card.days, colors, write, margin, chartTop + 20, inner, chartHeight);
+  } else {
+    let x = margin;
+    card.rows.forEach(function (row) {
+      const rowWidth = (row.seconds / card.totalSeconds) * inner;
+      ctx.fillStyle = colors.tiles[row.label];
+      ctx.fillRect(x, chartTop, Math.max(2, rowWidth - 4), chartHeight);
+      x += rowWidth;
+    });
   }
 
-  const groups = map.groups.slice(0, 14);
-  const top = 372;
-  const bottom = height - 128;
-  const rowHeight = Math.min(150, (bottom - top) / groups.length);
-  const labelSize = Math.min(28, rowHeight * 0.28);
-  const swatch = document.createElement("span");
-  const swatchTheme = document.createElement("div");
-  swatchTheme.hidden = true;
-  swatchTheme.setAttribute("data-palette", themeMode === "light" ? "light" : "dark");
-  swatchTheme.appendChild(swatch);
-  document.body.appendChild(swatchTheme);
-  groups.forEach(function (group, index) {
-    const y = top + index * rowHeight;
-    const tileTop = y + labelSize + 12;
-    const tileHeight = rowHeight - labelSize - 34;
-    ctx.font = "500 " + labelSize + "px " + font;
-    write(truncateCanvasText(ctx, group.subject, innerWidth - 140), margin, y + labelSize, labelSize, palette.text, "500");
-    const started = group.tiles.filter(function (tile) {
-      return tile.memory.state !== "new";
-    }).length;
-    write(started + "/" + group.tiles.length, width - margin, y + labelSize, labelSize, palette.muted, "400", "right");
-
-    swatch.setAttribute("data-ink", Core.getSubjectInk(group.subject, state.labels).id);
-    const tileColor = window.getComputedStyle(swatch).getPropertyValue("--tile").trim();
-    const gap = 6;
-    const totalWeight = group.tiles.reduce(function (sum, tile) {
-      return sum + tile.topic.weightage + 3;
-    }, 0);
-    const unit = (innerWidth - gap * (group.tiles.length - 1)) / totalWeight;
-    let x = margin;
-    group.tiles.forEach(function (tile) {
-      const tileWidth = unit * (tile.topic.weightage + 3);
-      ctx.fillStyle = palette.idle;
-      ctx.fillRect(x, tileTop, tileWidth, tileHeight);
-      if (tile.memory.state !== "new") {
-        ctx.globalAlpha = 0.2 + tile.memory.strength * 0.8;
-        ctx.fillStyle = tileColor;
-        ctx.fillRect(x, tileTop, tileWidth, tileHeight);
-        ctx.globalAlpha = 1;
-      }
-      x += tileWidth + gap;
-    });
+  let y = rowsTop;
+  rows.forEach(function (row, index) {
+    ctx.fillStyle = colors.tiles[row.label];
+    ctx.fillRect(margin, y + 9, 26, 26);
+    const time = Core.fmtSessionDur(row.seconds);
+    write(time, width - margin, y + 35, 38, colors.text, "600", "right");
+    const nameWidth = inner - 48 - ctx.measureText(time).width - 24;
+    setFont(38, "600");
+    write(fitCanvasText(ctx, row.label, nameWidth), margin + 48, y + 35, 38, colors.text, "600");
+    if (row.topics.length > 0) {
+      setFont(29, "400");
+      write(fitCanvasText(ctx, row.topics.join("  ·  "), inner - 48), margin + 48, y + 77, 29, colors.muted);
+    }
+    y += rowHeights[index];
   });
-  swatchTheme.remove();
+  if (hiddenRows > 0) {
+    write("and " + hiddenRows + " more", margin + 48, y + 28, 29, colors.muted);
+  }
 
-  write("paperlamp", margin, height - 60, 34, palette.text, "600");
-  write(Core.SHARE_ADDRESS, width - margin, height - 60, 28, palette.muted, "400", "right");
+  write("paperlamp", width - margin, height - 60, 34, colors.text, "600", "right");
+  write(card.footer, margin, height - 60, 29, colors.muted);
   return canvas;
 }
 
-// Phones can hand the image straight to WhatsApp and friends.
-function getShareableFile() {
-  if (!state.ticketBlob || typeof navigator.canShare !== "function") {
+function getShareFile() {
+  if (!state.shareBlob || typeof navigator.canShare !== "function") {
     return null;
   }
-  const file = new File([state.ticketBlob], getShareFileName(), { type: "image/png" });
+  const file = new File([state.shareBlob], getShareFileName(), { type: "image/png" });
   return navigator.canShare({ files: [file] }) ? file : null;
 }
 
@@ -4195,173 +4008,110 @@ function getShareFileName() {
   return "paperlamp-" + getLocalDateString(new Date()) + ".png";
 }
 
-function renderTicketThemeButtons() {
-  for (let i = 0; i < elements.ticketThemeButtons.length; i += 1) {
-    const btn = elements.ticketThemeButtons[i];
-    const theme = btn.getAttribute("data-ticket-theme");
-    btn.setAttribute("aria-pressed", theme === state.ticketTheme ? "true" : "false");
+function clearShareImage() {
+  if (elements.sharePreview.src.startsWith("blob:")) {
+    URL.revokeObjectURL(elements.sharePreview.src);
   }
+  elements.sharePreview.removeAttribute("src");
+  state.shareBlob = null;
 }
 
-function renderTicketScopeButtons() {
-  for (let i = 0; i < elements.ticketScopeButtons.length; i += 1) {
-    const btn = elements.ticketScopeButtons[i];
-    const scope = btn.getAttribute("data-ticket-scope");
-    btn.setAttribute("aria-pressed", scope === state.ticketScope ? "true" : "false");
-  }
-}
-
-function rebuildTicketDataForScope(scope) {
-  state.ticketScope = scope === "week" ? "week" : "today";
-  state.ticketData = Core.buildStudyTicketData({
-    sessions: state.sessions,
-    labels: state.labels,
-    goalMinutes: state.goalMinutes,
-    exam: state.exam,
-    scope: state.ticketScope,
-    referenceDate: new Date(),
+async function renderShareImage() {
+  const scope = state.shareScope;
+  elements.shareScopeButtons.forEach(function (button) {
+    button.setAttribute("aria-pressed", button.getAttribute("data-share-scope") === scope ? "true" : "false");
   });
-}
-
-async function generateAndPreviewTicket() {
-  if (!state.ticketData) {
+  setFeedback(elements.shareFeedback, "", "");
+  await document.fonts.ready;
+  const card = getShareCard();
+  const canvas = renderShareCanvas(card);
+  const blob = await new Promise(function (resolve) {
+    canvas.toBlob(resolve, "image/png");
+  });
+  if (scope !== state.shareScope || elements.shareBackdrop.hidden) {
     return;
   }
-  renderTicketThemeButtons();
-  renderTicketScopeButtons();
-
-  // Wait briefly for self-hosted fonts so canvas typography matches the UI.
-  if (document.fonts && document.fonts.ready) {
-    try {
-      await Promise.race([
-        document.fonts.ready,
-        new Promise(function (resolve) {
-          window.setTimeout(resolve, 400);
-        }),
-      ]);
-    } catch (err) {
-      // Proceed with fallback fonts if font loading throws.
-    }
+  if (!blob) {
+    setFeedback(elements.shareFeedback, "Could not make the image.", "error");
+    return;
   }
-
-  // Without a syllabus there is no map to show, so the image falls back to hours.
-  const map = getSyllabusMapNow();
-  const isMap = map.started > 0;
-  elements.ticketScopeGroup.hidden = isMap;
-  elements.ticketPreviewImg.alt = isMap
-    ? "Syllabus map: " + map.started + " of " + map.total + " topics started"
-    : "Study hours by subject";
-  const canvas = isMap
-    ? renderMapShareCanvas(map, state.ticketTheme)
-    : renderStudyTicketCanvas(state.ticketData, state.ticketTheme);
-  revokeTicketObjectUrl();
-  state.ticketBlob = null;
-
-  if (typeof canvas.toBlob === "function") {
-    await new Promise(function (resolve) {
-      canvas.toBlob(function (blob) {
-        if (blob) {
-          state.ticketBlob = blob;
-          state.ticketObjectUrl = URL.createObjectURL(blob);
-          elements.ticketPreviewImg.src = state.ticketObjectUrl;
-        } else {
-          elements.ticketPreviewImg.src = canvas.toDataURL("image/png");
-        }
-        resolve();
-      }, "image/png");
-    });
-  } else {
-    elements.ticketPreviewImg.src = canvas.toDataURL("image/png");
-  }
-  elements.ticketCopyButton.textContent = getShareableFile() ? "Send" : "Copy image";
+  clearShareImage();
+  state.shareBlob = blob;
+  elements.sharePreview.src = URL.createObjectURL(blob);
+  elements.sharePreview.alt =
+    card.totalText + " " + card.caption + ". " +
+    card.rows.map(function (row) {
+      return row.label + " " + Core.fmtSessionDur(row.seconds);
+    }).join(", ");
+  elements.shareSendButton.textContent = getShareFile() ? "Send" : "Copy image";
 }
 
-function openStudyTicketDialog() {
+function openShareDialog() {
+  const studiedToday = getShareSessions("today").length > 0;
   state.dialogLastFocus = document.activeElement;
-  state.ticketTheme = getResolvedTheme();
-  const initialTicket = Core.buildStudyTicketData({
-    sessions: state.sessions,
-    labels: state.labels,
-    goalMinutes: state.goalMinutes,
-    exam: state.exam,
-    referenceDate: new Date(),
-  });
-  state.ticketScope = initialTicket.scope;
-  state.ticketData = initialTicket;
-  setFeedback(elements.ticketFeedback, "", "");
-  renderTicketThemeButtons();
-  renderTicketScopeButtons();
-  elements.ticketBackdrop.hidden = false;
-  elements.ticketDownloadButton.focus();
-  generateAndPreviewTicket().catch(function () {
-    setFeedback(elements.ticketFeedback, "Could not make the image.", "error");
-  });
+  state.shareScope = studiedToday ? "today" : "week";
+  elements.shareScopeGroup.hidden = !studiedToday;
+  elements.shareBackdrop.hidden = false;
+  elements.shareSaveButton.focus();
+  renderShareImage();
 }
 
-function closeStudyTicketDialog() {
-  if (elements.ticketBackdrop.hidden) {
-    return;
-  }
-  elements.ticketBackdrop.hidden = true;
-  revokeTicketObjectUrl();
-  state.ticketBlob = null;
+function closeShareDialog() {
+  elements.shareBackdrop.hidden = true;
+  clearShareImage();
   if (state.dialogLastFocus && typeof state.dialogLastFocus.focus === "function") {
     state.dialogLastFocus.focus();
   }
   state.dialogLastFocus = null;
 }
 
-function downloadStudyTicket() {
-  const src = state.ticketObjectUrl || elements.ticketPreviewImg.src;
-  if (!src) {
+function saveShareImage() {
+  if (!state.shareBlob) {
     return;
   }
   const link = document.createElement("a");
-  link.href = src;
+  link.href = elements.sharePreview.src;
   link.download = getShareFileName();
-  document.body.appendChild(link);
   link.click();
-  document.body.removeChild(link);
-  setFeedback(elements.ticketFeedback, "Image saved.", "success");
+  setFeedback(elements.shareFeedback, "Image saved.", "success");
 }
 
-async function copyStudyTicketImage() {
-  const file = getShareableFile();
-  if (file) {
-    try {
-      await navigator.share({ files: [file] });
-    } catch (err) {
-      if (err.name !== "AbortError") {
-        setFeedback(elements.ticketFeedback, "Could not open sharing. Please use Save image instead.", "error");
-      }
-    }
+// Phones hand the image straight to WhatsApp and friends. Laptops copy it.
+async function sendShareImage() {
+  if (!state.shareBlob) {
     return;
   }
-  if (
-    !state.ticketBlob ||
-    typeof ClipboardItem === "undefined" ||
-    !navigator.clipboard ||
-    typeof navigator.clipboard.write !== "function"
-  ) {
-    setFeedback(
-      elements.ticketFeedback,
-      "Copy isn't supported in this browser. Please use Save image instead.",
-      "error"
-    );
-    return;
-  }
-
+  const file = getShareFile();
   try {
-    const item = new ClipboardItem({ "image/png": state.ticketBlob });
-    await navigator.clipboard.write([item]);
-    setFeedback(elements.ticketFeedback, "Copied image to clipboard.", "success");
+    if (file) {
+      await navigator.share({ files: [file] });
+      return;
+    }
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": state.shareBlob })]);
+    setFeedback(elements.shareFeedback, "Image copied. Paste it in any chat.", "success");
   } catch (err) {
-    setFeedback(
-      elements.ticketFeedback,
-      "Copy was blocked. Please use Save image instead.",
-      "error"
-    );
+    if (err.name !== "AbortError") {
+      setFeedback(elements.shareFeedback, "That did not work here. Use Save image instead.", "error");
+    }
   }
+}
+
+function bindShareEvents() {
+  elements.shareButton.addEventListener("click", openShareDialog);
+  elements.shareCloseButton.addEventListener("click", closeShareDialog);
+  elements.shareBackdrop.addEventListener("click", function (event) {
+    if (event.target === elements.shareBackdrop) {
+      closeShareDialog();
+    }
+  });
+  elements.shareScopeButtons.forEach(function (button) {
+    button.addEventListener("click", function () {
+      state.shareScope = button.getAttribute("data-share-scope");
+      renderShareImage();
+    });
+  });
+  elements.shareSaveButton.addEventListener("click", saveShareImage);
+  elements.shareSendButton.addEventListener("click", sendShareImage);
 }
 
 // ==========================================================================
@@ -4531,6 +4281,24 @@ function renderInstallSection() {
   }
 }
 
+// Profile opens with the week you have planned, next to what your daily goal allows.
+function renderPlanLead() {
+  const plannedMinutes = state.labels.reduce(function (sum, label) {
+    return sum + (state.labelTargets[label] || 0);
+  }, 0);
+  const goalMinutes = state.goalMinutes * 7;
+  const hours = Core.formatTargetHours(plannedMinutes);
+  elements.planHours.textContent =
+    plannedMinutes === 0 ? "No plan yet" : hours + (plannedMinutes === 60 ? " hour" : " hours");
+  const gap = Core.formatTargetHours(Math.abs(plannedMinutes - goalMinutes));
+  elements.planLine.textContent =
+    plannedMinutes === 0
+      ? "Drag a bar to plan hours for a subject."
+      : plannedMinutes === goalMinutes
+        ? "planned a week, the same as your daily goal"
+        : "planned a week, " + gap + (plannedMinutes > goalMinutes ? " more" : " less") + " than your daily goal gives you";
+}
+
 function renderExamSettings() {
   if (document.activeElement !== elements.examDateInput) {
     elements.examDateInput.value = state.exam ? state.exam.date : "";
@@ -4551,6 +4319,7 @@ function renderExamSettings() {
           ? "Today"
           : days + (days === 1 ? " day" : " days") + " to go";
   elements.upscSetupRow.hidden = isUpscSetUp();
+  renderPlanLead();
 }
 
 // False for data from before the app was only for UPSC, when other exams could be picked.
@@ -4590,15 +4359,8 @@ function renderTimerModeControls() {
     btn.disabled = isLocked;
   }
 
-  // Timer digits inside the ring act as the Study Block duration trigger only when idle.
   elements.timerDisplay.disabled = !canEditDuration;
   elements.timerDisplay.classList.toggle("is-editable", canEditDuration);
-
-  for (let i = 0; i < elements.durationPresetButtons.length; i += 1) {
-    const btn = elements.durationPresetButtons[i];
-    const mins = Number(btn.getAttribute("data-countdown-preset"));
-    btn.setAttribute("aria-pressed", canEditDuration && mins === getShownStep().minutes ? "true" : "false");
-  }
 
   renderSequenceBuilder();
 }
@@ -4802,8 +4564,10 @@ function renderLabels() {
     targetInput.setAttribute("aria-label", "Weekly target hours for " + labelText);
     const existingTargetMinutes = state.labelTargets[labelText];
     targetInput.value = existingTargetMinutes ? Core.formatTargetHours(existingTargetMinutes) : "";
+    const bar = createHoursBar(labelText, targetInput);
     targetInput.addEventListener("change", function () {
       updateLabelTarget(labelText, targetInput.value, targetInput);
+      bar.showHours(targetInput.value);
     });
     targetInput.addEventListener("keydown", function (event) {
       if (event.key === "Enter") {
@@ -4830,6 +4594,8 @@ function renderLabels() {
       });
     });
 
+    row.setAttribute("data-ink", Core.getSubjectInk(labelText, state.labels).id);
+    row.appendChild(bar.element);
     row.appendChild(targetInput);
     if (state.isEditingSubjects) {
       row.appendChild(deleteBtn);
@@ -4841,6 +4607,31 @@ function renderLabels() {
     renameInputToFocus.focus();
     renameInputToFocus.select();
   }
+}
+
+// Weekly hours as a bar in the subject's colour. Drag it, use arrow keys, or type the number beside it.
+function createHoursBar(labelText, targetInput) {
+  const bar = document.createElement("input");
+  bar.type = "range";
+  bar.className = "hours-bar";
+  bar.min = "0";
+  bar.max = String(HOURS_BAR_MAX);
+  bar.step = "1";
+  bar.setAttribute("aria-label", "Weekly hours for " + labelText);
+  const showHours = function (hours) {
+    const shown = Math.min(HOURS_BAR_MAX, Number(hours) || 0);
+    bar.value = String(shown);
+    bar.style.setProperty("--filled", (shown / HOURS_BAR_MAX) * 100 + "%");
+  };
+  bar.addEventListener("input", function () {
+    targetInput.value = bar.value === "0" ? "" : bar.value;
+    showHours(bar.value);
+  });
+  bar.addEventListener("change", function () {
+    updateLabelTarget(labelText, targetInput.value, targetInput);
+  });
+  showHours(targetInput.value);
+  return { element: bar, showHours: showHours };
 }
 
 function createPencilIcon() {
@@ -4977,6 +4768,17 @@ function setGoalBar(baseFraction, isOvertime, overtimeFraction) {
   }
 }
 
+// Every digit gets the same width, so the clock does not shake as it counts.
+function setClockText(text) {
+  elements.timerDisplay.textContent = "";
+  text.split("").forEach(function (character) {
+    const cell = document.createElement("span");
+    cell.className = character === ":" ? "clock-colon" : "clock-digit";
+    cell.textContent = character;
+    elements.timerDisplay.appendChild(cell);
+  });
+}
+
 function setTimerStatusDisplay(subjectText, subjectNameForInk, modeLabel, noteText) {
   if (state.lastRenderedStatusText !== subjectText) {
     elements.timerStatusText.textContent = subjectText;
@@ -5032,7 +4834,7 @@ function renderTimerLive(nowMs) {
     setTimerStatusDisplay("Break", "", "", "");
     renderPomodoroCaption();
     if (state.lastRenderedClockText !== breakClock.text) {
-      elements.timerDisplay.textContent = breakClock.text;
+      setClockText(breakClock.text);
       elements.timerDisplay.classList.toggle("is-long", breakClock.isLong);
       state.lastRenderedClockText = breakClock.text;
     }
@@ -5073,12 +4875,9 @@ function renderTimerLive(nowMs) {
       elements.sequenceStepIndicator.hidden = true;
     }
 
-    const stampClock =
-      state.blockComplete.kind === "stopwatch"
-        ? Core.formatClockDisplay(state.blockComplete.durationSeconds * 1000)
-        : { text: "00:00", isLong: false };
+    const stampClock = Core.formatClockDisplay(state.blockComplete.durationSeconds * 1000);
     if (state.lastRenderedClockText !== stampClock.text) {
-      elements.timerDisplay.textContent = stampClock.text;
+      setClockText(stampClock.text);
       elements.timerDisplay.classList.toggle("is-long", stampClock.isLong);
       state.lastRenderedClockText = stampClock.text;
     }
@@ -5129,7 +4928,7 @@ function renderTimerLive(nowMs) {
       state.isFinishingCountdown = true;
       setTimerProgressBar(1, false, 0);
       if (state.lastRenderedClockText !== "00:00") {
-        elements.timerDisplay.textContent = "00:00";
+        setClockText("00:00");
         state.lastRenderedClockText = "00:00";
       }
       finishSession({ completedBlock: true });
@@ -5158,15 +4957,14 @@ function renderTimerLive(nowMs) {
     const modeLabel = Core.formatSessionModeLabel(activeMode);
     const activeTopic = session.topicId ? getTopicById(session.topicId) : null;
     const title = activeTopic ? activeTopic.name : activeSubject;
-    const statusSubject = timerState === "paused" ? title + " · Paused" : title;
     const liveNote =
       timerState === "running"
         ? String(elements.sessionNoteInput.value || session.note || "").trim()
         : "";
     setTimerStatusDisplay(
-      statusSubject,
+      title,
       activeSubject,
-      activeTopic ? activeSubject + " · " + modeLabel : modeLabel,
+      timerState === "paused" ? "Paused" : modeLabel,
       liveNote === title ? "" : liveNote
     );
   } else {
@@ -5174,7 +4972,7 @@ function renderTimerLive(nowMs) {
   }
 
   if (state.lastRenderedClockText !== formattedClock.text) {
-    elements.timerDisplay.textContent = formattedClock.text;
+    setClockText(formattedClock.text);
     elements.timerDisplay.classList.toggle("is-long", formattedClock.isLong);
     state.lastRenderedClockText = formattedClock.text;
   }
@@ -5270,7 +5068,7 @@ function renderTimerControls() {
     const stamp = state.blockComplete;
     const ink = Core.getSubjectInk(stamp.label, state.labels);
     elements.stampEyebrow.textContent =
-      stamp.kind === "block" ? "Block stamped" : "Session logged";
+      stamp.kind === "block" ? "Round done" : "Session logged";
     elements.stampSubjectDot.setAttribute("data-ink", ink.id);
     renderStampTopic(stamp);
 
@@ -5333,16 +5131,17 @@ function renderTimerControls() {
       ? "running"
       : "paused";
   elements.timerActions.setAttribute("data-state", timerState);
-  elements.timerActions.classList.toggle("has-secondary", session !== null);
+  elements.timerActions.classList.toggle("has-secondary", timerState === "paused");
 
   if (session === null) {
     elements.primaryTimerButton.textContent = "Start";
     elements.finishTimerButton.hidden = true;
     elements.discardTimerButton.hidden = true;
   } else if (session.status === "running") {
+    // One button while studying. Finish and Discard wait behind Pause.
     elements.primaryTimerButton.textContent = "Pause";
-    elements.finishTimerButton.hidden = false;
-    elements.discardTimerButton.hidden = false;
+    elements.finishTimerButton.hidden = true;
+    elements.discardTimerButton.hidden = true;
   } else {
     elements.primaryTimerButton.textContent = "Resume";
     elements.finishTimerButton.hidden = false;
@@ -5705,7 +5504,7 @@ function renderAttention() {
     const name = document.createElement("strong");
     name.textContent = tile.topic.name;
     const reason = document.createElement("span");
-    reason.textContent = tile.topic.subject + ". " + window.DFTSyllabus.describeMemory(tile.memory);
+    reason.textContent = tile.topic.subject + ". " + window.DFTSyllabus.describeNext(tile.memory);
     words.append(name, reason);
     const go = document.createElement("span");
     go.className = "attention-go";
@@ -5951,12 +5750,9 @@ function renderSubjectBreakdown() {
       return group.subject.toLowerCase() === entry.label.toLowerCase();
     });
     if (topics) {
-      const started = topics.tiles.filter(function (tile) {
-        return tile.memory.state !== "new";
-      }).length;
       const topicsEl = document.createElement("span");
       topicsEl.className = "subject-topics";
-      topicsEl.textContent = started + "/" + topics.tiles.length + " topics";
+      topicsEl.textContent = Core.formatPercent(topics.doneMinutes, topics.neededMinutes) + " covered";
       nameWrap.appendChild(topicsEl);
     }
 
@@ -6415,12 +6211,12 @@ function formatShortDate(ms) {
 
 function getCoverageVerdict(forecast) {
   const needed = forecast.neededPerWeek;
-  const topics = needed === 1 ? " new topic a week" : " new topics a week";
+  const hours = needed === 1 ? " hour a week" : " hours a week";
   if (forecast.status === "done") {
-    return "You’ve started the whole syllabus. From here it’s all about keeping it lit.";
+    return "You’ve covered the whole syllabus. From here it’s all about keeping it lit.";
   }
   if (forecast.status === "not-started") {
-    return "Start " + needed + topics + " and you’ll finish by " + formatShortDate(forecast.revisionMs) + ".";
+    return "Study " + needed + hours + " and you’ll finish by " + formatShortDate(forecast.revisionMs) + ".";
   }
   if (forecast.status === "on-track") {
     return "You’re on track. At this pace you finish by " + formatShortDate(forecast.finishMs) +
@@ -6431,7 +6227,7 @@ function getCoverageVerdict(forecast) {
       forecast.finishMs > forecast.examMs
         ? "At this pace you won’t finish before the exam."
         : "At this pace you finish on " + formatShortDate(forecast.finishMs) + ", which eats into revision.";
-    return finish + " " + needed + topics + " fixes it.";
+    return finish + " " + needed + hours + " on topics you haven’t covered fixes it.";
   }
   return "Set your exam date in Profile to see if you’re on track.";
 }
@@ -6448,19 +6244,20 @@ function renderCoverage() {
   if (forecast.total === 0) {
     return;
   }
-  const lit = getSyllabusMapNow().fresh;
-  elements.coverageHeading.textContent = forecast.started + " of " + forecast.total;
-  elements.coverageLine.textContent = "topics started, " + lit + " still fresh";
+  elements.coverageHeading.textContent = Core.formatPercent(forecast.doneMinutes, forecast.totalMinutes);
+  elements.coverageLine.textContent =
+    "of the syllabus covered, about " + Math.round(forecast.doneMinutes / 60) + " of " +
+    Math.round(forecast.totalMinutes / 60) + " hours";
   elements.coverageVerdict.textContent = getCoverageVerdict(forecast);
   elements.coverageVerdict.hidden = false;
   renderCoverageChart(forecast, now);
 }
 
-// Topics started so far (solid), where this pace leads (dashed), and the revision weeks.
+// Share of the syllabus covered so far (solid), where this pace leads (dashed), and the revision weeks.
 function renderCoverageChart(forecast, now) {
   const container = elements.coverageChart;
   container.textContent = "";
-  if (forecast.started === 0 || forecast.examMs === null || forecast.examMs <= now) {
+  if (forecast.gains.length === 0 || forecast.examMs === null || forecast.examMs <= now) {
     return;
   }
   const add = function (parent, tag, attributes, text) {
@@ -6479,29 +6276,29 @@ function renderCoverageChart(forecast, now) {
   const top = 26;
   const bottom = height - 28;
   const day = 86400000;
-  const first = forecast.starts.length > 0 ? forecast.starts[0] : now;
+  const first = forecast.gains[0].ms;
   const startMs = Math.min(first, now - 14 * day);
   const x = function (ms) {
     return ((ms - startMs) / (forecast.examMs - startMs)) * width;
   };
-  const y = function (count) {
-    return bottom - (count / forecast.total) * (bottom - top);
+  const y = function (minutes) {
+    return bottom - (minutes / forecast.totalMinutes) * (bottom - top);
   };
-  const countAt = function (ms) {
-    return forecast.starts.filter(function (start) {
-      return start <= ms;
-    }).length;
+  const doneAt = function (ms) {
+    return forecast.gains.reduce(function (sum, gain) {
+      return gain.ms <= ms ? sum + gain.minutes : sum;
+    }, 0);
   };
   const projectedAt = function (ms) {
-    const count = forecast.started + ((ms - now) / (7 * day)) * forecast.perWeek;
-    return Math.min(forecast.total, Math.floor(count));
+    const minutes = forecast.doneMinutes + ((ms - now) / (7 * day)) * forecast.perWeek;
+    return Math.min(forecast.totalMinutes, minutes);
   };
 
   const svg = add(container, "svg", {
     viewBox: "0 0 " + width + " " + height,
     role: "img",
     "aria-label":
-      forecast.started + " of " + forecast.total + " topics started. " + getCoverageVerdict(forecast),
+      Core.formatPercent(forecast.doneMinutes, forecast.totalMinutes) + " of the syllabus covered. " + getCoverageVerdict(forecast),
   });
   const revisionMs = forecast.revisionMs || forecast.examMs - 30 * day;
   if (revisionMs > now) {
@@ -6516,27 +6313,28 @@ function renderCoverageChart(forecast, now) {
   }
   add(svg, "line", { class: "coverage-rule", x1: 0, x2: width, y1: top, y2: top });
   add(svg, "line", { class: "coverage-rule", x1: 0, x2: width, y1: bottom, y2: bottom });
-  add(svg, "text", { class: "coverage-text", x: 0, y: top - 9 }, "All " + forecast.total + " topics");
+  add(svg, "text", { class: "coverage-text", x: 0, y: top - 9 }, "Whole syllabus");
 
   let path = "M" + x(startMs) + " " + y(0);
-  forecast.starts.forEach(function (ms, index) {
-    path += " H" + x(ms).toFixed(1) + " V" + y(index + 1).toFixed(1);
+  let reached = 0;
+  forecast.gains.forEach(function (gain) {
+    reached += gain.minutes;
+    path += " H" + x(gain.ms).toFixed(1) + " V" + y(reached).toFixed(1);
   });
   path += " H" + x(now).toFixed(1);
   add(svg, "path", { class: "coverage-area", d: path + " V" + bottom + " H0 Z" });
   if (forecast.finishMs !== null) {
     const endMs = Math.min(forecast.finishMs, forecast.examMs);
-    const endCount = forecast.started + ((endMs - now) / (7 * day)) * forecast.perWeek;
-    add(svg, "line", {
+        add(svg, "line", {
       class: "coverage-projection",
       x1: x(now),
-      y1: y(forecast.started),
+      y1: y(forecast.doneMinutes),
       x2: x(endMs),
-      y2: y(Math.min(forecast.total, endCount)),
+      y2: y(projectedAt(endMs)),
     });
   }
   add(svg, "path", { class: "coverage-actual", d: path });
-  add(svg, "circle", { class: "coverage-dot", cx: x(now), cy: y(forecast.started), r: 5 });
+  add(svg, "circle", { class: "coverage-dot", cx: x(now), cy: y(forecast.doneMinutes), r: 5 });
 
   const todayX = x(now);
   add(svg, "text", { class: "coverage-text is-strong", x: Math.max(20, todayX), y: height - 8, "text-anchor": "middle" }, "Today");
@@ -6553,7 +6351,8 @@ function renderCoverageChart(forecast, now) {
     cursor.setAttribute("x2", cx);
     const isPast = ms <= now;
     tip.textContent =
-      formatShortDate(ms) + ": " + (isPast ? countAt(ms) : "about " + projectedAt(ms)) + " topics";
+      formatShortDate(ms) + ": " + (isPast ? "" : "about ") +
+      Core.formatPercent(isPast ? doneAt(ms) : projectedAt(ms), forecast.totalMinutes) + " covered";
     tip.setAttribute("x", Math.max(170, Math.min(width - 80, cx)));
     tip.setAttribute("text-anchor", "middle");
     cursor.setAttribute("visibility", "visible");
@@ -7395,7 +7194,7 @@ function renderInsights() {
   renderInsightsSubTabs();
   const hasSessions = state.sessions.length > 0;
 
-  elements.insightsShareTicketButton.hidden = !hasSessions && getSyllabusMapNow().started === 0;
+  elements.shareButton.hidden = !canShareStudy();
   elements.insightsEmptyCard.hidden = hasSessions;
   elements.insightsKpiGrid.hidden = !hasSessions;
   elements.heatmapPanel.hidden = !hasSessions;
@@ -7496,10 +7295,8 @@ function renderTopicOptions(topics) {
       button.appendChild(hint);
     }
     button.addEventListener("click", function () {
-      state.pendingTopicId = topic === chosen ? null : topic.id;
       toggleSubjectPopover(false);
-      applyPickToPomodoro();
-      renderFocusTopic();
+      pickTopic(topic.id);
       elements.subjectSelectorButton.focus();
     });
     elements.topicOptions.appendChild(button);
@@ -7523,6 +7320,7 @@ function renderFocusTopic() {
     isPomodoroIdle() && (selected ? selected.type === "break" : hasMixedRounds());
   elements.subjectSelectorWrap.parentElement.classList.toggle("is-idle-pick", nothingToPick);
   if (!isIdle) {
+    renderTopicTiles(topics, false, nothingToPick);
     return;
   }
   const isValid = topics.some(function (topic) {
@@ -7532,6 +7330,70 @@ function renderFocusTopic() {
     state.pendingTopicId = null;
   }
   renderTopicOptions(topics);
+  renderTopicTiles(topics, true, nothingToPick);
+}
+
+function pickTopic(topicId) {
+  state.pendingTopicId = topicId === state.pendingTopicId ? null : topicId;
+  applyPickToPomodoro();
+  renderFocusTopic();
+}
+
+// The picked subject's row of the map, under the clock. Finish a session and its tile lights up.
+function renderTopicTiles(topics, isIdle, isHidden) {
+  const box = elements.topicTiles;
+  const done = state.blockComplete
+    ? state.sessions.find(function (session) {
+        return session.id === state.blockComplete.sessionId;
+      })
+    : null;
+  const current = state.activeSession || done;
+  const currentId = isIdle ? state.pendingTopicId : current ? current.topicId : null;
+  box.hidden = topics.length === 0 || state.breakSession !== null || isHidden;
+  const key = JSON.stringify([
+    topics.map(function (topic) {
+      return topic.name;
+    }),
+    isIdle,
+    currentId,
+    done !== null,
+    state.sessions.length,
+    state.mockTests.length,
+  ]);
+  if (box.dataset.key === key) {
+    return;
+  }
+  const hadFocus = box.contains(document.activeElement);
+  box.dataset.key = key;
+  box.textContent = "";
+  topics.forEach(function (topic) {
+    const tile = document.createElement("button");
+    const name = document.createElement("span");
+    const isCurrent = topic.id === currentId;
+    tile.type = "button";
+    tile.className = "map-tile";
+    name.className = "map-tile-name";
+    name.textContent = topic.name;
+    tile.appendChild(name);
+    window.DFTSyllabus.paintMemory(tile, topic, getTopicMemoryNow(topic));
+    tile.style.flexGrow = String(topic.weightage + 3);
+    tile.setAttribute("aria-pressed", isCurrent ? "true" : "false");
+    tile.classList.toggle("is-selected", isCurrent);
+    tile.classList.toggle("just-lit", isCurrent && done !== null);
+    tile.disabled = !isIdle;
+    tile.addEventListener("click", function () {
+      // On a phone these tiles are too small to read, so they open the list.
+      if (window.matchMedia("(max-width: 1023px)").matches) {
+        toggleSubjectPopover(true);
+      } else {
+        pickTopic(topic.id);
+      }
+    });
+    box.appendChild(tile);
+    if (hadFocus && isCurrent) {
+      tile.focus();
+    }
+  });
 }
 
 function renderManualTopicOptions(selectedId) {
@@ -7549,10 +7411,15 @@ function renderStampTopic(stamp) {
   elements.stampSubjectName.textContent = topic ? topic.name : stamp.label;
   elements.stampMemoryLine.hidden = !topic;
   if (topic) {
-    elements.stampEyebrow.textContent = stamp.label + " · Lit up";
-    const days = Math.max(1, Math.round(getTopicMemoryNow(topic).freshDays));
-    elements.stampMemoryLine.textContent =
-      "Stays bright for about " + days + (days === 1 ? " day." : " days.");
+    const memory = getTopicMemoryNow(topic);
+    const days = Math.max(1, Math.round(memory.freshDays));
+    const lasts = days + (days === 1 ? " day." : " days.");
+    const isCovered = memory.coverage >= 1;
+    elements.stampEyebrow.textContent = stamp.label + (isCovered ? ", covered" : "");
+    elements.stampMemoryLine.textContent = isCovered
+      ? "Stays bright for about " + lasts
+      : window.DFTSyllabus.describeHours(memory) + " done." +
+        (memory.state === "new" ? "" : " Starts fading in about " + lasts);
   }
   if (elements.stampMore.dataset.sessionId !== stamp.sessionId) {
     elements.stampMore.dataset.sessionId = stamp.sessionId;
@@ -7607,7 +7474,7 @@ function startTopicSession(topicId) {
     subject: topic.subject,
     topic: topic.name,
     topicId: topic.id,
-    mode: getTopicMemoryNow(topic).state === "new" ? "learn" : "revise",
+    mode: getTopicMemoryNow(topic).coverage < 1 ? "learn" : "revise",
   });
 }
 
@@ -7634,11 +7501,11 @@ function renderMapView() {
       return Core.getSubjectInk(subjectName, isPreview ? pack.subjects : state.labels);
     },
     onBegin: startUpscMap,
+    onShare: canShareStudy() ? openShareDialog : null,
     onEditTopics: function () {
       switchView("syllabus");
     },
     onStudy: startTopicSession,
-    onShare: openStudyTicketDialog,
     onLogOffline: function (topic) {
       openSessionDialog(null, topic);
     },
@@ -7652,20 +7519,17 @@ function renderMapView() {
   state.litTopicId = null;
 }
 
-// A topic with a session counts as covered, even if its status was never set by hand.
+// Enough hours on a topic count as covered, even if its status was never set by hand.
 function getTopicsWithStudy() {
-  const studied = new Set(
-    state.sessions.map(function (session) {
-      return session.topicId;
-    })
-  );
   return state.topics.map(function (topic) {
-    return studied.has(topic.id)
-      ? Object.assign({}, topic, {
-          status: topic.status === "not_covered" ? "covered" : topic.status,
-          hasStudy: true,
-        })
-      : topic;
+    const memory = getTopicMemoryNow(Object.assign({}, topic, { status: "not_covered" }));
+    const isCoveredByStudy = memory.coverage >= 1;
+    return Object.assign({}, topic, {
+      status: isCoveredByStudy && topic.status === "not_covered" ? "covered" : topic.status,
+      isCoveredByStudy: isCoveredByStudy,
+      studiedMinutes: memory.studiedMinutes,
+      neededMinutes: memory.neededMinutes,
+    });
   });
 }
 
@@ -7711,6 +7575,12 @@ function renderSyllabusView() {
           return ok;
         })
       );
+      renderSyllabusView();
+    },
+    onSetHours: function (topicId, hours) {
+      const result = Core.setTopicHours(state.topics, topicId, hours, Date.now());
+      state.topics = result.topics;
+      persistTopic(result.topic);
       renderSyllabusView();
     },
     onReorder: function (topicId, direction) {
@@ -7932,8 +7802,6 @@ function setupEventListeners() {
     switchView("focus");
   });
 
-  // Study Ticket triggers
-  elements.insightsShareTicketButton.addEventListener("click", openStudyTicketDialog);
 
   // Timer mode segmented toggle (Stopwatch | Study Block)
   for (let i = 0; i < elements.timerModeButtons.length; i += 1) {
@@ -7942,31 +7810,9 @@ function setupEventListeners() {
     });
   }
 
-  // Interactive Study Block duration trigger inside the timer ring
+  // Tapping the time goes to the number that sets it.
   elements.timerDisplay.addEventListener("click", function () {
-    openDurationDialog();
-  });
-
-  // Study Block duration picker modal
-  elements.durationCloseButton.addEventListener("click", closeDurationDialog);
-  elements.durationBackdrop.addEventListener("click", function (event) {
-    if (event.target === elements.durationBackdrop) {
-      closeDurationDialog();
-    }
-  });
-  for (let i = 0; i < elements.durationPresetButtons.length; i += 1) {
-    elements.durationPresetButtons[i].addEventListener("click", function () {
-      setCountdownPreset(this.getAttribute("data-countdown-preset"));
-    });
-  }
-  elements.customDurationForm.addEventListener("submit", function (event) {
-    event.preventDefault();
-    const parsed = Core.normalizeStudyBlockMinutes(elements.customBlockMinutes.value);
-    if (!parsed.valid) {
-      setFeedback(elements.customDurationFeedback, parsed.error, "error");
-      return;
-    }
-    setCountdownPreset(parsed.minutes);
+    (getSelectedStep() ? elements.blockMinutes : elements.pomodoroStudy).focus();
   });
 
   // Primary, Finish, and Discard timer controls
@@ -8061,6 +7907,7 @@ function setupEventListeners() {
     elements.sequenceAutoPlanBtn.addEventListener("click", applyAutoSequence);
   }
   bindPomodoroEvents();
+  bindShareEvents();
   elements.discardTimerButton.addEventListener("click", function () {
     if (state.activeSession === null) {
       return;
@@ -8329,40 +8176,6 @@ function setupEventListeners() {
     });
   }
 
-  // Daily Study Ticket preview dialog
-  elements.ticketCloseButton.addEventListener("click", closeStudyTicketDialog);
-  elements.ticketBackdrop.addEventListener("click", function (event) {
-    if (event.target === elements.ticketBackdrop) {
-      closeStudyTicketDialog();
-    }
-  });
-  for (let i = 0; i < elements.ticketScopeButtons.length; i += 1) {
-    elements.ticketScopeButtons[i].addEventListener("click", function () {
-      const nextScope = this.getAttribute("data-ticket-scope") === "week" ? "week" : "today";
-      if (nextScope === state.ticketScope) {
-        return;
-      }
-      setFeedback(elements.ticketFeedback, "", "");
-      rebuildTicketDataForScope(nextScope);
-      generateAndPreviewTicket().catch(function () {
-        setFeedback(elements.ticketFeedback, "Could not make the image.", "error");
-      });
-    });
-  }
-  for (let i = 0; i < elements.ticketThemeButtons.length; i += 1) {
-    elements.ticketThemeButtons[i].addEventListener("click", function () {
-      state.ticketTheme = this.getAttribute("data-ticket-theme") === "light" ? "light" : "dark";
-      setFeedback(elements.ticketFeedback, "", "");
-      generateAndPreviewTicket().catch(function () {
-        setFeedback(elements.ticketFeedback, "Could not make the image.", "error");
-      });
-    });
-  }
-  elements.ticketDownloadButton.addEventListener("click", downloadStudyTicket);
-  elements.ticketCopyButton.addEventListener("click", function () {
-    copyStudyTicketImage();
-  });
-
   // Confirm dialog
   elements.confirmCancelButton.addEventListener("click", closeConfirmDialog);
   elements.confirmOkButton.addEventListener("click", function () {
@@ -8402,19 +8215,14 @@ function setupEventListeners() {
         closeRevisionDialog();
         return;
       }
-      if (!elements.ticketBackdrop.hidden) {
+      if (!elements.shareBackdrop.hidden) {
         event.preventDefault();
-        closeStudyTicketDialog();
+        closeShareDialog();
         return;
       }
       if (!elements.sessionDialogBackdrop.hidden) {
         event.preventDefault();
         closeSessionDialog();
-        return;
-      }
-      if (!elements.durationBackdrop.hidden) {
-        event.preventDefault();
-        closeDurationDialog();
         return;
       }
       if (!elements.shortcutsBackdrop.hidden) {
