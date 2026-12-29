@@ -193,7 +193,7 @@
       id: "upsc",
       shortName: "UPSC",
       name: "UPSC Prelims",
-      goalMinutes: 480,
+      goalMinutes: 240,
       subjects: [
         "Polity",
         "Economy",
@@ -205,14 +205,14 @@
         "CSAT",
       ],
       labelTargets: {
-        Polity: 540,
-        Economy: 540,
-        History: 540,
-        Geography: 360,
-        Environment: 420,
-        "Science & Tech": 300,
-        "Current Affairs": 360,
-        CSAT: 300,
+        Polity: 270,
+        Economy: 270,
+        History: 270,
+        Geography: 180,
+        Environment: 210,
+        "Science & Tech": 150,
+        "Current Affairs": 180,
+        CSAT: 150,
       },
     },
     {
@@ -3006,9 +3006,21 @@
     return Array.from(new Set(ids)).slice(0, 200);
   }
 
+  // CSAT only has to be passed, GS decides the rank, so they are never mixed. Mocks from
+  // before this was asked are told apart by their name.
+  const CSAT_PASS_SHARE = 0.33;
+
+  function getMockPaper(input, title) {
+    if (input.paper === "gs" || input.paper === "csat") {
+      return input.paper;
+    }
+    return /csat/i.test(title) ? "csat" : "gs";
+  }
+
   function validateMockTestInput(rawInput) {
     const input = rawInput && typeof rawInput === "object" ? rawInput : {};
     const title = typeof input.title === "string" ? input.title.trim() : "";
+    const paper = getMockPaper(input, title);
     if (title.length === 0) {
       return { valid: false, error: "Enter a mock test title." };
     }
@@ -3065,6 +3077,9 @@
       }
       cutoff = Math.round(parsedCut * 100) / 100;
     }
+    if (paper === "csat") {
+      cutoff = Math.round(maxScore * CSAT_PASS_SHARE * 100) / 100;
+    }
 
     const note = typeof input.note === "string" ? input.note.trim().slice(0, LIMITS.MAX_MOCK_NOTE_LENGTH) : "";
 
@@ -3072,6 +3087,7 @@
       valid: true,
       value: {
         title: title,
+        paper: paper,
         date: date,
         score: Math.round(score * 100) / 100,
         maxScore: Math.round(maxScore * 100) / 100,
@@ -3108,6 +3124,7 @@
         id: cleanId,
         date: validation.value.date,
         title: validation.value.title,
+        paper: validation.value.paper,
         score: validation.value.score,
         maxScore: validation.value.maxScore,
         accuracy: validation.value.accuracy,
@@ -3133,6 +3150,7 @@
         id: createUuid(opts.crypto),
         date: v.date,
         title: v.title,
+        paper: v.paper,
         score: v.score,
         maxScore: v.maxScore,
         accuracy: v.accuracy,
@@ -3159,6 +3177,7 @@
         id: existingMock.id,
         date: v.date,
         title: v.title,
+        paper: v.paper,
         score: v.score,
         maxScore: v.maxScore,
         accuracy: v.accuracy,
@@ -4231,6 +4250,7 @@
       current.mockTests,
       current.revisionQueue,
       current.planner ? current.planner.items : [],
+      current.planner && current.planner.news ? current.planner.news.days : [],
     ];
     const isUsed = lists.some(function (list) {
       return Array.isArray(list) && list.length > 0;
@@ -5669,6 +5689,12 @@
     return (percent < 10 ? Math.floor(percent * 10 + 1e-6) / 10 : Math.floor(percent + 1e-6)) + "%";
   }
 
+  // Current affairs is a habit that never finishes. Its topics can be studied and fade like any
+  // other, but their hours are not part of the syllabus, the pace or the forecast.
+  function isDailySubject(name) {
+    return name === "Current Affairs";
+  }
+
   // With labels, rows follow the order of the subjects, and a subject without topics gets a row too.
   function buildSyllabusMap(topics, sessions, nowMs, mockTests, labels) {
     const missedTimes = getMissedTimes(mockTests, nowMs);
@@ -5701,8 +5727,10 @@
           groups.push(groupBySubject[topic.subject]);
         }
         groupBySubject[topic.subject].tiles.push({ topic: topic, memory: memory });
-        groupBySubject[topic.subject].doneMinutes += memory.coverage * memory.neededMinutes;
-        groupBySubject[topic.subject].neededMinutes += memory.neededMinutes;
+        if (!isDailySubject(topic.subject)) {
+          groupBySubject[topic.subject].doneMinutes += memory.coverage * memory.neededMinutes;
+          groupBySubject[topic.subject].neededMinutes += memory.neededMinutes;
+        }
         counts.total += 1;
         if (memory.coverage >= 1) {
           counts.covered += 1;
@@ -5756,6 +5784,41 @@
     return tiles.sort(function (a, b) {
       return b.memory.urgency - a.memory.urgency;
     });
+  }
+
+  // Subjects nobody has opened yet, once enough of the rest is done that it stands out.
+  // Before that every subject is untouched, and saying so helps no one.
+  const UNTOUCHED_AFTER_SHARE = 0.1;
+
+  function getUntouchedSubjects(map) {
+    if (map.neededMinutes === 0 || map.doneMinutes / map.neededMinutes < UNTOUCHED_AFTER_SHARE) {
+      return [];
+    }
+    return map.groups.filter(function (group) {
+      return group.neededMinutes > 0 && group.doneMinutes === 0;
+    });
+  }
+
+  // What to repair first: topics wrong in a mock, then one topic from each subject that was
+  // never opened, then the most faded.
+  function getFixFirst(map, limit) {
+    const revise = getTopicsToRevise(map);
+    const missed = revise.filter(function (tile) {
+      return tile.memory.missed;
+    });
+    const openers = getUntouchedSubjects(map)
+      .filter(function (group) {
+        return !missed.some(function (tile) {
+          return tile.topic.subject === group.subject;
+        });
+      })
+      .map(function (group) {
+        return Object.assign({ untouchedMinutes: group.neededMinutes }, group.tiles[0]);
+      });
+    const faded = revise.filter(function (tile) {
+      return !tile.memory.missed;
+    });
+    return missed.concat(openers, faded).slice(0, limit);
   }
 
   // Up to two topics being forgotten, then one to carry on with, then new ones.
@@ -5826,6 +5889,58 @@
     return { perWeek: Math.ceil(hoursLeft / weeks), revisionDays: revisionDays };
   }
 
+  // Hours a week as hours a day, up to the next half hour. The app speaks only in hours a day.
+  function getHoursPerDay(perWeek) {
+    return Math.ceil((perWeek / 7) * 2) / 2;
+  }
+
+  // Shares the hours of a week over the subjects in the proportions they already have, in
+  // half hours, so the weekly plan and the daily goal always agree.
+  function scaleLabelTargets(targets, totalMinutes) {
+    const names = Object.keys(targets || {}).filter(function (name) {
+      return targets[name] > 0;
+    });
+    const sum = names.reduce(function (total, name) {
+      return total + targets[name];
+    }, 0);
+    if (names.length === 0 || !(totalMinutes > 0)) {
+      return Object.assign({}, targets);
+    }
+    const parts = names.map(function (name) {
+      const exact = (targets[name] / sum) * (totalMinutes / 30);
+      return { name: name, units: Math.max(1, Math.floor(exact)), rest: exact - Math.floor(exact) };
+    });
+    let left = Math.round(totalMinutes / 30) - parts.reduce(function (total, part) {
+      return total + part.units;
+    }, 0);
+    parts
+      .slice()
+      .sort(function (a, b) {
+        return b.rest - a.rest;
+      })
+      .forEach(function (part) {
+        if (left > 0) {
+          part.units += 1;
+          left -= 1;
+        }
+      });
+    const scaled = {};
+    parts.forEach(function (part) {
+      scaled[part.name] = part.units * 30;
+    });
+    return scaled;
+  }
+
+  // Everything lives on one device, so once a week it is time to save a copy elsewhere.
+  function isBackupDue(options) {
+    const week = 7 * MS_PER_DAY;
+    const first = (options.sessions || []).reduce(function (earliest, session) {
+      return Math.min(earliest, getStudiedMs(session));
+    }, Infinity);
+    const last = Math.max(Date.parse(options.lastBackupAt || "") || 0, options.askedAt || 0);
+    return options.nowMs - first >= week && options.nowMs - last >= week;
+  }
+
   // ========================================================================
   // Planner: what to study on which day
   // ========================================================================
@@ -5860,9 +5975,14 @@
     };
   }
 
+  const MAX_NEWS_DAYS = 400;
+
+  // Besides the items: the reminder, whether the student chose the daily goal, the days the
+  // newspaper was read, and when a backup was last suggested.
   function normalizePlanner(raw) {
     const planner = raw && typeof raw === "object" ? raw : {};
     const reminder = planner.reminder || {};
+    const news = planner.news || {};
     return {
       items: (Array.isArray(planner.items) ? planner.items : [])
         .map(normalizePlanItem)
@@ -5870,13 +5990,32 @@
         .slice(-MAX_PLAN_ITEMS),
       reminder: { on: reminder.on === true, time: normalizeTimeOfDay(reminder.time) || "19:00" },
       remindedAt: Number.isFinite(planner.remindedAt) ? planner.remindedAt : 0,
+      isGoalSet: planner.isGoalSet === true,
+      news: {
+        on: news.on !== false,
+        days: Array.from(new Set((Array.isArray(news.days) ? news.days : []).filter(isValidDateString)))
+          .sort()
+          .slice(-MAX_NEWS_DAYS),
+      },
+      backupAskedAt: Number.isFinite(planner.backupAskedAt) ? planner.backupAskedAt : 0,
     };
+  }
+
+  function toggleNewsDay(news, date) {
+    const days = news.days.filter(function (day) {
+      return day !== date;
+    });
+    return { on: news.on, days: days.length === news.days.length ? days.concat(date) : days };
   }
 
   function mergePlanners(current, incoming) {
     const own = normalizePlanner(current);
-    own.items = mergeById(own.items, normalizePlanner(incoming).items).items;
-    return own;
+    const other = normalizePlanner(incoming);
+    own.items = mergeById(own.items, other.items).items;
+    own.isGoalSet = own.isGoalSet || other.isGoalSet;
+    own.news.on = own.news.on && other.news.on;
+    own.news.days = own.news.days.concat(other.news.days);
+    return normalizePlanner(own);
   }
 
   function isPlannedOn(item, date) {
@@ -5971,7 +6110,8 @@
     return missed;
   }
 
-  // Fills the free hours of the next seven days: each subject gets its weekly hours, and
+  // Fills the free hours of the next seven days, with two or three subjects a day: each
+  // subject gets its weekly hours, and
   // inside a subject fading topics come first, then started ones, then the heaviest new ones.
   function fillPlanWeek(options) {
     const today = getLocalDateString(new Date(options.nowMs));
@@ -6027,7 +6167,8 @@
         return { name: group.subject, target: target, left: target - planned, queue: queue };
       })
       .filter(function (subject) {
-        return subject.target > 0;
+        // With the newspaper on the day, the hours of current affairs are its hours.
+        return subject.target > 0 && !(options.hasNews && isDailySubject(subject.name));
       });
 
     let items = options.items;
@@ -6037,7 +6178,14 @@
       const used = plans[day].reduce(function (sum, item) {
         return sum + item.minutes;
       }, 0);
-      let free = options.goalMinutes - used;
+      // What is left is spread evenly, so the last day is not half empty.
+      const left = subjects.reduce(function (sum, subject) {
+        return sum + Math.max(0, subject.left);
+      }, 0);
+      let free = Math.min(
+        options.goalMinutes - used,
+        Math.max(30, Math.ceil(left / (7 - day) / 15) * 15)
+      );
       if (day === 0) {
         const studied = (options.sessions || []).reduce(function (sum, session) {
           return session.date === today ? sum + session.durationSeconds / 60 : sum;
@@ -6046,7 +6194,11 @@
         free = Math.min(free - studied, 23 * 60 - now.getHours() * 60 - now.getMinutes());
       }
       const usedToday = Object.create(null);
-      while (free >= 30) {
+      plans[day].forEach(function (item) {
+        usedToday[item.subject] = true;
+      });
+      let places = (options.goalMinutes <= 120 ? 2 : 3) - Object.keys(usedToday).length;
+      while (free >= 30 && places > 0) {
         const next = subjects
           .filter(function (subject) {
             return subject.left >= 30 && !usedToday[subject.name];
@@ -6057,22 +6209,36 @@
         if (!next) {
           break;
         }
-        const topic = next.queue[0] || null;
-        const wanted = Math.min(90, free, next.left, topic ? Math.max(30, topic.left) : 90);
-        const minutes = Math.max(30, Math.floor(wanted / 15) * 15);
-        items = addPlanItem(items, {
-          date: date,
-          subject: next.name,
-          topicId: topic ? topic.topicId : null,
-          minutes: minutes,
-        });
+        const open = subjects.filter(function (subject) {
+          return subject.left >= 30 && !usedToday[subject.name];
+        }).length;
+        places = Math.min(places, open);
+        let share = Math.min(next.left, Math.max(30, Math.floor(free / places / 15) * 15));
+        if (next.left - share < 30) {
+          share = Math.min(next.left, free); // No crumbs left for another day.
+        }
         usedToday[next.name] = true;
-        next.left -= minutes;
-        free -= minutes;
-        if (topic) {
-          topic.left -= minutes;
-          if (topic.left < 15) {
-            next.queue.shift();
+        places -= 1;
+        next.left -= share;
+        free -= share;
+        while (share > 0) {
+          const topic = next.queue[0] || null;
+          let minutes = topic ? Math.min(share, Math.max(30, Math.ceil(topic.left / 15) * 15)) : share;
+          if (share - minutes < 30) {
+            minutes = share;
+          }
+          items = addPlanItem(items, {
+            date: date,
+            subject: next.name,
+            topicId: topic ? topic.topicId : null,
+            minutes: minutes,
+          });
+          share -= minutes;
+          if (topic) {
+            topic.left -= minutes;
+            if (topic.left < 15) {
+              next.queue.shift();
+            }
           }
         }
       }
@@ -6129,7 +6295,7 @@
   // Only hours that move a topic towards covered count. Extra hours are revision.
   function getCoverageForecast(topics, sessions, examDate, nowMs) {
     const visible = (Array.isArray(topics) ? topics : []).filter(function (topic) {
-      return !topic.hidden;
+      return !topic.hidden && !isDailySubject(topic.subject);
     });
     const byTopic = Object.create(null);
     let firstEver = null;
@@ -6182,16 +6348,20 @@
     const daysLeft = examMs === null ? null : Math.ceil((examMs - nowMs) / MS_PER_DAY);
     const remaining = totalMinutes - doneMinutes;
     const pace = getSyllabusPace(remaining / 60, daysLeft);
-    // A new user is measured over the days they have, but never fewer than seven.
+    // Someone new is measured over the days they have.
     const days =
       firstEver === null ? 14 : Math.min(14, Math.max(7, (nowMs - firstEver) / MS_PER_DAY));
     const perWeek = (recent / days) * 7;
-    const finishMs = perWeek > 0 ? nowMs + (remaining / perWeek) * 7 * MS_PER_DAY : null;
+    // One good or bad day says nothing yet, so the first week gets no verdict.
+    const isEarly = firstEver !== null && nowMs - firstEver < 7 * MS_PER_DAY;
+    const finishMs = perWeek > 0 && !isEarly ? nowMs + (remaining / perWeek) * 7 * MS_PER_DAY : null;
     const revisionMs = pace ? examMs - pace.revisionDays * MS_PER_DAY : null;
 
     let status = "no-date";
     if (visible.length > 0 && remaining === 0) {
       status = "done";
+    } else if (pace && isEarly) {
+      status = "early";
     } else if (pace && finishMs === null) {
       status = "not-started";
     } else if (pace) {
@@ -6694,10 +6864,18 @@
     buildSyllabusMap: buildSyllabusMap,
     pickNextTopics: pickNextTopics,
     getSyllabusPace: getSyllabusPace,
+    getHoursPerDay: getHoursPerDay,
+    scaleLabelTargets: scaleLabelTargets,
+    isBackupDue: isBackupDue,
+    toggleNewsDay: toggleNewsDay,
+    isDailySubject: isDailySubject,
     normalizePlanner: normalizePlanner,
     isPlannedOn: isPlannedOn,
     getDayPlan: getDayPlan,
     getTopicsToRevise: getTopicsToRevise,
+    getUntouchedSubjects: getUntouchedSubjects,
+    isNewInstall: isNewInstall,
+    getFixFirst: getFixFirst,
     addPlanItem: addPlanItem,
     updatePlanItem: updatePlanItem,
     removePlanItem: removePlanItem,

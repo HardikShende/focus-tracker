@@ -4694,8 +4694,25 @@ describe("Coverage forecast", () => {
   const forecast = (list, sessions, exam = "2027-05-23") => core.getCoverageForecast(list, sessions, exam, now);
 
   it("says what is needed before any study", () => {
-    expect(forecast(topics(), [])).toMatchObject({ status: "not-started", doneMinutes: 0, finishMs: null, neededPerWeek: 31 });
+    expect(forecast(topics(), [])).toMatchObject({ status: "not-started", doneMinutes: 0, finishMs: null, neededPerWeek: 28 });
     expect(forecast(topics(), [], "").status).toBe("no-date");
+  });
+
+  it("waits a week before it judges the pace", () => {
+    const list = topics();
+    expect(forecast(list, [studyOne(list[0], 0, 6)])).toMatchObject({ status: "early", finishMs: null, neededPerWeek: 28 });
+    expect(forecast(list, [studyOne(list[0], 6, 6)]).status).toBe("early");
+    expect(forecast(list, [studyOne(list[0], 7, 6)]).status).toBe("behind");
+  });
+
+  it("keeps current affairs, a daily habit, out of the hours to finish", () => {
+    const list = topics();
+    const news = list.find((topic) => topic.subject === "Current Affairs");
+    expect(forecast(list, []).totalMinutes).toBe(368 * 60);
+    expect(forecast(list, [studyOne(news, 1, 2)]).doneMinutes).toBe(0);
+    const map = core.buildSyllabusMap(list, [studyOne(news, 1, 2)], now);
+    expect(map.neededMinutes).toBe(368 * 60);
+    expect(map.groups.find((group) => group.subject === "Current Affairs").tiles.length).toBe(5);
   });
 
   it("compares the hours of the last two weeks with the time before revision", () => {
@@ -4718,6 +4735,60 @@ describe("Coverage forecast", () => {
     const both = forecast(list, [studyOne(list[0], 1, 2)]);
     expect(both.doneMinutes).toBe(forecast(list, []).doneMinutes);
     expect(forecast(list.map((topic) => ({ ...topic, status: "covered" })), []).status).toBe("done");
+  });
+});
+
+describe("What to fix first", () => {
+  const now = new Date(2027, 0, 20, 18).getTime();
+  const DAY = 24 * 60 * 60 * 1000;
+  const topics = core.applyExamPackTopics([], examPacks.getExamPackById("upsc"), now).topics;
+  const day = (daysAgo) => ({
+    createdAt: now - daysAgo * DAY,
+    date: core.getLocalDateString(new Date(now - daysAgo * DAY)),
+  });
+  const study = (topic, daysAgo) => ({ topicId: topic.id, durationSeconds: 3 * 3600, ...day(daysAgo) });
+  const others = topics.filter((topic) => topic.subject !== "CSAT");
+  const csat = topics.filter((topic) => topic.subject === "CSAT");
+  const mapOf = (sessions, mocks = []) => core.buildSyllabusMap(topics, sessions, now, mocks);
+
+  it("stays quiet about untouched subjects until the rest has started", () => {
+    expect(core.getUntouchedSubjects(mapOf([]))).toEqual([]);
+    expect(core.getUntouchedSubjects(mapOf([study(others[0], 1)]))).toEqual([]);
+    const map = mapOf(others.map((topic) => study(topic, 1)));
+    expect(core.getUntouchedSubjects(map).map((group) => group.subject)).toEqual(["CSAT"]);
+    const opened = mapOf(topics.map((topic) => study(topic, 1)));
+    expect(core.getUntouchedSubjects(opened)).toEqual([]);
+  });
+
+  it("puts mock mistakes first, then the untouched subject, then faded topics", () => {
+    const sessions = others.map((topic, index) => study(topic, index < 3 ? 60 : 1));
+    const list = core.getFixFirst(mapOf(sessions, [{ weakTopicIds: [others[10].id], ...day(0) }]), 3);
+    expect(list.map((tile) => tile.topic.id)).toEqual([others[10].id, csat[0].id, expect.any(String)]);
+    expect(list[1].untouchedMinutes).toBe(34 * 60);
+    expect(others.slice(0, 3).map((topic) => topic.id)).toContain(list[2].topic.id);
+  });
+
+  it("names an untouched subject once when a mock already points at it", () => {
+    const map = mapOf(others.map((topic) => study(topic, 1)), [{ weakTopicIds: [csat[1].id], ...day(0) }]);
+    const ids = core.getFixFirst(map, 5).map((tile) => tile.topic.id);
+    expect(ids.filter((id) => csat.some((topic) => topic.id === id))).toEqual([csat[1].id]);
+  });
+});
+
+describe("Which paper a mock belongs to", () => {
+  const input = { title: "Full mock", date: "2027-01-20", score: 70, maxScore: 200, cutoff: 90 };
+
+  it("keeps GS and CSAT apart, and gives CSAT its fixed pass mark", () => {
+    expect(core.createMockTestRecord(input).mockTest).toMatchObject({ paper: "gs", cutoff: 90 });
+    const csat = core.createMockTestRecord({ ...input, paper: "csat" }).mockTest;
+    expect(csat).toMatchObject({ paper: "csat", cutoff: 66 });
+    expect(core.updateMockTestRecord(csat, { ...input, paper: "gs" }).mockTest).toMatchObject({ paper: "gs", cutoff: 90 });
+  });
+
+  it("reads the paper of an older mock from its name", () => {
+    const old = { ...input, id: "m1", createdAt: 1 };
+    expect(core.normalizeMockTestRecord(old).mockTest.paper).toBe("gs");
+    expect(core.normalizeMockTestRecord({ ...old, title: "Vision CSAT 3" }).mockTest.paper).toBe("csat");
   });
 });
 
@@ -4945,6 +5016,65 @@ describe("Planner", () => {
     // With no weekly hours set, every subject gets a share.
     const even = core.fillPlanWeek({ ...options, items: [], labelTargets: {} });
     expect(new Set(even.map((entry) => entry.subject)).size).toBe(labels.length);
+  });
+
+  it("plans two or three subjects a day, all of them over the week, and days of the same length", () => {
+    const pack = examPacks.getExamPackById("upsc");
+    [120, 180, 240, 360, 480, 600].forEach((goalMinutes) => {
+      const items = core.fillPlanWeek({
+        items: [],
+        topics,
+        sessions: [],
+        mockTests: [],
+        labels: pack.subjects,
+        labelTargets: core.scaleLabelTargets(pack.labelTargets, goalMinutes * 7),
+        goalMinutes,
+        hasNews: true,
+        nowMs: new Date(2027, 0, 20, 7).getTime(),
+      });
+      const lengths = [];
+      for (let day = 0; day < 7; day += 1) {
+        const plan = core.getDayPlan(items, core.addLocalDays(today, day), []);
+        const count = new Set(plan.map((entry) => entry.subject)).size;
+        expect(count).toBeGreaterThanOrEqual(2);
+        expect(count).toBeLessThanOrEqual(goalMinutes === 120 ? 2 : 3);
+        lengths.push(plan.reduce((sum, entry) => sum + entry.minutes, 0));
+      }
+      expect(Math.max(...lengths)).toBeLessThanOrEqual(goalMinutes);
+      expect(Math.min(...lengths)).toBeGreaterThanOrEqual(goalMinutes / 2);
+      expect(new Set(items.map((entry) => entry.subject)).size).toBe(pack.subjects.length - 1);
+    });
+  });
+
+  it("scales the weekly hours to the daily goal and keeps their proportions", () => {
+    const pack = examPacks.getExamPackById("upsc");
+    const sum = (targets) => Object.values(targets).reduce((total, minutes) => total + minutes, 0);
+    [120, 180, 360, 480, 600].forEach((goal) => {
+      const scaled = core.scaleLabelTargets(pack.labelTargets, goal * 7);
+      expect(sum(scaled)).toBe(goal * 7);
+      expect(scaled.Polity).toBeGreaterThan(scaled.CSAT);
+    });
+    expect(core.scaleLabelTargets({}, 840)).toEqual({});
+  });
+
+  it("remembers newspaper days once each and joins them from a backup", () => {
+    const news = core.toggleNewsDay({ on: true, days: [] }, today);
+    expect(news.days).toEqual([today]);
+    expect(core.toggleNewsDay(news, today).days).toEqual([]);
+    const planner = core.normalizePlanner({ news: { on: false, days: [today, today, "soon"] }, isGoalSet: true });
+    expect(planner).toMatchObject({ news: { on: false, days: [today] }, isGoalSet: true, backupAskedAt: 0 });
+    expect(core.normalizePlanner(null)).toMatchObject({ news: { on: true, days: [] }, isGoalSet: false });
+  });
+
+  it("asks for a backup after a week of study, and again a week after the last one", () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const due = (daysAgo, extra) => core.isBackupDue({ sessions: [{ createdAt: now - daysAgo * DAY }], nowMs: now, ...extra });
+    expect(core.isBackupDue({ sessions: [], nowMs: now })).toBe(false);
+    expect(due(6)).toBe(false);
+    expect(due(7)).toBe(true);
+    expect(due(30, { lastBackupAt: new Date(now - 2 * DAY).toISOString() })).toBe(false);
+    expect(due(30, { lastBackupAt: new Date(now - 8 * DAY).toISOString() })).toBe(true);
+    expect(due(30, { askedAt: now - DAY })).toBe(false);
   });
 
   it("offers planned work first and keeps up to half the places for revision", () => {

@@ -98,7 +98,7 @@
   /* Layout metrics */
   --top-nav-height: 56px;
   --right-panel-width: 300px;
-  --tab-bar-height: 64px;
+  --tab-bar-height: 56px;
   --ring-size: min(308px, 78vw);
 }
 
@@ -380,15 +380,6 @@ body[data-view="focus"] .top-nav {
   letter-spacing: -0.02em;
   line-height: 1;
   text-transform: lowercase;
-}
-
-.top-nav-mobile-title {
-  font-family: var(--font-sans);
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: -0.025em;
-  color: var(--text);
-  line-height: 1;
 }
 
 .top-nav-links {
@@ -1840,32 +1831,6 @@ body[data-hydrated="pending"] #panel-today-total {
   height: 4px;
 }
 
-.stamp-edit-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.stamp-mode-selector {
-  width: 100%;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background-color: var(--bg);
-}
-
-.stamp-mode-selector .mode-btn {
-  flex: 1 1 0;
-  height: 30px;
-  justify-content: center;
-}
-
-.stamp-note-input {
-  min-height: 34px;
-  height: 34px;
-  padding: 0 10px;
-  font-size: 14px;
-}
-
 .stamp-break-group {
   display: flex;
   flex-direction: column;
@@ -1914,16 +1879,10 @@ body[data-hydrated="pending"] #panel-today-total {
   padding-top: 2px;
 }
 
-.block-complete-secondary,
 .block-complete-done {
   min-height: 38px;
   border-radius: var(--radius-control);
   font-size: 14px;
-}
-
-.block-complete-secondary {
-  width: 100%;
-  padding: 0 12px;
 }
 
 .block-complete-done {
@@ -2881,59 +2840,7 @@ body[data-hydrated="pending"] #panel-today-total {
   color: var(--text);
 }
 
-.session-mode-tag {
-  display: inline-flex;
-  align-items: center;
-  height: 18px;
-  padding: 0 6px;
-  border: 0;
-  border-radius: 4px;
-  background-color: var(--surface-active);
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--muted);
-  line-height: 1;
-}
-
-.session-offline-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0;
-  border: 0;
-  background-color: transparent;
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--muted);
-  opacity: 0.8;
-  line-height: 1;
-}
-
-.session-offline-tag::before {
-  content: "·";
-  opacity: 0.7;
-}
-
-.session-confidence-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0;
-  border: 0;
-  background-color: transparent;
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--muted);
-  opacity: 0.85;
-  line-height: 1;
-}
-
-.session-confidence-tag::before {
-  content: "·";
-  opacity: 0.7;
-}
+.session-mode-tag { color: var(--muted); font-size: 14px; }
 
 .session-time {
   font-family: var(--font-mono);
@@ -3778,10 +3685,6 @@ body.is-block-complete .timer-display-shell {
     color: var(--text);
   }
 
-  .top-nav-mobile-title {
-    display: none;
-  }
-
   .top-nav-links {
     display: inline-flex;
     align-items: center;
@@ -3977,8 +3880,7 @@ body.is-immersive .focus-view-header .view-title {
     flex: 0 0 auto;
   }
 
-  .mock-tests-header,
-  .revision-queue-header {
+  .mock-tests-header {
     flex-wrap: wrap;
     gap: 8px;
   }
@@ -3992,10 +3894,7 @@ body.is-immersive .focus-view-header .view-title {
     margin-left: auto;
   }
 
-  .revision-queue-row {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
+  
 }
 
 .clock-size-popover-heading {
@@ -4119,71 +4018,6 @@ body.is-zen .view-inner-focus {
 }
 
 .stamp-confidence-btn[aria-pressed="true"] {
-  background-color: var(--text);
-  border-color: var(--text);
-  color: var(--bg);
-  font-weight: 600;
-}
-
-/* Study Stamp: Spaced-Repetition Quick Schedule */
-.stamp-revise-group {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.stamp-revise-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.stamp-revise-label {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--muted);
-}
-
-.stamp-revise-status {
-  font-family: var(--font-sans);
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--muted);
-}
-
-.stamp-revise-row {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.stamp-revise-chip {
-  appearance: none;
-  -webkit-appearance: none;
-  min-height: 34px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background-color: var(--bg);
-  color: var(--muted);
-  font-family: var(--font-sans);
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1;
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color var(--duration-fast) var(--ease-out),
-    border-color var(--duration-fast) var(--ease-out),
-    color var(--duration-fast) var(--ease-out);
-}
-
-.stamp-revise-chip:hover {
-  color: var(--text);
-  border-color: var(--muted);
-}
-
-.stamp-revise-chip[aria-pressed="true"] {
   background-color: var(--text);
   border-color: var(--text);
   color: var(--bg);
@@ -4446,50 +4280,6 @@ body.is-zen .view-inner-focus {
   }
 }
 
-/* Focus Right Rail: Due for Revision */
-
-.revision-due-tag {
-  font-family: var(--font-sans);
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--muted);
-}
-
-.revision-due-tag.is-due-today {
-  color: var(--due-today);
-  font-weight: 600;
-}
-
-.revision-due-tag.is-overdue {
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.revision-start-btn {
-  appearance: none;
-  -webkit-appearance: none;
-  height: 26px;
-  padding: 0 9px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background-color: var(--surface-2);
-  color: var(--text);
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.revision-start-btn:hover {
-  border-color: var(--muted);
-}
-
-.revision-done-btn {
-  width: 26px;
-  height: 26px;
-}
-
 /* Insights: Mock Tests */
 .mock-empty-line {
   margin: 0;
@@ -4551,18 +4341,9 @@ body.is-zen .view-inner-focus {
   stroke-linejoin: round;
 }
 
-.mock-area-stop-top {
-  stop-color: var(--text);
-  stop-opacity: 0.1;
-}
-
-.mock-area-stop-bottom {
-  stop-color: var(--text);
-  stop-opacity: 0;
-}
-
 .mock-trend-area {
-  fill: url(#mock-trend-area-grad);
+  fill: var(--text);
+  fill-opacity: 0.06;
   stroke: none;
 }
 
@@ -4662,100 +4443,11 @@ body.is-zen .view-inner-focus {
   white-space: nowrap;
 }
 
-/* Insights: Revision Queue */
-.revision-queue-title-group {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.revision-queue-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.revision-queue-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 8px;
-  margin: 0 -8px;
-  border-radius: 4px;
-  border-bottom: 1px solid var(--border);
-  transition: background-color var(--duration-fast) var(--ease-out);
-}
-
-.revision-queue-row:hover {
-  background-color: var(--surface-active);
-}
-
-.revision-queue-row:last-child {
-  border-bottom: 0;
-}
-
-.revision-queue-main {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.revision-queue-topic-line {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  flex-wrap: nowrap;
-  min-width: 0;
-}
-
-.revision-queue-topic-line .subject-dot {
-  margin-top: 6px;
-}
-
-.revision-queue-topic {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text);
-  overflow-wrap: anywhere;
-}
-
-.revision-queue-subject {
-  font-size: 14px;
-  color: var(--muted);
-}
-
-.revision-queue-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: 0 0 auto;
-}
-
 .mock-test-actions {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   flex: 0 0 auto;
-}
-
-.revision-queue-sub-line {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-
-.revision-queue-sep {
-  color: var(--muted);
-  font-size: 12px;
-  opacity: 0.6;
 }
 
 @media (max-width: 640px) {
@@ -4776,91 +4468,13 @@ body.is-zen .view-inner-focus {
   text-decoration: none;
 }
 
-/* Mock test row: compact + Queue button & modal weak-topic section */
-.mock-queue-btn {
-  appearance: none;
-  -webkit-appearance: none;
-  height: 26px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background-color: transparent;
-  color: var(--muted);
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: color var(--duration-fast) var(--ease-out),
-    border-color var(--duration-fast) var(--ease-out),
-    background-color var(--duration-fast) var(--ease-out);
-}
-
-.mock-queue-btn:hover {
-  color: var(--text);
-  border-color: var(--muted);
-  background-color: var(--surface);
-}
-
-.mock-queue-btn:focus-visible {
-  outline: 2px solid var(--muted);
-  outline-offset: 2px;
-}
-
-.mock-queue-details {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  padding: 8px 10px;
-}
-
-.mock-queue-summary {
-  cursor: pointer;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--muted);
-  list-style: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  user-select: none;
-}
-
-.mock-queue-summary::-webkit-details-marker {
-  display: none;
-}
-
-.mock-queue-summary::after {
-  content: "+";
-  font-size: 14px;
-  line-height: 1;
-  color: var(--muted);
-}
-
-.mock-queue-details[open] .mock-queue-summary {
-  color: var(--text);
-  margin-bottom: 10px;
-}
-
-.mock-queue-details[open] .mock-queue-summary::after {
-  content: "−";
-}
-
-.mock-queue-fields {
-  display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
-  gap: 10px;
-}
-
 @media (max-width: 480px) {
   .mock-test-right {
     flex-wrap: wrap;
     justify-content: flex-end;
   }
 
-  .mock-queue-fields {
-    grid-template-columns: 1fr;
-  }
+  
 }
 
 /* ==========================================================================
@@ -4900,7 +4514,8 @@ body.is-zen .view-inner-focus {
   padding: 0;
   border: 0;
   border-radius: 4px;
-  background: var(--map-idle);
+  --rest: color-mix(in oklab, var(--tile) 16%, var(--map-idle));
+  background: var(--rest);
   color: var(--muted);
   font: inherit;
   text-align: left;
@@ -4910,7 +4525,7 @@ body.is-zen .view-inner-focus {
 .map-tile[data-memory="fresh"],
 .map-tile[data-memory="fading"] {
   --lit: color-mix(in oklab, var(--tile) var(--glow), var(--map-idle));
-  background: linear-gradient(90deg, var(--lit) var(--covered, 100%), var(--map-idle) var(--covered, 100%));
+  background: linear-gradient(90deg, var(--lit) var(--covered, 100%), var(--rest) var(--covered, 100%));
   color: var(--text);
 }
 .map-tile.is-bright { color: #0B0C0E; }
@@ -4923,7 +4538,7 @@ body.is-zen .view-inner-focus {
 @keyframes map-light { 0% { background: var(--tile); transform: scale(1.1); } 60% { background: var(--tile); } }
 .map-tile.just-lit { position: relative; z-index: 1; animation: map-light 1400ms var(--ease-out); }
 /* First visit: the whole syllabus lights up once, then waits for you. */
-@keyframes map-wave { 0%, 100% { background: var(--map-idle); } 25%, 60% { background: var(--tile); } }
+@keyframes map-wave { 0%, 100% { background: var(--rest); } 25%, 60% { background: var(--tile); } }
 .map.is-preview .map-tile { animation: map-wave 2600ms calc(var(--order) * 28ms) both; }
 
 @keyframes map-name { to { color: var(--muted); } }
@@ -5020,9 +4635,6 @@ body[data-view="map"] #install-banner { display: none; }
 .stamp-tile .stamp-progress-track { background: rgb(16 18 23 / 0.2); }
 .stamp-tile .progress-fill, .stamp-tile .progress-overtime-fill { background: #101217; }
 .stamp-memory-line { margin: 10px 0 0; color: var(--muted); font-size: 14px; }
-.stamp-more summary { display: flex; align-items: center; min-height: 44px; color: var(--muted); font-size: 14px; cursor: pointer; }
-.stamp-more summary:hover { color: var(--text); }
-.stamp-more > div + div { margin-top: 16px; }
 
 @media (max-width: 1023px) {
   .timer-display-shell { min-height: 260px; }
@@ -5200,14 +4812,8 @@ body[data-view="focus"] .right-panel { display: block; width: 100%; max-width: 6
 @media (prefers-reduced-motion: reduce) { .dialog { animation: none; } }
 .syllabus-status-btn:disabled { opacity: 0.45; cursor: default; }
 
-/* Wrong topics in a mock */
-.mock-weak-list { display: flex; flex-wrap: wrap; gap: 6px; }
-.mock-weak-topic { min-height: 44px; padding: 8px 12px; border: 0; background: color-mix(in oklab, var(--tile) 45%, var(--surface-active)); color: var(--text); font: inherit; font-size: 16px; text-align: left; cursor: pointer; }
-.mock-weak-topic:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .mock-weak-hint { margin: 0; color: var(--muted); font-size: 14px; }
 .map-links { flex-wrap: wrap; column-gap: 24px; row-gap: 0; }
-
-.mock-queue-details[hidden] { display: none; }
 
 /* ==========================================================================
    Paperlamp look: ink on paper, and the subject's own colour. Nothing else.
@@ -5440,7 +5046,7 @@ body.is-zen .btn-timer-discard { display: none; }
 
 .heatmap-layout { width: 100%; max-width: none; margin: 0; }
 .mock-test-row, .mock-tests-content { border-top: 0; }
-.mock-queue-btn { min-height: 40px; border: 0; background: var(--surface-active); color: var(--text); font-size: 14px; }
+
 .toggle-switch, .toggle-thumb { border-radius: 4px; }
 .view-settings .exam-date-trigger-wrap { flex: none; width: auto; margin: 0; }
 .view-settings .setting-row:has(> .segmented) { padding-block: 12px; }
@@ -5695,7 +5301,6 @@ body.is-zen .pomodoro-strip.is-run { justify-content: center; }
 .plan-pair { display: grid; grid-template-columns: 1.35fr 1fr; gap: 3px; }
 .plan-editor .pomodoro-field input { flex: 1; min-width: 0; }
 .plan-actions { margin-top: 4px; }
-.plan-revise-head { margin-top: 28px; }
 .map-subject-btn[aria-pressed="true"] { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
 .reminder-controls { display: flex; gap: 3px; }
 .reminder-time { min-height: 44px; padding: 0 10px; border: 0; border-radius: 4px; background: var(--surface-active); color: var(--text); font: inherit; font-size: 16px; }
@@ -5720,7 +5325,6 @@ body.is-zen .pomodoro-strip.is-run { justify-content: center; }
 }
 @media (max-width: 1023px) {
   .map-tools { order: 5; }
-  .plan-revise-head { margin-top: 16px; }
   .map.is-marking .map-count::after { content: none; }
 }
 
@@ -5745,10 +5349,10 @@ body.is-zen .up-next { display: none; }
   .up-next-tile strong { -webkit-line-clamp: 1; }
 }
 
-/* Buttons look like buttons: anything you can press sits on a tile */
-:root { --button-bg: color-mix(in oklab, var(--text) 9%, transparent); --button-hover: color-mix(in oklab, var(--text) 15%, transparent); }
-:is(.map-link, .btn-link, .pomodoro-action, .stamp-undo-btn, .subject-add-trigger, .stamp-more summary, .btn-timer-discard.btn-timer-discard) { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; margin: 0; padding: 0 14px; border: 0; border-radius: 4px; background: var(--button-bg); color: var(--text); font-size: 14px; font-weight: 500; line-height: 1.2; text-align: center; opacity: 1; }
-:is(.map-link, .btn-link, .pomodoro-action, .stamp-undo-btn, .subject-add-trigger, .stamp-more summary, .btn-timer-discard.btn-timer-discard):hover { background: var(--button-hover); color: var(--text); }
+/* Filled is study, outlined is something to press. The full rule is at the end of this file. */
+:root { --button-bg: transparent; --button-hover: color-mix(in oklab, var(--text) 7%, transparent); --button-line: color-mix(in oklab, var(--text) 26%, transparent); }
+:is(.map-link, .btn-link, .pomodoro-action, .stamp-undo-btn, .subject-add-trigger, .btn-timer-discard.btn-timer-discard) { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; margin: 0; padding: 0 14px; border: 0; border-radius: 4px; background: var(--button-bg); color: var(--text); font-size: 14px; font-weight: 500; line-height: 1.2; text-align: center; opacity: 1; }
+:is(.map-link, .btn-link, .pomodoro-action, .stamp-undo-btn, .subject-add-trigger, .btn-timer-discard.btn-timer-discard):hover { background: var(--button-hover); color: var(--text); }
 :is(.map-link, .btn-link, .pomodoro-action, .stamp-undo-btn, .subject-add-trigger, .btn-timer-discard)[hidden] { display: none; }
 .map-links, .map-tools { gap: 3px; margin-top: 12px; }
 .map-tools { margin-top: 0; }
@@ -5777,7 +5381,7 @@ body.is-zen .up-next { display: none; }
 .focus-tool-btn { background: var(--button-bg); opacity: 1; }
 body.is-zen .timer-display-shell { max-width: none; }
 .focus-pick .subject-selector-chevron { top: 50%; margin-top: -8px; }
-.btn-timer-discard.btn-timer-discard, .stamp-more summary { width: 100%; align-self: stretch; }
+.btn-timer-discard.btn-timer-discard { width: 100%; align-self: stretch; }
 .stamp-confidence-btn { border: 0; background: var(--button-bg); color: var(--text); }
 .stamp-confidence-btn:hover { background: var(--button-hover); }
 .stamp-confidence-btn[aria-pressed="true"] { background: var(--text); color: var(--bg); }
@@ -5798,13 +5402,192 @@ body:not([data-ink]) .timer-actions[data-state="idle"] .btn-timer-primary { colo
   .syllabus-status-btn { flex: 1 1 auto; padding: 0 6px; font-size: 14px; white-space: nowrap; }
 }
 
-/* Top bar: name on the left, tabs in the centre, tools on the right */
+/* ==========================================================================
+   Filled is study, outlined is something to press.
+   A filled tile always stands for a subject, a topic or time. Buttons are an outline
+   on the page, the chosen one is ink, and each screen has one strong button at most.
+   ========================================================================== */
+:is(.map-link:not(.is-strong), .btn-link, .btn-secondary, .btn-quiet, .pomodoro-action, .pomodoro-type, .pomodoro-field, .stamp-undo-btn, .subject-add-trigger, .btn-timer-discard.btn-timer-discard, .stamp-confidence-btn, .focus-tool-btn, #round-add, .minutes-btn, .syllabus-status-btn, .zen-exit-pill, .reminder-time, .duration-picker, .date-trigger-btn, .progress-more summary, select.text-input):not([aria-pressed="true"]) {
+  border: 0;
+  background-color: var(--button-bg);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--button-line);
+}
+:is(.btn-secondary, .btn-quiet, .pomodoro-type, .focus-tool-btn, .progress-more summary):hover:not(:disabled, [aria-pressed="true"]) { background-color: var(--button-hover); }
+.view-settings :is(.btn-quiet, .duration-picker, .exam-date-trigger), .timer-actions .btn-timer-secondary, .timer-actions.has-secondary .btn-timer-secondary, .break-actions .btn-timer-secondary, .timer-actions:not([data-state="idle"]) .btn-timer-primary { background: var(--button-bg); box-shadow: inset 0 0 0 1px var(--button-line); }
+.zen-exit-pill { background-color: var(--bg); }
+.focus-pick .subject-selector-btn, .focus-pick .subject-selector-btn[aria-expanded="true"] { box-shadow: inset 0 0 0 1px var(--button-line); }
+.clock-row .minutes-btn { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--text) 30%, transparent); }
+
+/* A choice between a few things is one outline with the chosen part in ink. */
+:is(.timer-mode-toggle, .insights-bar .insights-subtabs, .mode-selector, .plan-week, .view-settings .segmented, #share-scope-group) { gap: 0; padding: 3px; border: 0; border-radius: 4px; background: none; box-shadow: inset 0 0 0 1px var(--button-line); }
+:is(.timer-mode-toggle, .insights-subtabs) .mode-tab-btn, .mode-selector .mode-btn, .plan-day, .view-settings .segmented-btn, #share-scope-group .segmented-btn { border-radius: 2px; background: none; box-shadow: none; }
+:is(.timer-mode-toggle, .insights-subtabs) .mode-tab-btn { min-height: 40px; }
+:is(.timer-mode-toggle, .insights-subtabs) .mode-tab-btn:hover, .mode-selector .mode-btn:hover, .plan-day:hover, .view-settings .segmented-btn:hover { background: var(--button-hover); }
+:is(.timer-mode-toggle, .insights-subtabs) .mode-tab-btn:is([aria-pressed="true"], [aria-selected="true"]), .mode-selector .mode-btn[aria-pressed="true"], .plan-day[aria-pressed="true"], .view-settings .segmented-btn[aria-pressed="true"], #share-scope-group .segmented-btn[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+.view-settings .toggle-switch { background: none; box-shadow: inset 0 0 0 1px var(--button-line); }
+.view-settings .toggle-switch[aria-checked="true"] { background: var(--text); box-shadow: none; }
+
+/* The browser's own dropdown looks different on every device, so it gets our outline and arrow. */
+select.text-input {
+  appearance: none;
+  -webkit-appearance: none;
+  min-height: 44px;
+  height: 44px;
+  padding: 0 34px 0 12px;
+  font: inherit;
+  font-size: 16px;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%);
+  background-position: right 17px center, right 12px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+select.text-input option { background: var(--surface); color: var(--text); }
+select.text-input:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+
+/* Navigation: words on a line, with a thick stroke of ink under the page you are on. */
+.top-nav { display: block; position: relative; }
+.top-nav-brand { display: inline-flex; }
+.top-nav .nav-item, .tab-item { position: relative; border-radius: 0; background: none; color: var(--muted); font-size: 16px; font-weight: 500; letter-spacing: -0.01em; }
+:is(.top-nav .nav-item, .tab-item)::after { content: ""; position: absolute; left: 0; right: 0; height: 3px; background: none; }
+:is(.top-nav .nav-item, .tab-item):hover { background: none; color: var(--text); }
+:is(.top-nav .nav-item, .tab-item).is-active { color: var(--text); font-weight: 600; }
+:is(.top-nav .nav-item, .tab-item).is-active::after { background: var(--text); }
+:is(.top-nav .nav-item, .tab-item):focus-visible { outline: 2px solid var(--text); outline-offset: -4px; }
+.tab-bar { min-height: calc(var(--tab-bar-height) + env(safe-area-inset-bottom, 0px)); padding: 0 16px env(safe-area-inset-bottom, 0px); border-top: 1px solid var(--border-strong); background: var(--bg); }
+body[data-view="focus"] .tab-bar { border-color: var(--border-strong); }
+.tab-item { min-height: var(--tab-bar-height); padding: 0; }
+.tab-item::after { top: -1px; }
 @media (min-width: 1024px) {
-  :root { --top-nav-height: 68px; }
-  .top-nav-links { display: grid; grid-template-columns: repeat(4, 116px); gap: 3px; }
-  .top-nav .nav-item { height: 44px; padding: 0; background: var(--button-bg); color: var(--text); font-size: 16px; }
-  .top-nav .nav-item:hover { background: var(--button-hover); }
-  .top-nav .nav-item.is-active { background: var(--text); color: var(--bg); }
-  .top-nav .nav-item:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
-  .top-nav-focus-tools { gap: 3px; }
+  :root { --top-nav-height: 64px; }
+  .top-nav { position: sticky; }
+  .top-nav-inner { position: relative; }
+  .top-nav-inner::before { content: ""; position: absolute; left: 32px; right: 32px; bottom: 0; height: 1px; background: var(--border-strong); }
+  .top-nav-links { display: grid; grid-template-columns: repeat(4, 104px); gap: 0; height: 100%; }
+  .top-nav .nav-item { height: 100%; padding: 0; }
+  .top-nav .nav-item::after { bottom: 0; }
+  .top-nav .nav-item:hover:not(.is-active)::after { background: var(--button-line); }
+  .top-nav-focus-tools { gap: 6px; }
+}
+
+/* Every page keeps the same side margins, on a phone too. */
+@media (max-width: 1023px) {
+  .main-area { padding: 0 16px calc(var(--tab-bar-height) + env(safe-area-inset-bottom, 0px) + 24px); }
+  .map { padding: 8px 0 32px; }
+  .map-side.is-sticky { margin: 0 -16px; padding: 14px 16px 12px; }
+  .map-side.is-topic { padding-inline: 16px; }
+  .view-insights .view-inner, .view-settings .view-inner { padding-top: 8px; }
+  body[data-view="focus"] .right-panel { max-width: none; }
+  body:not(.is-zen) .timer-display-shell { max-width: none; }
+  /* The finished tile is the subject's colour in both themes, so what sits on it is always dark. */
+  .stamp-tile #block-complete-undo-button.stamp-undo-btn { color: #101217; box-shadow: inset 0 0 0 1px rgb(16 18 23 / 0.35); }
+}
+/* The map's tools sit under it, so nothing pushes the map down. */
+.map-tools { order: 5; flex-wrap: wrap; gap: 6px; }
+.map-links, .plan-actions { gap: 6px; }
+@media (min-width: 1024px) { .map { grid-template: "header side" auto "board side" auto "tools side" 1fr / minmax(0, 1fr) 300px; } .map-tools { grid-area: tools; align-self: start; } }
+
+/* The install note lines up with the page. */
+.install-banner { margin: 8px 0 16px; padding: 12px 12px 12px 16px; border: 0; background: none; box-shadow: inset 0 0 0 1px var(--button-line); }
+@media (min-width: 1024px) { .install-banner { width: calc(100% - 64px); max-width: 1216px; margin: 24px auto 0; } }
+
+/* Pomodoro: ready plans in one row, the numbers only under Custom. */
+.pomodoro-row { gap: 6px; margin-top: 0; }
+.pomodoro-row .pomodoro-action { padding: 0 6px; white-space: nowrap; }
+.pomodoro-action[aria-expanded="true"] { background-color: var(--button-hover); }
+.pomodoro-fields { gap: 6px; }
+#pomodoro-numbers, #pomodoro-edit .pomodoro-row { margin-top: 6px; }
+#pomodoro-numbers[hidden] { display: none; }
+
+/* Progress: the number and its chart on the left, what to do on the right, like the map. */
+.progress-top { display: grid; gap: 40px; }
+.progress-main { min-width: 0; }
+.attention-list { grid-template-columns: minmax(0, 1fr); gap: 3px; margin-top: 12px; }
+.attention-btn { min-height: 56px; gap: 10px; padding: 8px 12px; }
+.attention-words strong { line-height: 1.25; }
+.attention-go { font-size: 14px; }
+.week-line strong { color: var(--text); font-weight: 600; }
+.week-line strong + span:not(:empty)::before { content: ". "; }
+.subject-breakdown-list { gap: 14px; }
+.progress-more summary { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 4px; font-size: 14px; font-weight: 500; list-style: none; cursor: pointer; }
+.progress-more summary::-webkit-details-marker { display: none; }
+.progress-more summary::after { content: "+"; margin-left: 10px; font-size: 16px; }
+.progress-more[open] summary::after { content: "−"; }
+.progress-more-body { display: grid; gap: 48px; margin-top: 32px; }
+
+/* Mocks and the study log: plain rows on hairlines, in the same two columns. */
+.study-log-groups { gap: 40px; }
+.study-log-date-header { padding: 0; border: 0; }
+.study-log-date-label { font-size: 16px; }
+.study-log-strip { display: flex; gap: 3px; margin: 10px 0 4px; }
+.study-log-strip span { flex: 1 1 0; min-width: 4px; height: 20px; border-radius: 4px; background: var(--tile); }
+.study-log-groups .session-row, .mock-test-row { margin: 0; padding: 12px 0; border-radius: 0; background: none; }
+.session-label, .mock-test-title { font-size: 16px; font-weight: 500; letter-spacing: -0.01em; }
+.session-title-row { gap: 8px; }
+.session-detail, .session-note, .session-time, .study-log-groups .session-time, .mock-test-meta, .mock-test-note { color: var(--muted); font-size: 14px; }
+.session-duration { font-size: 16px; }
+:is(.session-action-btn, .session-delete-btn, .mock-test-actions .icon-btn) { width: 44px; height: 44px; margin-right: -12px; opacity: 0.7; }
+.session-action-btn { margin-right: 0; }
+.study-log-controls { flex-wrap: wrap; gap: 6px; margin: 0; }
+.study-log-controls { flex-direction: row; }
+.study-log-controls > * { flex: 1 1 140px; width: auto; }
+.study-log-controls .btn { flex-basis: 100%; min-height: 44px; }
+.log-date-trigger-wrap, .log-date-trigger { width: 100%; }
+.log-date-trigger { height: 44px; min-height: 44px; padding: 0 12px; font-size: 16px; }
+.mock-test-row { align-items: flex-start; }
+.mock-test-score { color: var(--muted); font-size: 14px; }
+.mock-test-score strong { color: var(--text); font-size: 16px; font-weight: 600; }
+
+.mock-test-right { gap: 12px; }
+
+.mock-empty-line { font-size: 16px; }
+.mock-tests-panel .week-line { margin-top: -6px; }
+
+@media (max-width: 640px) { .mock-test-row { gap: 4px; } .mock-test-score { margin-right: auto; } }
+@media (max-width: 767px) {
+  .study-log-controls { margin-bottom: 32px; }
+  .study-log-groups .session-main { flex-flow: row wrap; gap: 3px 10px; }
+  .study-log-groups :is(.session-title-row, .session-note) { flex: 0 0 100%; margin: 0; }
+  .study-log-groups .session-title-row { flex-wrap: nowrap; }
+}
+@media (min-width: 768px) {
+  .study-log-groups .session-detail { grid-column: 2; grid-row: 2; }
+  .study-log-groups .session-note { grid-row: 3; }
+}
+/* On phones Share sits beside the name, so the page starts with the number. */
+@keyframes view-fade { from { opacity: 0; } }
+@media (max-width: 1023px) {
+  /* A page that slides in would carry Share down with it, so this one only fades. */
+  .view-insights { animation-name: view-fade; }
+  .insights-bar #share-button { position: absolute; top: max(6px, env(safe-area-inset-top, 0px)); right: 16px; z-index: 31; width: auto; }
+}
+@media (min-width: 1024px) {
+  .progress-top, .week-section .progress-columns { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 44px; align-items: start; }
+  .study-log-panel, .mock-tests-panel { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 0 44px; align-items: start; }
+  .study-log-panel > *, .mock-tests-panel > * { grid-column: 1; }
+  .mock-controls { grid-column: 2; grid-row: 1 / span 4; }
+  .study-log-controls { grid-column: 2; grid-row: 1 / span 5; flex-direction: column; }
+  .study-log-controls > *, .study-log-controls .btn { flex: none; width: 100%; }
+}
+
+/* Mocks: which paper, and one button to log. */
+.mock-controls { display: grid; gap: 6px; }
+.mock-controls .btn { min-height: 44px; }
+.mock-controls .mode-selector, #mock-test-form .mode-selector { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+.mock-wrong-btn { min-height: 44px; padding: 0 14px; border: 0; border-radius: 4px; background: var(--button-bg); box-shadow: inset 0 0 0 1px var(--button-line); color: var(--text); font: inherit; font-size: 14px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.mock-wrong-btn:hover { background: var(--button-hover); }
+.mock-wrong-btn[hidden], #mock-cutoff-field[hidden] { display: none; }
+
+/* The day: one question, one daily tick, and now and then a copy to save. */
+.goal-choices { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin: 14px 0 12px; }
+.goal-choices .map-link { padding: 0; font-size: 16px; }
+div.plan-words { cursor: default; }
+.plan-start[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+.map-note { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--border-strong); }
+.map-note .map-side-text { margin-top: 0; }
+.block-complete-done { width: 100%; }
+@media (max-width: 1023px) {
+  .map-note { order: 6; margin-top: 8px; }
+  .mock-controls { margin-bottom: 24px; }
 }

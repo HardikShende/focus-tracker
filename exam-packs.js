@@ -133,7 +133,7 @@
       // Announced in the official UPSC 2027 calendar. Update every year.
       officialExamDate: "2027-05-23",
       pattern: "GS Paper I + CSAT · 2 papers · 2h each",
-      goalMinutes: 480,
+      goalMinutes: 240,
       subjects: [
         "Polity",
         "Economy",
@@ -145,14 +145,14 @@
         "CSAT",
       ],
       labelTargets: {
-        Polity: 540,
-        Economy: 540,
-        History: 540,
-        Geography: 360,
-        Environment: 420,
-        "Science & Tech": 300,
-        "Current Affairs": 360,
-        CSAT: 300,
+        Polity: 270,
+        Economy: 270,
+        History: 270,
+        Geography: 180,
+        Environment: 210,
+        "Science & Tech": 150,
+        "Current Affairs": 180,
+        CSAT: 150,
       },
       topics: [
         // Polity (8)

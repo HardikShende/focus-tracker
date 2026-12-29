@@ -754,7 +754,8 @@
   }
 
   function formatMinutes(minutes) {
-    return minutes < 1 ? "0m" : DFTCore.fmtSessionDur(Math.round(minutes) * 60);
+    // Whole minutes only, never rounded up, so every page shows the same total.
+    return minutes < 1 ? "0m" : DFTCore.fmtSessionDur(Math.floor(minutes + 1e-6) * 60);
   }
 
   function formatTime(time) {
@@ -798,9 +799,18 @@
         ? null
         : Math.round((new Date(ctx.exam.date + "T00:00:00") - today) / 86400000);
     const map = DFTCore.buildSyllabusMap(ctx.topics, ctx.sessions, now, ctx.mockTests, ctx.labels);
-    const marking = mapState.marking && !ctx.isPreview;
-    const planning = mapState.planning && !marking && !ctx.isPreview;
-    const picking = marking || planning;
+    const marking = mapState.marking && !ctx.isPreview && !ctx.wrongMock;
+    const planning = mapState.planning && !marking && !ctx.isPreview && !ctx.wrongMock;
+    // Tapping the topics that went wrong in one mock.
+    const correcting = Boolean(ctx.wrongMock);
+    const picking = marking || planning || correcting;
+    if (correcting) {
+      const isCsat = ctx.wrongMock.paper === "csat";
+      const ofPaper = map.groups.filter(function (group) {
+        return (group.subject === "CSAT") === isCsat;
+      });
+      map.groups = ofPaper.length > 0 ? ofPaper : map.groups;
+    }
     const todayDate = DFTCore.getLocalDateString(today);
     if (mapState.day < todayDate) {
       mapState.day = todayDate;
@@ -862,7 +872,13 @@
     const hoursLeft = (map.neededMinutes - map.doneMinutes) / 60;
     const pace = DFTCore.getSyllabusPace(hoursLeft, daysLeft);
     if (pace && !ctx.isPreview) {
-      line.textContent += ". " + plural(pace.perWeek, "hour") + " a week finishes the syllabus in time.";
+      const needed = plural(DFTCore.getHoursPerDay(pace.perWeek), "hour") + " a day";
+      const own = formatMinutes(ctx.goalMinutes) + " a day";
+      line.textContent += ctx.isGoalAsked
+        ? ". About " + needed + " finishes the syllabus in time."
+        : ctx.goalMinutes * 7 >= pace.perWeek * 60
+          ? ". Your " + own + " finishes the syllabus in time."
+          : ". Finishing in time takes about " + needed + ", you plan " + own + ".";
     }
     intro.appendChild(heading);
     intro.appendChild(line);
@@ -873,14 +889,18 @@
       paintMemory(tileButtons[tile.topic.id], tile.topic, tile.memory);
     };
 
-    if (marking) {
+    let tools = null;
+    if (correcting) {
+      heading.textContent = "What went wrong?";
+      line.textContent = "Tap the topics you got wrong in " + ctx.wrongMock.title + ".";
+    } else if (marking) {
       heading.textContent = "What do you know?";
       line.textContent = "Tap every topic you’ve already studied. Tap again to undo.";
     } else if (planning) {
       heading.textContent = "Plan " + getDayName(mapState.day, todayDate);
       line.textContent = "Tap the topics you want to study. Tap a subject’s name to plan the whole subject.";
     } else if (!ctx.isPreview) {
-      const tools = el("div", "map-links map-tools");
+      tools = el("div", "map-links map-tools");
       tools.appendChild(mapButton("map-link", "Edit subjects", ctx.onEditTopics));
       tools.appendChild(
         mapButton("map-link", "Mark what I know", function () {
@@ -893,7 +913,6 @@
       if (ctx.onShare) {
         tools.appendChild(mapButton("map-link", "Share", ctx.onShare));
       }
-      header.appendChild(tools);
     }
 
     container.appendChild(header);
@@ -919,7 +938,7 @@
         });
         titleBox.setAttribute("aria-pressed", isPlanned ? "true" : "false");
         title.appendChild(titleBox);
-      } else if (compact && !marking) {
+      } else if (compact && !picking) {
         titleBox = mapButton("map-subject-btn", "", toggleSubject);
         titleBox.setAttribute("aria-expanded", isOpen ? "true" : "false");
         title.appendChild(titleBox);
@@ -928,7 +947,9 @@
       titleBox.appendChild(el(
         "span",
         "map-count",
-        Math.round(group.doneMinutes / 60) + " of " + Math.round(group.neededMinutes / 60) + "h"
+        DFTCore.isDailySubject(group.subject)
+          ? "every day"
+          : Math.round(group.doneMinutes / 60) + " of " + Math.round(group.neededMinutes / 60) + "h"
       ));
       row.appendChild(title);
 
@@ -940,6 +961,10 @@
       group.tiles.forEach(function (tile) {
         const topic = tile.topic;
         const button = mapButton("map-tile", "", function () {
+          if (correcting) {
+            ctx.onToggleWrong(topic.id);
+            return;
+          }
           if (marking) {
             ctx.onSetKnown(topic.id, topic.status === "not_covered");
             return;
@@ -960,10 +985,12 @@
         button.style.setProperty("--order", String(position));
         tileButtons[topic.id] = button;
         paintTile(tile);
-        if (planning) {
-          const isPlanned = Boolean(findPlanned(dayPlan, topic.subject, topic.id));
-          button.classList.toggle("is-selected", isPlanned);
-          button.setAttribute("aria-pressed", isPlanned ? "true" : "false");
+        if (planning || correcting) {
+          const isPicked = correcting
+            ? ctx.wrongMock.weakTopicIds.includes(topic.id)
+            : Boolean(findPlanned(dayPlan, topic.subject, topic.id));
+          button.classList.toggle("is-selected", isPicked);
+          button.setAttribute("aria-pressed", isPicked ? "true" : "false");
         } else if (topic.id === mapState.selectedId && !marking) {
           button.classList.add("is-selected");
         }
@@ -976,7 +1003,7 @@
         position += 1;
         tiles.appendChild(button);
       });
-      if (group.tiles.length === 0 && !marking) {
+      if (group.tiles.length === 0 && !marking && !correcting) {
         const addTopics = mapButton("map-tile map-add", "Add topics", function () {
           uiState.selectedSubject = group.subject;
           ctx.onEditTopics();
@@ -987,6 +1014,9 @@
       board.appendChild(row);
     });
     container.appendChild(board);
+    if (tools) {
+      container.appendChild(tools); // Under the map: needed now and then, not every day.
+    }
 
     // Side panel: exactly one job at a time.
     const side = el("section", "map-side");
@@ -1003,6 +1033,12 @@
       });
       begin.id = "map-begin";
       side.appendChild(begin);
+    } else if (correcting) {
+      side.appendChild(el("h2", "map-side-title", plural(ctx.wrongMock.weakTopicIds.length, "topic") + " wrong"));
+      side.appendChild(
+        el("p", "map-side-text", "They fade on your map and come up in your day until you study them again.")
+      );
+      side.appendChild(mapButton("btn btn-primary map-main-btn", "Done", ctx.onWrongDone));
     } else if (marking) {
       side.appendChild(el("h2", "map-side-title", plural(map.covered, "topic") + " covered"));
       side.appendChild(
@@ -1021,6 +1057,9 @@
       fillTopic(side);
     } else {
       fillDay(side);
+      if (ctx.isBackupDue) {
+        side.appendChild(createBackupNote());
+      }
     }
     if (ctx.isPreview || picking) {
       side.classList.add("is-sticky");
@@ -1195,9 +1234,20 @@
         )
       );
       box.appendChild(head);
+      if (isToday && ctx.isGoalAsked) {
+        box.appendChild(createGoalQuestion());
+        if (planItems.length === 0 && ctx.sessions.length === 0) {
+          return; // One question first. The plan is built on its answer.
+        }
+      }
       box.appendChild(createDayPicker());
 
       const list = el("ul", "plan-list");
+      const hasNews = isToday && ctx.planner.news.on;
+      const isNewsRead = hasNews && ctx.planner.news.days.includes(todayDate);
+      if (hasNews && !isNewsRead) {
+        list.appendChild(createNewsRow(false));
+      }
       const revisions = ctx.getRevisionsOn(mapState.day);
       revisions.forEach(function (revision) {
         list.appendChild(
@@ -1205,7 +1255,11 @@
             subject: revision.subject,
             name: revision.topic,
             detail: "You planned to revise this",
-            onOpen: ctx.onOpenRevisions,
+            onOpen: function () {
+              const isOpen = mapState.draft !== null && mapState.draft.id === revision.id;
+              mapState.draft = isOpen ? null : { id: revision.id };
+              redraw();
+            },
             onStart: isToday
               ? function () {
                   ctx.onStartRevision(revision);
@@ -1213,6 +1267,9 @@
               : null,
           })
         );
+        if (mapState.draft !== null && mapState.draft.id === revision.id) {
+          list.appendChild(createRevisionEditor(revision));
+        }
       });
       // What is done moves down, so the next thing to do is always on top.
       const ordered = dayPlan
@@ -1259,12 +1316,25 @@
           list.appendChild(createItemEditor(item));
         }
       });
+      const isEmpty = revisions.length === 0 && ordered.length === 0;
+      const hasFading = isToday && addFadingRows(list);
+      if (isNewsRead) {
+        list.appendChild(createNewsRow(true));
+      }
+      const isGoalDone = isToday && ctx.todaySeconds >= ctx.goalMinutes * 60;
+      if (isEmpty) {
+        box.appendChild(
+          el(
+            "p",
+            "map-side-text",
+            isGoalDone
+              ? "You’ve done your " + formatMinutes(ctx.goalMinutes) + " for today."
+              : "Nothing planned for " + getDayName(mapState.day, todayDate) + " yet."
+          )
+        );
+      }
       if (list.children.length > 0) {
         box.appendChild(list);
-      } else {
-        box.appendChild(
-          el("p", "map-side-text", "Nothing planned for " + getDayName(mapState.day, todayDate) + " yet.")
-        );
       }
 
       const actions = el("div", "map-links plan-actions");
@@ -1275,11 +1345,6 @@
             redraw();
           })
         );
-      }
-      if (list.children.length > 0) {
-        actions.appendChild(mapButton("map-link", "Add topics", openPicker));
-      } else {
-        box.appendChild(mapButton("btn btn-primary map-main-btn", "Choose topics", openPicker));
       }
       const missed = isToday
         ? DFTCore.getUnfinishedPlan(planItems, ctx.sessions, todayDate).filter(function (item) {
@@ -1302,7 +1367,20 @@
         const minutes = getPlannedMinutes(getPlan(DFTCore.addLocalDays(todayDate, day)));
         hasFreeDay = hasFreeDay || minutes < ctx.goalMinutes / 2;
       }
-      if (hasFreeDay && weekStart === todayDate) {
+      // One strong button at most: the quickest way out of an empty day.
+      const canFill = hasFreeDay && weekStart === todayDate;
+      const isIdle = isEmpty && !isGoalDone;
+      if (isIdle) {
+        box.appendChild(
+          canFill
+            ? mapButton("btn btn-primary map-main-btn", "Plan my week for me", ctx.onFillWeek)
+            : mapButton("btn btn-primary map-main-btn", "Choose topics", openPicker)
+        );
+      }
+      if (!isIdle || canFill) {
+        actions.appendChild(mapButton("map-link", isEmpty ? "Choose topics" : "Add topics", openPicker));
+      }
+      if (canFill && !isIdle) {
         actions.appendChild(mapButton("map-link", "Plan my week for me", ctx.onFillWeek));
       }
       const goTo = function (label, date) {
@@ -1318,25 +1396,85 @@
       if (weekStart !== todayDate) {
         goTo("Back to today", todayDate);
       }
-      box.appendChild(actions);
-      if (isToday) {
-        fillRevisions(box);
+      if (hasFading && !ctx.planner.reminder.on) {
+        actions.appendChild(mapButton("map-link", "Remind me every day", ctx.onSetReminder));
       }
+      box.appendChild(actions);
     }
 
-    // Topics that have started to fade, worst first. This is the revision reminder on screen.
-    function fillRevisions(box) {
+    // Asked once, on the day itself. The daily goal, the weekly hours and the plan follow it.
+    function createGoalQuestion() {
+      const question = el("div", "goal-question");
+      question.appendChild(el("p", "map-side-text", "How many hours can you study a day?"));
+      const choices = el("div", "goal-choices");
+      choices.setAttribute("role", "group");
+      choices.setAttribute("aria-label", "Hours a day");
+      [2, 3, 4, 6, 8, 10].forEach(function (hours) {
+        const button = mapButton("map-link", String(hours), function () {
+          ctx.onSetGoal(hours * 60);
+        });
+        button.setAttribute("aria-label", hours + " hours a day");
+        choices.appendChild(button);
+      });
+      question.appendChild(choices);
+      question.appendChild(el("p", "plan-label", "Count an ordinary day. You can change it in Profile."));
+      return question;
+    }
+
+    // Reading the paper is a habit, not a topic to finish: it has no hours, only a daily tick.
+    function createNewsRow(isRead) {
+      const days = ctx.planner.news.days;
+      const weekAgo = DFTCore.addLocalDays(todayDate, -6);
+      const count = days.filter(function (date) {
+        return date >= weekAgo && date <= todayDate;
+      }).length;
+      const row = el("li", "plan-row is-daily");
+      row.setAttribute("data-ink", ctx.getSubjectInk("Current Affairs").id);
+      row.style.setProperty("--filled", isRead ? "100%" : "0%");
+      const words = el("div", "plan-words");
+      words.appendChild(el("strong", "", "Newspaper"));
+      words.appendChild(el("span", "", count === 0 ? "Every day" : "Read on " + count + " of the last 7 days"));
+      row.appendChild(words);
+      const tick = mapButton("plan-start", isRead ? "Read ✓" : "Read", ctx.onToggleNews);
+      tick.setAttribute("aria-pressed", isRead ? "true" : "false");
+      tick.setAttribute("aria-label", "Newspaper read today");
+      row.appendChild(tick);
+      return row;
+    }
+
+    // Revisions planned by hand before the day plan took them over.
+    function createRevisionEditor(revision) {
+      const editor = el("li", "plan-editor");
+      const actions = el("div", "map-links plan-actions");
+      [["I’ve revised this", ctx.onRevisionDone], ["Remove", ctx.onRemoveRevision]].forEach(function (choice) {
+        actions.appendChild(
+          mapButton("map-link", choice[0], function () {
+            mapState.draft = null;
+            choice[1](revision.id);
+          })
+        );
+      });
+      editor.appendChild(actions);
+      return editor;
+    }
+
+    function createBackupNote() {
+      const note = el("div", "map-note");
+      note.appendChild(
+        el("p", "map-side-text", "Your study is saved only on this " + (compact ? "phone" : "device") + ". Keep a copy somewhere else.")
+      );
+      const actions = el("div", "map-links plan-actions");
+      actions.appendChild(mapButton("map-link", "Save a copy", ctx.onBackup));
+      actions.appendChild(mapButton("map-link", "Later", ctx.onBackupLater));
+      note.appendChild(actions);
+      return note;
+    }
+
+    // Topics that have started to fade are suggested at the end of the day, worst first.
+    function addFadingRows(list) {
       const fading = DFTCore.getTopicsToRevise(map).filter(function (tile) {
         return !findPlanned(dayPlan, tile.topic.subject, tile.topic.id);
       });
-      if (fading.length === 0) {
-        return;
-      }
-      const head = el("div", "plan-head plan-revise-head");
-      head.appendChild(el("h2", "map-side-title", "Time to revise"));
-      head.appendChild(el("span", "plan-total", plural(fading.length, "topic")));
-      box.appendChild(head);
-      const list = el("ul", "plan-list");
       fading.slice(0, compact ? 1 : 3).forEach(function (tile) {
         const memory = tile.memory;
         list.appendChild(
@@ -1345,7 +1483,7 @@
             name: tile.topic.name,
             detail: memory.missed
               ? describeMemory(memory)
-              : tile.topic.subject + ", " + plural(memory.daysSince, "day") + " ago",
+              : "Time to revise, " + plural(memory.daysSince, "day") + " ago",
             onOpen: function () {
               mapState.selectedId = tile.topic.id;
               redraw();
@@ -1356,12 +1494,7 @@
           })
         );
       });
-      box.appendChild(list);
-      if (!ctx.planner.reminder.on) {
-        const actions = el("div", "map-links plan-actions");
-        actions.appendChild(mapButton("map-link", "Remind me every day", ctx.onSetReminder));
-        box.appendChild(actions);
-      }
+      return fading.length > 0;
     }
 
     // Nothing is saved until Save, so typing a date or a time never redraws the screen.

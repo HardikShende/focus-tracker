@@ -71,6 +71,8 @@ const elements = {
   sequenceBuilder: document.getElementById("sequence-builder"),
   sequencePresetButtons: document.querySelectorAll("[data-seq-preset]"),
   sequenceAutoPlanBtn: document.getElementById("sequence-auto-plan-btn"),
+  pomodoroCustom: document.getElementById("pomodoro-custom"),
+  pomodoroNumbers: document.getElementById("pomodoro-numbers"),
   minutesMinus: document.getElementById("minutes-minus"),
   minutesPlus: document.getElementById("minutes-plus"),
   pomodoroStudy: document.getElementById("pomodoro-study"),
@@ -110,24 +112,18 @@ const elements = {
   manualTopicField: document.getElementById("manual-topic-field"),
   manualSessionTopic: document.getElementById("manual-session-topic"),
   stampTile: document.getElementById("stamp-tile"),
-  stampMore: document.getElementById("stamp-more"),
   stampMemoryLine: document.getElementById("stamp-memory-line"),
   stampEyebrow: document.getElementById("stamp-eyebrow"),
   stampStreak: document.getElementById("stamp-streak"),
   stampSubjectDot: document.getElementById("stamp-subject-dot"),
   stampSubjectName: document.getElementById("stamp-subject-name"),
   stampModeBadge: document.getElementById("stamp-mode-badge"),
-  stampModeButtons: document.querySelectorAll("[data-stamp-mode]"),
-  stampNoteInput: document.getElementById("stamp-note-input"),
   stampConfidenceButtons: document.querySelectorAll("[data-confidence]"),
   stampDuration: document.getElementById("stamp-duration"),
   stampGoalRatio: document.getElementById("stamp-goal-ratio"),
   stampGoalFill: document.getElementById("stamp-goal-fill"),
   stampGoalOvertimeFill: document.getElementById("stamp-goal-overtime-fill"),
   stampBreakButtons: document.querySelectorAll("[data-break-minutes]"),
-  stampReviseStatus: document.getElementById("stamp-revise-status"),
-  stampReviseChips: document.querySelectorAll("[data-revise-days]"),
-  keepGoingButton: document.getElementById("keep-going-button"),
   blockCompleteUndoButton: document.getElementById("block-complete-undo-button"),
   blockCompleteDoneButton: document.getElementById("block-complete-done-button"),
   breakActions: document.getElementById("break-actions"),
@@ -159,6 +155,7 @@ const elements = {
   coverageChart: document.getElementById("coverage-chart"),
   insightsKpiGrid: document.getElementById("insights-kpi-grid"),
   heatmapPanel: document.getElementById("heatmap-panel"),
+  progressMore: document.getElementById("progress-more"),
   chartPanel: document.getElementById("chart-panel"),
   chartTooltip: document.getElementById("chart-tooltip"),
   logSessionButton: document.getElementById("log-session-button"),
@@ -204,10 +201,6 @@ const elements = {
   mockChartCutoffNote: document.getElementById("mock-chart-cutoff-note"),
   mockChartContainer: document.getElementById("mock-chart-container"),
   mockTestsList: document.getElementById("mock-tests-list"),
-  revisionQueueCounts: document.getElementById("revision-queue-counts"),
-  addRevisionButton: document.getElementById("add-revision-button"),
-  revisionQueueEmpty: document.getElementById("revision-queue-empty"),
-  revisionQueueList: document.getElementById("revision-queue-list"),
   studyLogPanel: document.getElementById("study-log-panel"),
   studyLogCount: document.getElementById("study-log-count"),
   logSubjectFilter: document.getElementById("log-subject-filter"),
@@ -229,6 +222,12 @@ const elements = {
   themeButtons: document.querySelectorAll("[data-theme-choice]"),
   keepAwakeToggle: document.getElementById("keep-awake-toggle"),
   soundEnabledToggle: document.getElementById("sound-enabled-toggle"),
+  newsToggle: document.getElementById("news-toggle"),
+  mockStatLine: document.getElementById("mock-stat-line"),
+  mockViewButtons: document.querySelectorAll("[data-mock-view]"),
+  mockPaperButtons: document.querySelectorAll("[data-mock-paper]"),
+  mockCutoffField: document.getElementById("mock-cutoff-field"),
+  mockNextHint: document.getElementById("mock-next-hint"),
   reminderToggle: document.getElementById("reminder-toggle"),
   reminderTime: document.getElementById("reminder-time"),
   reminderHint: document.getElementById("reminder-hint"),
@@ -310,26 +309,11 @@ const elements = {
   mockCutoffInput: document.getElementById("mock-cutoff-input"),
   mockAccuracyInput: document.getElementById("mock-accuracy-input"),
   mockNoteInput: document.getElementById("mock-note-input"),
-  mockWeakField: document.getElementById("mock-weak-field"),
-  mockWeakSelect: document.getElementById("mock-weak-select"),
-  mockWeakList: document.getElementById("mock-weak-list"),
-  mockWeakHint: document.getElementById("mock-weak-hint"),
-  mockQueueDetails: document.getElementById("mock-queue-details"),
-  mockQueueTopicInput: document.getElementById("mock-queue-topic-input"),
-  mockQueueSubjectSelect: document.getElementById("mock-queue-subject-select"),
   mockFormFeedback: document.getElementById("mock-form-feedback"),
   mockCancelButton: document.getElementById("mock-cancel-button"),
   mockSaveButton: document.getElementById("mock-save-button"),
 
   // Revision dialog
-  revisionDialogBackdrop: document.getElementById("revision-dialog-backdrop"),
-  revisionDialogCloseButton: document.getElementById("revision-dialog-close-button"),
-  revisionForm: document.getElementById("revision-form"),
-  revisionSubjectSelect: document.getElementById("revision-subject-select"),
-  revisionTopicInput: document.getElementById("revision-topic-input"),
-  revisionDueInput: document.getElementById("revision-due-input"),
-  revisionFormFeedback: document.getElementById("revision-form-feedback"),
-  revisionCancelButton: document.getElementById("revision-cancel-button"),
 };
 
 // ==========================================================================
@@ -343,6 +327,10 @@ const state = {
   goalMinutes: DEFAULT_GOAL_MINUTES,
   timerMode: "stopwatch", // "stopwatch" | "sequence" (Pomodoro)
   selectedStepId: null,
+  mockView: "gs", // Which paper's mocks are on screen: "gs" or "csat"
+  mockDraftPaper: "gs",
+  wrongMockId: null, // The mock whose wrong topics are being tapped on the map
+  isPomodoroCustom: false, // The three numbers under Custom are open
   countdownMinutes: DEFAULT_COUNTDOWN_MINUTES,
   sequenceSteps: Core.buildSequencePreset("50-10-2", "General"),
   sequenceRun: null, // { steps: [...], currentIndex: 0 } while actively running a sequence
@@ -390,9 +378,7 @@ const state = {
   manualSessionMode: Core.DEFAULT_STUDY_MODE,
   manualSessionConfidence: null,
   manualSessionSource: "offline",
-  stampNoteSaveTimeoutId: null,
   lastHeatmapBucket: "",
-  mockWeakIds: [],
   shareScope: "today",
   shareBlob: null,
   heatmapDefaultReadout: "",
@@ -1356,6 +1342,7 @@ function canEditMinutes() {
   return (
     isPomodoroIdle() &&
     (getSelectedStep() !== null ||
+      state.isPomodoroCustom &&
       rounds.every(function (step) {
         return step.minutes === rounds[0].minutes;
       }))
@@ -1593,6 +1580,8 @@ function renderSequenceBuilder() {
   const selected = getSelectedStep();
   elements.pomodoroPresets.hidden = selected !== null;
   elements.pomodoroEdit.hidden = selected === null;
+  elements.pomodoroNumbers.hidden = !state.isPomodoroCustom;
+  elements.pomodoroCustom.setAttribute("aria-expanded", state.isPomodoroCustom ? "true" : "false");
   elements.sequenceAutoPlanBtn.hidden = Core.buildAutoSequence(state, new Date()) === null;
   const shape = steps.map(function (step) { return step.type + step.minutes; }).join();
   elements.sequencePresetButtons.forEach(function (button) {
@@ -1617,6 +1606,11 @@ function renderSequenceBuilder() {
   });
 }
 
+function setPomodoroCustom(isOpen) {
+  state.isPomodoroCustom = isOpen;
+  renderSequenceBuilder();
+}
+
 function moveSelectedRound(direction) {
   const steps = state.sequenceSteps.slice();
   const from = steps.indexOf(getSelectedStep());
@@ -1631,6 +1625,9 @@ function moveSelectedRound(direction) {
 }
 
 function bindPomodoroEvents() {
+  elements.pomodoroCustom.addEventListener("click", function () {
+    setPomodoroCustom(!state.isPomodoroCustom);
+  });
   elements.minutesMinus.addEventListener("click", function () {
     patchPomodoro({ minutes: Core.nudgeMinutes(getShownStep().minutes, -1) });
   });
@@ -2104,50 +2101,7 @@ function finishBreak(completedNaturally) {
   }
 }
 
-function keepGoingFromBlockComplete() {
-  if (!state.blockComplete) {
-    return;
-  }
-  const previous = state.blockComplete;
-  state.blockComplete = null;
-  hideBreakCompleteCue();
-  unlockAudioContext();
-
-  const modeToUse =
-    Core.normalizeSessionMode(previous.mode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
-  state.selectedLabel = previous.label || state.labels[0];
-  state.selectedMode = modeToUse;
-  state.lastStudyMode = modeToUse;
-  state.sessionNoteDraft = previous.note || "";
-  elements.sessionNoteInput.value = state.sessionNoteDraft;
-
-  state.activeSession = Core.createRunningSession(
-    state.selectedLabel,
-    Date.now(),
-    modeToUse,
-    {
-      timerMode: "countdown",
-      targetDurationMs: 15 * 60 * 1000,
-      note: state.sessionNoteDraft,
-      topicId: previous.previousActiveSession ? previous.previousActiveSession.topicId : null,
-    }
-  );
-  state.isFinishingCountdown = false;
-
-  saveActiveSession(state.activeSession);
-  playMechanicalClick("start");
-  if (document.hidden) {
-    scheduleCompletionTimeout(Date.now());
-  } else {
-    startAnimationLoop();
-  }
-  requestWakeLock();
-  resetImmersiveTimer();
-  renderAll();
-}
-
 function dismissBlockComplete() {
-  flushStampNoteSave();
   state.blockComplete = null;
   hideBreakCompleteCue();
   renderAll();
@@ -2165,21 +2119,6 @@ function toggleSessionMode(modeChoice) {
 
   renderModeSelector();
   renderTimerLive(Date.now());
-}
-
-function flushStampNoteSave() {
-  if (state.stampNoteSaveTimeoutId !== null) {
-    window.clearTimeout(state.stampNoteSaveTimeoutId);
-    state.stampNoteSaveTimeoutId = null;
-  }
-  if (!state.blockComplete || !elements.stampNoteInput) {
-    return;
-  }
-  const nextNote = Core.normalizeSessionNote(elements.stampNoteInput.value).trim();
-  if (state.blockComplete.note === nextNote) {
-    return;
-  }
-  applyBlockCompleteSessionPatch({ note: nextNote });
 }
 
 function applyBlockCompleteSessionPatch(patch) {
@@ -2200,19 +2139,6 @@ function applyBlockCompleteSessionPatch(patch) {
 
   const existing = state.sessions[sessionIndex];
   const updated = Object.assign({}, existing);
-  if (patch.mode !== undefined) {
-    const cleanMode = Core.normalizeSessionMode(patch.mode) || Core.DEFAULT_STUDY_MODE;
-    updated.mode = cleanMode;
-    stamp.mode = cleanMode;
-    state.selectedMode = cleanMode;
-    state.lastStudyMode = cleanMode;
-    saveLastStudyMode(cleanMode);
-  }
-  if (patch.note !== undefined) {
-    const cleanNote = Core.normalizeSessionNote(patch.note).trim();
-    updated.note = cleanNote;
-    stamp.note = cleanNote;
-  }
   if (patch.confidence !== undefined) {
     const cleanConfidence = Core.normalizeConfidenceLevel(patch.confidence);
     if (cleanConfidence !== null) {
@@ -2252,20 +2178,11 @@ function renderStampEditControls() {
   if (!state.blockComplete) {
     return;
   }
-  const currentMode = Core.normalizeSessionMode(state.blockComplete.mode) || state.lastStudyMode || Core.DEFAULT_STUDY_MODE;
-  for (let i = 0; i < elements.stampModeButtons.length; i += 1) {
-    const btn = elements.stampModeButtons[i];
-    const mode = btn.getAttribute("data-stamp-mode");
-    btn.setAttribute("aria-pressed", mode === currentMode ? "true" : "false");
-  }
   const currentConfidence = Core.normalizeConfidenceLevel(state.blockComplete.confidence);
   for (let i = 0; i < elements.stampConfidenceButtons.length; i += 1) {
     const btn = elements.stampConfidenceButtons[i];
     const level = btn.getAttribute("data-confidence");
     btn.setAttribute("aria-pressed", level === currentConfidence ? "true" : "false");
-  }
-  if (elements.stampNoteInput && document.activeElement !== elements.stampNoteInput) {
-    elements.stampNoteInput.value = state.blockComplete.note || "";
   }
 }
 
@@ -2427,8 +2344,6 @@ function finishSession(options) {
         blockMinutes: blockMinutes,
         breakMinutes: Core.getRecommendedBreakMinutes(blockMinutes),
         previousActiveSession: previousActiveSession,
-        scheduledRevisionId: null,
-        scheduledRevisionDays: null,
         completedRevisionSnapshot: completedRevisionSnapshot,
       };
       hideBreakCompleteCue();
@@ -2454,8 +2369,6 @@ function finishSession(options) {
       blockMinutes: blockMinutes,
       breakMinutes: Core.getRecommendedBreakMinutes(blockMinutes),
       previousActiveSession: previousActiveSession,
-      scheduledRevisionId: null,
-      scheduledRevisionDays: null,
       completedRevisionSnapshot: completedRevisionSnapshot,
     };
     hideBreakCompleteCue();
@@ -2490,8 +2403,6 @@ function finishSession(options) {
     blockMinutes: elapsedMinutes,
     breakMinutes: Core.getRecommendedBreakMinutes(elapsedMinutes),
     previousActiveSession: previousActiveSession,
-    scheduledRevisionId: null,
-    scheduledRevisionDays: null,
     completedRevisionSnapshot: completedRevisionSnapshot,
   };
   hideBreakCompleteCue();
@@ -2499,60 +2410,9 @@ function finishSession(options) {
   maybeRequestPersistentStorage();
 }
 
-function toggleStampRevision(days) {
-  if (!state.blockComplete) {
-    return;
-  }
-  const stamp = state.blockComplete;
-  const intervalDays = Math.max(1, Math.round(Number(days) || 1));
-
-  // Clicking the already-scheduled chip cancels it.
-  if (stamp.scheduledRevisionId && stamp.scheduledRevisionDays === intervalDays) {
-    state.revisionQueue = state.revisionQueue.filter(function (item) {
-      return item.id !== stamp.scheduledRevisionId;
-    });
-    stamp.scheduledRevisionId = null;
-    stamp.scheduledRevisionDays = null;
-    saveRevisionQueue(state.revisionQueue);
-    renderTimerControls();
-    renderTodayAndStreak();
-    return;
-  }
-
-  // Replace previous chip selection from this stamp rather than stacking duplicates.
-  if (stamp.scheduledRevisionId) {
-    state.revisionQueue = state.revisionQueue.filter(function (item) {
-      return item.id !== stamp.scheduledRevisionId;
-    });
-  }
-
-  const topic = String(stamp.note || "").trim() || stamp.label;
-  const created = Core.createRevisionItem(
-    {
-      subject: stamp.label,
-      topic: topic,
-      intervalDays: intervalDays,
-      createdFromSessionId: stamp.sessionId,
-    },
-    { crypto: window.crypto, nowMs: Date.now(), referenceDate: new Date() }
-  );
-  if (created.valid) {
-    state.revisionQueue.push(created.item);
-    stamp.scheduledRevisionId = created.item.id;
-    stamp.scheduledRevisionDays = intervalDays;
-    saveRevisionQueue(state.revisionQueue);
-  }
-  renderTimerControls();
-  renderTodayAndStreak();
-}
-
 function undoBlockComplete() {
   if (!state.blockComplete) {
     return;
-  }
-  if (state.stampNoteSaveTimeoutId !== null) {
-    window.clearTimeout(state.stampNoteSaveTimeoutId);
-    state.stampNoteSaveTimeoutId = null;
   }
   const stamp = state.blockComplete;
   state.blockComplete = null;
@@ -2560,12 +2420,6 @@ function undoBlockComplete() {
     state.lastCompletedBlockSessionId = null;
   }
 
-  if (stamp.scheduledRevisionId) {
-    state.revisionQueue = state.revisionQueue.filter(function (item) {
-      return item.id !== stamp.scheduledRevisionId;
-    });
-    saveRevisionQueue(state.revisionQueue);
-  }
   if (stamp.completedRevisionSnapshot) {
     for (let i = 0; i < state.revisionQueue.length; i += 1) {
       if (state.revisionQueue[i].id === stamp.completedRevisionSnapshot.id) {
@@ -2688,6 +2542,17 @@ function syncGoalPickerInputs() {
   }
 }
 
+// The daily goal is the one place that says how much you study. The weekly hours follow it.
+function setDailyGoal(minutes) {
+  if (minutes !== state.goalMinutes) {
+    state.goalMinutes = minutes;
+    state.labelTargets = Core.scaleLabelTargets(state.labelTargets, minutes * 7);
+    saveGoalMinutes(state.goalMinutes);
+    saveLabelTargets(state.labelTargets);
+  }
+  savePlanner({ isGoalSet: true });
+}
+
 function commitGoalFromPicker() {
   const result = Core.hoursMinutesToMinutes(
     elements.goalHoursInput.value,
@@ -2702,8 +2567,7 @@ function commitGoalFromPicker() {
     return false;
   }
 
-  state.goalMinutes = result.totalMinutes;
-  saveGoalMinutes(state.goalMinutes);
+  setDailyGoal(result.totalMinutes);
   const hm = Core.minutesToHoursMinutes(state.goalMinutes);
   elements.goalHoursInput.value = Core.padTwoDigits(hm.hours);
   elements.goalMinutesInput.value = Core.padTwoDigits(hm.minutes);
@@ -2982,7 +2846,7 @@ function getExamPack(packId) {
   return window.DFTExamPacks.getExamPackById(packId);
 }
 
-function commitExamPreset(plan, packId) {
+function commitExamPreset(plan, packId, isQuiet) {
   state.exam = plan.exam;
   const datedPack = getExamPack(packId);
   if (
@@ -3005,12 +2869,16 @@ function commitExamPreset(plan, packId) {
   const pack = getExamPack(packId);
   if (pack) {
     const packMerge = Core.applyExamPackTopics(state.topics, pack, Date.now());
-    // Topics from any other exam stay saved, but leave the map.
+    // Topics from any other exam stay saved, but leave the map. Coming back to an exam
+    // brings its topics back.
+    const isSwitching = Boolean(state.activePackId) && state.activePackId !== pack.id;
     const packKeys = getPackTopicKeys(pack.id);
     packMerge.topics = packMerge.topics.map(function (topic) {
       return topic.packTopicKey && !packKeys.has(topic.packTopicKey)
         ? Object.assign({}, topic, { hidden: true })
-        : topic;
+        : isSwitching && topic.packTopicKey && topic.hidden
+          ? Object.assign({}, topic, { hidden: false })
+          : topic;
     });
     state.topics = packMerge.topics;
     state.activePackId = pack.id;
@@ -3046,10 +2914,12 @@ function commitExamPreset(plan, packId) {
   elements.examDateInput.value = state.exam.date;
   syncGoalPickerInputs();
   renderAll();
-  showToast(toastMessage, { durationMs: TOAST_INFO_DURATION_MS });
+  if (!isQuiet) {
+    showToast(toastMessage, { durationMs: TOAST_INFO_DURATION_MS });
+  }
 }
 
-function applyExamPreset(presetConfig) {
+function applyExamPreset(presetConfig, isQuiet) {
   const plan = Core.planExamPresetSwitch(
     {
       exam: state.exam,
@@ -3085,16 +2955,47 @@ function applyExamPreset(presetConfig) {
     return;
   }
 
-  commitExamPreset(plan, packId);
+  commitExamPreset(plan, packId, isQuiet);
 }
 
 // ==========================================================================
 // 6. Backup Export & Import (backward-compatible, duplicate-free merge)
 // ==========================================================================
-function exportBackupJson() {
-  try {
-    const exportedAtIso = new Date().toISOString();
-    const backupData = Core.buildBackupPayload({
+function markBackedUp(exportedAtIso) {
+  state.lastBackupAt = exportedAtIso;
+  saveLastBackupAt(exportedAtIso);
+  renderStorageBackupStatus();
+}
+
+// On a phone a download stays on that same phone, so the copy goes through the share sheet
+// to Drive, WhatsApp or mail. Phones share text files, not .json, and both can be restored.
+async function saveCopy() {
+  const exportedAtIso = new Date().toISOString();
+  const isTouch = window.matchMedia("(pointer: coarse)").matches;
+  if (isTouch && typeof navigator.canShare === "function") {
+    const name = "paperlamp-backup-" + getLocalDateString(new Date()) + ".txt";
+    const file = new File([getBackupText(exportedAtIso)], name, { type: "text/plain" });
+    if (navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file] });
+        markBackedUp(exportedAtIso);
+        renderMapView();
+        return;
+      } catch (error) {
+        if (error && error.name === "AbortError") {
+          return; // Closed without sending: nothing was saved.
+        }
+      }
+    }
+  }
+  exportBackupJson();
+  renderMapView();
+  showToast("Saved to your downloads", { durationMs: TOAST_INFO_DURATION_MS });
+}
+
+function getBackupText(exportedAtIso) {
+  return JSON.stringify(
+    Core.buildBackupPayload({
       goalMinutes: state.goalMinutes,
       labels: state.labels,
       sessions: state.sessions,
@@ -3119,9 +3020,16 @@ function exportBackupJson() {
       theme: state.themePreference,
       exportedAt: exportedAtIso,
       crypto: window.crypto,
-    });
+    }),
+    null,
+    2
+  );
+}
 
-    const jsonText = JSON.stringify(backupData, null, 2);
+function exportBackupJson() {
+  try {
+    const exportedAtIso = new Date().toISOString();
+    const jsonText = getBackupText(exportedAtIso);
     const blob = new Blob([jsonText], { type: "application/json" });
     const objectUrl = URL.createObjectURL(blob);
     const fileName = "paperlamp-backup-" + getLocalDateString(new Date()) + ".json";
@@ -3137,9 +3045,7 @@ function exportBackupJson() {
       URL.revokeObjectURL(objectUrl);
     }, 1000);
 
-    state.lastBackupAt = exportedAtIso;
-    saveLastBackupAt(exportedAtIso);
-    renderStorageBackupStatus();
+    markBackedUp(exportedAtIso);
     setFeedback(elements.backupFeedback, "Exported " + fileName, "success");
   } catch (error) {
     console.warn("Could not export backup JSON:", error);
@@ -3512,7 +3418,6 @@ function getActiveOpenDialog() {
   const stack = [
     elements.confirmBackdrop,
     elements.mockDialogBackdrop,
-    elements.revisionDialogBackdrop,
     elements.shareBackdrop,
     elements.sessionDialogBackdrop,
     elements.shortcutsBackdrop,
@@ -4278,7 +4183,12 @@ function switchView(viewName, options) {
     return;
   }
   const opts = options || {};
+  // Someone who skips "Start my map" still gets the UPSC subjects, never an empty app.
+  if (viewName !== "map" && state.topics.length === 0 && Core.isNewInstall(state, { topics: [] })) {
+    startUpscMap(true);
+  }
 
+  state.wrongMockId = opts.wrongMockId || null;
   state.currentView = viewName;
   document.body.setAttribute("data-view", viewName);
 
@@ -4396,8 +4306,9 @@ function renderPlanLead() {
     plannedMinutes === 0
       ? "Drag a bar to plan hours for a subject."
       : plannedMinutes === goalMinutes
-        ? "planned a week, the same as your daily goal"
-        : "planned a week, " + gap + (plannedMinutes > goalMinutes ? " more" : " less") + " than your daily goal gives you";
+        ? "planned a week, from your " + Core.fmtSessionDur(state.goalMinutes * 60) + " a day"
+        : "planned a week, " + gap + (plannedMinutes > goalMinutes ? " more" : " less") + " than your " +
+          Core.fmtSessionDur(state.goalMinutes * 60) + " a day gives you";
 }
 
 function renderExamSettings() {
@@ -4448,7 +4359,8 @@ function renderTimerModeControls() {
     state.activeSession !== null ||
     state.breakSession !== null ||
     state.blockComplete !== null;
-  const canEditDuration = canEditMinutes();
+  // A tap on the clock opens the numbers, so it works before they are showing.
+  const canEditDuration = isPomodoroIdle();
 
   // Hide the Stopwatch | Study Block toggle while a session, break, or block summary is active.
   elements.timerModeToggle.hidden = isLocked;
@@ -5210,16 +5122,6 @@ function renderTimerControls() {
       elements.stampBreakButtons[i].classList.remove("is-recommended");
     }
 
-    const scheduledDays = stamp.scheduledRevisionDays || null;
-    for (let i = 0; i < elements.stampReviseChips.length; i += 1) {
-      const chip = elements.stampReviseChips[i];
-      const days = Number(chip.getAttribute("data-revise-days"));
-      chip.setAttribute("aria-pressed", scheduledDays === days ? "true" : "false");
-    }
-    elements.stampReviseStatus.hidden = !scheduledDays;
-    elements.stampReviseStatus.textContent = scheduledDays
-      ? "Scheduled · +" + scheduledDays + "d"
-      : "";
     return;
   }
 
@@ -5263,33 +5165,21 @@ function createSessionRowElement(session) {
 
   titleRow.appendChild(createSubjectDot(session.label));
 
+  const topic = session.topicId ? getTopicById(session.topicId) : null;
   const labelEl = document.createElement("span");
   labelEl.className = "session-label";
-  labelEl.textContent = session.label;
+  labelEl.textContent = topic ? topic.name : session.label;
   titleRow.appendChild(labelEl);
 
-  const modeLabel = Core.formatSessionModeLabel(session.mode);
-  if (modeLabel) {
-    const modeTag = document.createElement("span");
-    modeTag.className = "session-mode-tag";
-    modeTag.textContent = modeLabel;
-    titleRow.appendChild(modeTag);
-  }
-
-  if (Core.isOfflineSession(session)) {
-    const offlineTag = document.createElement("span");
-    offlineTag.className = "session-offline-tag";
-    offlineTag.textContent = "Offline";
-    titleRow.appendChild(offlineTag);
-  }
-
-  const confidenceLabel = Core.formatConfidenceLabel(session.confidence);
-  if (confidenceLabel) {
-    const confidenceTag = document.createElement("span");
-    confidenceTag.className = "session-confidence-tag";
-    confidenceTag.textContent = confidenceLabel;
-    titleRow.appendChild(confidenceTag);
-  }
+  const details = [
+    topic ? session.label : "",
+    Core.formatSessionModeLabel(session.mode),
+    Core.formatConfidenceLabel(session.confidence),
+    Core.isOfflineSession(session) ? "Offline" : "",
+  ].filter(Boolean);
+  const detailEl = document.createElement("span");
+  detailEl.className = "session-detail";
+  detailEl.textContent = details.join(", ");
 
   const timeEl = document.createElement("span");
   timeEl.className = "session-time tabular-nums";
@@ -5297,6 +5187,9 @@ function createSessionRowElement(session) {
 
   main.appendChild(titleRow);
   main.appendChild(timeEl);
+  if (details.length > 0) {
+    main.appendChild(detailEl);
+  }
 
   const noteText = Core.normalizeSessionNote(session.note).trim();
   if (noteText.length > 0) {
@@ -5419,6 +5312,12 @@ function startRevisionSession(item) {
   startSession();
 }
 
+function renderPlannedRevisions() {
+  if (state.currentView === "map") {
+    renderMapView();
+  }
+}
+
 function markRevisionDone(itemId) {
   let previous = null;
   let idx = -1;
@@ -5436,9 +5335,7 @@ function markRevisionDone(itemId) {
   state.revisionQueue[idx] = Core.completeRevisionItem(previous, Date.now());
   saveRevisionQueue(state.revisionQueue);
   renderTodayAndStreak();
-  if (state.currentView === "insights") {
-    renderRevisionQueue();
-  }
+  renderPlannedRevisions();
 
   showToast("Revision completed · " + previous.topic, {
     durationMs: TOAST_UNDO_DURATION_MS,
@@ -5448,9 +5345,7 @@ function markRevisionDone(itemId) {
           state.revisionQueue[j] = previous;
           saveRevisionQueue(state.revisionQueue);
           renderTodayAndStreak();
-          if (state.currentView === "insights") {
-            renderRevisionQueue();
-          }
+          renderPlannedRevisions();
           break;
         }
       }
@@ -5474,9 +5369,7 @@ function deleteRevisionItem(itemId) {
   });
   saveRevisionQueue(state.revisionQueue);
   renderTodayAndStreak();
-  if (state.currentView === "insights") {
-    renderRevisionQueue();
-  }
+  renderPlannedRevisions();
 
   showToast("Removed " + removed.topic, {
     durationMs: TOAST_UNDO_DURATION_MS,
@@ -5485,9 +5378,7 @@ function deleteRevisionItem(itemId) {
         state.revisionQueue.push(removed);
         saveRevisionQueue(state.revisionQueue);
         renderTodayAndStreak();
-        if (state.currentView === "insights") {
-          renderRevisionQueue();
-        }
+        renderPlannedRevisions();
       }
     },
   });
@@ -5578,24 +5469,12 @@ function getTrailingHeatmapWeeksCount() {
   return fullNeeded;
 }
 
-// The topics most worth going back to: wrong in a mock first, then the most faded.
+// What is most worth doing next, see getFixFirst in core.js.
 function renderAttention() {
-  const tiles = [];
-  getSyllabusMapNow().groups.forEach(function (group) {
-    group.tiles.forEach(function (tile) {
-      if (tile.memory.missed || tile.memory.state === "fading") {
-        tiles.push(tile);
-      }
-    });
-  });
-  tiles.sort(function (a, b) {
-    return (
-      Number(b.memory.missed) - Number(a.memory.missed) || b.memory.urgency - a.memory.urgency
-    );
-  });
+  const tiles = Core.getFixFirst(getSyllabusMapNow(), 5);
   elements.attentionPanel.hidden = tiles.length === 0;
   elements.attentionList.textContent = "";
-  tiles.slice(0, 6).forEach(function (tile) {
+  tiles.forEach(function (tile) {
     const item = document.createElement("li");
     const button = document.createElement("button");
     button.type = "button";
@@ -5606,7 +5485,9 @@ function renderAttention() {
     const name = document.createElement("strong");
     name.textContent = tile.topic.name;
     const reason = document.createElement("span");
-    reason.textContent = tile.topic.subject + ". " + window.DFTSyllabus.describeNext(tile.memory);
+    reason.textContent = tile.untouchedMinutes
+      ? tile.topic.subject + " not started, " + Math.round(tile.untouchedMinutes / 60) + " hours to cover"
+      : tile.topic.subject + ". " + window.DFTSyllabus.describeNext(tile.memory);
     words.append(name, reason);
     const go = document.createElement("span");
     go.className = "attention-go";
@@ -5828,7 +5709,6 @@ function renderSubjectBreakdown() {
     }
   }
 
-  const map = getSyllabusMapNow();
   elements.subjectBreakdownList.textContent = "";
   for (let i = 0; i < rows.length; i += 1) {
     const entry = rows[i];
@@ -5847,16 +5727,6 @@ function renderSubjectBreakdown() {
     nameEl.className = "subject-name";
     nameEl.textContent = entry.label;
     nameWrap.appendChild(nameEl);
-
-    const topics = map.groups.find(function (group) {
-      return group.subject.toLowerCase() === entry.label.toLowerCase();
-    });
-    if (topics) {
-      const topicsEl = document.createElement("span");
-      topicsEl.className = "subject-topics";
-      topicsEl.textContent = Core.formatPercent(topics.doneMinutes, topics.neededMinutes) + " covered";
-      nameWrap.appendChild(topicsEl);
-    }
 
     const valueEl = document.createElement("span");
     valueEl.className = "subject-value tabular-nums";
@@ -6034,17 +5904,6 @@ function renderWeeklyChart() {
     goalLine.setAttribute("x2", String(containerWidth - padSide));
     goalLine.setAttribute("y2", String(goalY.toFixed(1)));
     svg.appendChild(goalLine);
-
-    const goalText = document.createElementNS(SVG_NS, "text");
-    goalText.setAttribute("class", "chart-goal-text tabular-nums");
-    goalText.setAttribute("x", String(containerWidth - padSide));
-    goalText.setAttribute("y", String((goalY - padTop < 14 ? goalY + 13 : goalY - 5).toFixed(1)));
-    goalText.setAttribute("text-anchor", "end");
-    goalText.textContent = goalLabel;
-    svg.appendChild(goalText);
-    elements.chartGoalNote.hidden = true;
-  } else {
-    elements.chartGoalNote.hidden = false;
   }
 
   let selectedTooltipText = "";
@@ -6287,6 +6146,17 @@ function renderStudyLog() {
     header.appendChild(dateLabel);
     header.appendChild(meta);
 
+    // The day as one row of tiles, like a subject on the map.
+    const strip = document.createElement("div");
+    strip.className = "study-log-strip";
+    strip.setAttribute("aria-hidden", "true");
+    group.sessions.slice().reverse().forEach(function (session) {
+      const part = document.createElement("span");
+      part.setAttribute("data-ink", Core.getSubjectInk(session.label, state.labels).id);
+      part.style.flexGrow = String(session.durationSeconds);
+      strip.appendChild(part);
+    });
+
     const list = document.createElement("ul");
     list.className = "session-list";
     for (let j = 0; j < group.sessions.length; j += 1) {
@@ -6294,6 +6164,7 @@ function renderStudyLog() {
     }
 
     section.appendChild(header);
+    section.appendChild(strip);
     section.appendChild(list);
     elements.studyLogGroups.appendChild(section);
   }
@@ -6312,13 +6183,24 @@ function formatShortDate(ms) {
 }
 
 function getCoverageVerdict(forecast) {
-  const needed = forecast.neededPerWeek;
-  const hours = needed === 1 ? " hour a week" : " hours a week";
+  const untouched = Core.getUntouchedSubjects(getSyllabusMapNow()).map(function (group) {
+    return group.subject;
+  });
+  const needed = Core.getHoursPerDay(forecast.neededPerWeek || 0);
+  const hours = needed === 1 ? " hour a day" : " hours a day";
   if (forecast.status === "done") {
     return "You’ve covered the whole syllabus. From here it’s all about keeping it lit.";
   }
   if (forecast.status === "not-started") {
     return "Study " + needed + hours + " and you’ll finish by " + formatShortDate(forecast.revisionMs) + ".";
+  }
+  if (forecast.status === "early") {
+    return "Good start. About " + needed + hours + " finishes it by " + formatShortDate(forecast.revisionMs) +
+      ". After a week you’ll see your own pace here.";
+  }
+  if (forecast.status === "on-track" && untouched.length > 0) {
+    return "At this pace you finish by " + formatShortDate(forecast.finishMs) + ", but you haven’t started " +
+      (untouched.length > 2 ? untouched.length + " subjects" : untouched.join(" or ")) + ".";
   }
   if (forecast.status === "on-track") {
     return "You’re on track. At this pace you finish by " + formatShortDate(forecast.finishMs) +
@@ -6329,7 +6211,7 @@ function getCoverageVerdict(forecast) {
       forecast.finishMs > forecast.examMs
         ? "At this pace you won’t finish before the exam."
         : "At this pace you finish on " + formatShortDate(forecast.finishMs) + ", which eats into revision.";
-    return finish + " " + needed + hours + " on topics you haven’t covered fixes it.";
+    return finish + " About " + needed + hours + " on topics you haven’t covered fixes it.";
   }
   return "Set your exam date in Profile to see if you’re on track.";
 }
@@ -6469,8 +6351,18 @@ function renderCoverageChart(forecast, now) {
 }
 
 function renderMockTests() {
-  const stats = Core.getMockTestStats(state.mockTests);
+  const isCsat = state.mockView === "csat";
+  const mocks = state.mockTests.filter(function (mock) {
+    return mock.paper === state.mockView;
+  });
+  const stats = Core.getMockTestStats(mocks);
   const hasMocks = stats.count > 0;
+  elements.mockViewButtons.forEach(function (button) {
+    button.setAttribute("aria-pressed", button.getAttribute("data-mock-view") === state.mockView ? "true" : "false");
+  });
+  elements.mockTestsEmpty.textContent = isCsat
+    ? "Log a CSAT test and your scores appear here. CSAT needs 33% to qualify."
+    : "Log a full mock or a sectional test and your score trend appears here.";
 
   elements.mockTestsEmpty.hidden = hasMocks;
   elements.mockTestsContent.hidden = !hasMocks;
@@ -6482,6 +6374,10 @@ function renderMockTests() {
   }
 
   elements.mockStatLatest.textContent = stats.latest.percent + "%";
+  elements.mockStatLine.textContent = isCsat
+    ? "in your latest CSAT mock, " +
+      (stats.latest.percent >= stats.latestCutoffPercent ? "above" : "below") + " the 33% you need to qualify"
+    : "in your latest GS mock";
   elements.mockStatBest.textContent = "Best " + stats.bestPercent + "%";
   elements.mockStatAvg.textContent = "Average " + stats.avgPercent + "%";
   elements.mockStatTrend.hidden = stats.trendDelta === null;
@@ -6501,7 +6397,7 @@ function renderMockTests() {
 
   // Compact list (newest first)
   elements.mockTestsList.textContent = "";
-  const desc = Core.sortMockTests(state.mockTests, "desc");
+  const desc = Core.sortMockTests(mocks, "desc");
   for (let i = 0; i < desc.length; i += 1) {
     const mock = desc[i];
     const percent = Math.round((mock.score / mock.maxScore) * 1000) / 10;
@@ -6518,19 +6414,20 @@ function renderMockTests() {
 
     const metaParts = [Core.formatReadableDate(mock.date)];
     if (mock.accuracy !== null && mock.accuracy !== undefined) {
-      metaParts.push("Acc " + mock.accuracy + "%");
+      metaParts.push(mock.accuracy + "% accuracy");
     }
-    if (mock.cutoff !== null && mock.cutoff !== undefined) {
-      metaParts.push("Cutoff " + mock.cutoff);
+    if (!isCsat && mock.cutoff !== null && mock.cutoff !== undefined) {
+      metaParts.push("cutoff " + mock.cutoff);
     }
     const metaEl = document.createElement("span");
     metaEl.className = "mock-test-meta tabular-nums";
-    metaEl.textContent = metaParts.join(" · ");
+    metaEl.textContent = metaParts.join(", ");
 
     main.appendChild(titleEl);
     main.appendChild(metaEl);
 
-    const wrongNames = mock.weakTopicIds.map(getTopicById).filter(Boolean).map(function (topic) {
+    const wrongTopics = mock.weakTopicIds.map(getTopicById).filter(Boolean);
+    const wrongNames = wrongTopics.map(function (topic) {
       return topic.name;
     });
     if (wrongNames.length > 0) {
@@ -6552,21 +6449,18 @@ function renderMockTests() {
 
     const scoreEl = document.createElement("span");
     scoreEl.className = "mock-test-score tabular-nums";
-    scoreEl.textContent = mock.score + "/" + mock.maxScore + " (" + percent + "%)";
+    const percentEl = document.createElement("strong");
+    percentEl.textContent = percent + "%";
+    scoreEl.append(percentEl, " " + mock.score + "/" + mock.maxScore);
 
-    const queueBtn = document.createElement("button");
-    queueBtn.type = "button";
-    queueBtn.className = "mock-queue-btn";
-    queueBtn.textContent = "Plan revision";
-    queueBtn.setAttribute("aria-label", "Queue revision topic from " + mock.title);
-    queueBtn.setAttribute("title", "Plan a revision from this mock");
-    queueBtn.addEventListener("click", function () {
-      const prefillTopic =
-        mock.note && mock.note.trim().length > 0 ? mock.note.trim() : mock.title;
-      openRevisionDialog({
-        topic: prefillTopic,
-        dueDate: Core.addLocalDays(getLocalDateString(new Date()), 1),
-      });
+    const wrongBtn = document.createElement("button");
+    wrongBtn.type = "button";
+    wrongBtn.className = "mock-wrong-btn";
+    wrongBtn.textContent = "Wrong topics";
+    wrongBtn.hidden = state.topics.length === 0;
+    wrongBtn.setAttribute("aria-label", "Mark the topics you got wrong in " + mock.title);
+    wrongBtn.addEventListener("click", function () {
+      pickWrongTopics(mock.id);
     });
 
     const editBtn = document.createElement("button");
@@ -6591,7 +6485,7 @@ function renderMockTests() {
 
     const actionsWrap = document.createElement("div");
     actionsWrap.className = "mock-test-actions";
-    actionsWrap.appendChild(queueBtn);
+    actionsWrap.appendChild(wrongBtn);
     actionsWrap.appendChild(editBtn);
     actionsWrap.appendChild(delBtn);
 
@@ -6693,26 +6587,7 @@ function renderMockTrendChart(stats) {
     elements.mockChartCutoffNote.hidden = true;
   }
 
-  // Subtle vertical gradient area under the trend line
-  const defs = document.createElementNS(SVG_NS, "defs");
-  const grad = document.createElementNS(SVG_NS, "linearGradient");
-  grad.setAttribute("id", "mock-trend-area-grad");
-  grad.setAttribute("x1", "0");
-  grad.setAttribute("y1", "0");
-  grad.setAttribute("x2", "0");
-  grad.setAttribute("y2", "1");
-  const stopTop = document.createElementNS(SVG_NS, "stop");
-  stopTop.setAttribute("offset", "0%");
-  stopTop.setAttribute("class", "mock-area-stop-top");
-  const stopBottom = document.createElementNS(SVG_NS, "stop");
-  stopBottom.setAttribute("offset", "100%");
-  stopBottom.setAttribute("class", "mock-area-stop-bottom");
-  grad.appendChild(stopTop);
-  grad.appendChild(stopBottom);
-  defs.appendChild(grad);
-  svg.appendChild(defs);
-
-  // Polyline trend + gradient fill area
+  // The line, with a flat tint under it
   const coords = [];
   for (let i = 0; i < points.length; i += 1) {
     coords.push(toX(i).toFixed(1) + "," + toY(points[i].percent).toFixed(1));
@@ -6824,44 +6699,41 @@ function renderMockTrendChart(stats) {
   elements.mockChartContainer.appendChild(svg);
 }
 
-// Pick wrong topics from a list; tap a picked one to take it out again.
-function renderMockWeakTopics() {
-  const select = elements.mockWeakSelect;
-  select.textContent = "";
-  select.appendChild(new Option("Add a topic", ""));
-  Core.buildSyllabusMap(state.topics, [], Date.now()).groups.forEach(function (group) {
-    const options = document.createElement("optgroup");
-    options.label = group.subject;
-    group.tiles.forEach(function (tile) {
-      if (!state.mockWeakIds.includes(tile.topic.id)) {
-        options.appendChild(new Option(tile.topic.name, tile.topic.id));
-      }
-    });
-    select.appendChild(options);
+function getMockById(mockId) {
+  return state.mockTests.find(function (mock) {
+    return mock.id === mockId;
   });
+}
 
-  elements.mockWeakList.textContent = "";
-  const picked = state.mockWeakIds.map(getTopicById).filter(Boolean);
-  picked.forEach(function (topic) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "mock-weak-topic";
-    button.setAttribute("data-ink", Core.getSubjectInk(topic.subject, state.labels).id);
-    button.setAttribute("aria-label", "Remove " + topic.name);
-    button.textContent = topic.name;
-    button.addEventListener("click", function () {
-      state.mockWeakIds = state.mockWeakIds.filter(function (id) {
-        return id !== topic.id;
-      });
-      renderMockWeakTopics();
-      select.focus();
-    });
-    elements.mockWeakList.appendChild(button);
+// Wrong topics are tapped on the map itself, see renderMap in syllabus.js.
+function pickWrongTopics(mockId) {
+  switchView("map", { wrongMockId: mockId });
+}
+
+function toggleWrongTopic(topicId) {
+  const mock = getMockById(state.wrongMockId);
+  const others = mock.weakTopicIds.filter(function (id) {
+    return id !== topicId;
   });
-  elements.mockWeakHint.textContent =
-    picked.length > 0
-      ? "These dim on your map until you study them again. Tap one to remove it."
-      : "They dim on your map until you study them again.";
+  mock.weakTopicIds = others.length === mock.weakTopicIds.length ? others.concat(topicId) : others;
+  saveMockTests(state.mockTests);
+  renderMapView();
+}
+
+function finishWrongTopics() {
+  const mock = getMockById(state.wrongMockId);
+  switchView("insights", { insightsTab: "revisions" });
+  if (mock) {
+    showToast(getMockSavedMessage(mock), { durationMs: TOAST_INFO_DURATION_MS });
+  }
+}
+
+function setMockPaper(paper) {
+  state.mockDraftPaper = paper;
+  elements.mockPaperButtons.forEach(function (button) {
+    button.setAttribute("aria-pressed", button.getAttribute("data-mock-paper") === paper ? "true" : "false");
+  });
+  elements.mockCutoffField.hidden = paper === "csat"; // Always 33%.
 }
 
 function getMockSavedMessage(mock) {
@@ -6899,28 +6771,8 @@ function openMockDialog(mockToEdit) {
     elements.mockAccuracyInput.value = "";
     elements.mockNoteInput.value = "";
   }
-  if (elements.mockQueueSubjectSelect) {
-    elements.mockQueueSubjectSelect.textContent = "";
-    for (let i = 0; i < state.labels.length; i += 1) {
-      const opt = document.createElement("option");
-      opt.value = state.labels[i];
-      opt.textContent = state.labels[i];
-      if (state.labels[i] === state.selectedLabel) {
-        opt.selected = true;
-      }
-      elements.mockQueueSubjectSelect.appendChild(opt);
-    }
-  }
-  if (elements.mockQueueTopicInput) {
-    elements.mockQueueTopicInput.value = "";
-  }
-  if (elements.mockQueueDetails) {
-    elements.mockQueueDetails.open = false;
-    elements.mockQueueDetails.hidden = state.topics.length > 0;
-  }
-  state.mockWeakIds = isEditing ? mockToEdit.weakTopicIds.slice() : [];
-  elements.mockWeakField.hidden = state.topics.length === 0;
-  renderMockWeakTopics();
+  setMockPaper(isEditing ? mockToEdit.paper : state.mockView);
+  elements.mockNextHint.hidden = isEditing || state.topics.length === 0;
   setFeedback(elements.mockFormFeedback, "", "");
   elements.mockDialogBackdrop.hidden = false;
   elements.mockTitleInput.focus();
@@ -6948,28 +6800,8 @@ function submitMockForm(event) {
     cutoff: elements.mockCutoffInput.value,
     accuracy: elements.mockAccuracyInput.value,
     note: elements.mockNoteInput.value,
-    weakTopicIds: state.mockWeakIds,
-  };
-
-  const queueTopic = elements.mockQueueTopicInput
-    ? elements.mockQueueTopicInput.value.trim()
-    : "";
-  const buildQueuedTopic = function () {
-    if (queueTopic.length === 0) {
-      return { valid: true, item: null };
-    }
-    const queueSubject =
-      (elements.mockQueueSubjectSelect && elements.mockQueueSubjectSelect.value) ||
-      state.selectedLabel ||
-      state.labels[0];
-    return Core.createRevisionItem(
-      {
-        subject: queueSubject,
-        topic: queueTopic,
-        dueDate: Core.addLocalDays(getLocalDateString(new Date()), 1),
-      },
-      { crypto: window.crypto, nowMs: Date.now(), referenceDate: new Date() }
-    );
+    paper: state.mockDraftPaper,
+    weakTopicIds: state.editingMockId ? getMockById(state.editingMockId)?.weakTopicIds : [],
   };
 
   if (state.editingMockId) {
@@ -6989,31 +6821,15 @@ function submitMockForm(event) {
       setFeedback(elements.mockFormFeedback, updated.error, "error");
       return;
     }
-    const queuedEdit = buildQueuedTopic();
-    if (!queuedEdit.valid) {
-      setFeedback(elements.mockFormFeedback, queuedEdit.error, "error");
-      return;
-    }
     state.mockTests[idx] = updated.mockTest;
+    state.mockView = updated.mockTest.paper;
     saveMockTests(state.mockTests);
-    if (queuedEdit.item) {
-      state.revisionQueue.push(queuedEdit.item);
-      saveRevisionQueue(state.revisionQueue);
-    }
     closeMockDialog();
     renderTodayAndStreak();
     if (state.currentView === "insights") {
       renderMockTests();
-      if (queuedEdit.item) {
-        renderRevisionQueue();
-      }
     }
-    showToast(
-      queuedEdit.item
-        ? "Mock updated · Added topic to Revision Queue"
-        : "Updated " + updated.mockTest.title,
-      { durationMs: TOAST_INFO_DURATION_MS }
-    );
+    showToast("Updated " + updated.mockTest.title, { durationMs: TOAST_INFO_DURATION_MS });
     return;
   }
 
@@ -7022,32 +6838,17 @@ function submitMockForm(event) {
     setFeedback(elements.mockFormFeedback, created.error, "error");
     return;
   }
-  const queuedCreate = buildQueuedTopic();
-  if (!queuedCreate.valid) {
-    setFeedback(elements.mockFormFeedback, queuedCreate.error, "error");
-    return;
-  }
-
   state.mockTests.push(created.mockTest);
   saveMockTests(state.mockTests);
-  if (queuedCreate.item) {
-    state.revisionQueue.push(queuedCreate.item);
-    saveRevisionQueue(state.revisionQueue);
-  }
+  state.mockView = created.mockTest.paper;
   closeMockDialog();
   renderTodayAndStreak();
-  if (state.currentView === "insights") {
-    renderInsights();
-    if (queuedCreate.item) {
-      renderRevisionQueue();
-    }
+  if (state.topics.length > 0) {
+    pickWrongTopics(created.mockTest.id);
+    return;
   }
-  showToast(
-    queuedCreate.item
-      ? "Mock saved · Added topic to Revision Queue"
-      : getMockSavedMessage(created.mockTest),
-    { durationMs: TOAST_INFO_DURATION_MS }
-  );
+  renderInsights();
+  showToast(getMockSavedMessage(created.mockTest), { durationMs: TOAST_INFO_DURATION_MS });
 }
 
 function deleteMockTest(mockId) {
@@ -7086,185 +6887,6 @@ function deleteMockTest(mockId) {
   });
 }
 
-function renderRevisionQueue() {
-  const now = new Date();
-  const due = Core.getDueRevisions(state.revisionQueue, now);
-  const upcoming = Core.getUpcomingRevisions(state.revisionQueue, now);
-  const combined = due.concat(upcoming);
-
-  elements.revisionQueueCounts.textContent = due.length + " due · " + upcoming.length + " upcoming";
-  elements.revisionQueueList.textContent = "";
-
-  const hasItems = combined.length > 0;
-  elements.revisionQueueEmpty.hidden = hasItems;
-  elements.revisionQueueList.hidden = !hasItems;
-  if (!hasItems) {
-    return;
-  }
-
-  for (let i = 0; i < combined.length; i += 1) {
-    const item = combined[i];
-    const isDue = i < due.length;
-
-    const li = document.createElement("li");
-    li.className = "revision-queue-row";
-
-    const main = document.createElement("div");
-    main.className = "revision-queue-main";
-
-    const topicLine = document.createElement("div");
-    topicLine.className = "revision-queue-topic-line";
-    topicLine.appendChild(createSubjectDot(item.subject));
-
-    const topicEl = document.createElement("span");
-    topicEl.className = "revision-queue-topic";
-    topicEl.textContent = item.topic;
-    topicLine.appendChild(topicEl);
-
-    const statusTag = document.createElement("span");
-    statusTag.className = item.isOverdue
-      ? "revision-due-tag is-overdue"
-      : isDue
-        ? "revision-due-tag is-due-today"
-        : "revision-due-tag";
-    if (item.isOverdue) {
-      statusTag.textContent = item.daysOverdue + "d overdue";
-    } else if (isDue) {
-      statusTag.textContent = "Due today";
-    } else {
-      statusTag.textContent = "Due " + Core.formatReadableDate(item.dueDate).replace(/ \d{4}$/, "");
-    }
-    const subLine = document.createElement("div");
-    subLine.className = "revision-queue-sub-line";
-
-    const subjEl = document.createElement("span");
-    subjEl.className = "revision-queue-subject";
-    subjEl.textContent = item.subject;
-
-    const sepEl = document.createElement("span");
-    sepEl.className = "revision-queue-sep";
-    sepEl.setAttribute("aria-hidden", "true");
-    sepEl.textContent = "·";
-
-    subLine.appendChild(subjEl);
-    subLine.appendChild(sepEl);
-    subLine.appendChild(statusTag);
-
-    main.appendChild(topicLine);
-    main.appendChild(subLine);
-
-    const actions = document.createElement("div");
-    actions.className = "revision-queue-actions";
-
-    const startBtn = document.createElement("button");
-    startBtn.type = "button";
-    startBtn.className = "revision-start-btn";
-    startBtn.textContent = "Start";
-    startBtn.setAttribute("aria-label", "Start revising " + item.topic);
-    startBtn.addEventListener("click", function () {
-      startRevisionSession(item);
-    });
-
-    const doneBtn = document.createElement("button");
-    doneBtn.type = "button";
-    doneBtn.className = "icon-btn icon-btn-sm revision-done-btn";
-    doneBtn.setAttribute("aria-label", "Mark " + item.topic + " as revised");
-    doneBtn.setAttribute("title", "Mark as revised");
-    doneBtn.appendChild(createCheckIcon());
-    doneBtn.addEventListener("click", function () {
-      markRevisionDone(item.id);
-    });
-
-    const delBtn = document.createElement("button");
-    delBtn.type = "button";
-    delBtn.className = "icon-btn icon-btn-sm icon-btn-delete";
-    delBtn.setAttribute("aria-label", "Delete revision " + item.topic);
-    delBtn.setAttribute("title", "Delete revision");
-    delBtn.appendChild(createTrashIcon());
-    delBtn.addEventListener("click", function () {
-      deleteRevisionItem(item.id);
-    });
-
-    actions.appendChild(startBtn);
-    actions.appendChild(doneBtn);
-    actions.appendChild(delBtn);
-
-    li.appendChild(main);
-    li.appendChild(actions);
-    elements.revisionQueueList.appendChild(li);
-  }
-}
-
-function openRevisionDialog(prefill) {
-  const opts = prefill && typeof prefill === "object" ? prefill : {};
-  state.dialogLastFocus = document.activeElement;
-  const preferredSubject =
-    typeof opts.subject === "string" && opts.subject.trim().length > 0
-      ? opts.subject.trim()
-      : state.selectedLabel;
-  elements.revisionSubjectSelect.textContent = "";
-  for (let i = 0; i < state.labels.length; i += 1) {
-    const opt = document.createElement("option");
-    opt.value = state.labels[i];
-    opt.textContent = state.labels[i];
-    if (state.labels[i].toLowerCase() === preferredSubject.toLowerCase()) {
-      opt.selected = true;
-    }
-    elements.revisionSubjectSelect.appendChild(opt);
-  }
-  const hasTopicPrefill = typeof opts.topic === "string" && opts.topic.trim().length > 0;
-  elements.revisionTopicInput.value = hasTopicPrefill
-    ? opts.topic.trim().slice(0, Core.LIMITS.MAX_REVISION_TOPIC_LENGTH)
-    : "";
-  elements.revisionDueInput.value =
-    typeof opts.dueDate === "string" && Core.isValidDateString(opts.dueDate)
-      ? opts.dueDate
-      : Core.addLocalDays(getLocalDateString(new Date()), 1);
-  setFeedback(elements.revisionFormFeedback, "", "");
-  elements.revisionDialogBackdrop.hidden = false;
-  if (hasTopicPrefill) {
-    elements.revisionSubjectSelect.focus();
-  } else {
-    elements.revisionTopicInput.focus();
-  }
-}
-
-function closeRevisionDialog() {
-  if (elements.revisionDialogBackdrop.hidden) {
-    return;
-  }
-  elements.revisionDialogBackdrop.hidden = true;
-  if (state.dialogLastFocus && typeof state.dialogLastFocus.focus === "function") {
-    state.dialogLastFocus.focus();
-  }
-  state.dialogLastFocus = null;
-}
-
-function submitRevisionForm(event) {
-  event.preventDefault();
-  const created = Core.createRevisionItem(
-    {
-      subject: elements.revisionSubjectSelect.value,
-      topic: elements.revisionTopicInput.value,
-      dueDate: elements.revisionDueInput.value,
-    },
-    { crypto: window.crypto, nowMs: Date.now(), referenceDate: new Date() }
-  );
-  if (!created.valid) {
-    setFeedback(elements.revisionFormFeedback, created.error, "error");
-    return;
-  }
-
-  state.revisionQueue.push(created.item);
-  saveRevisionQueue(state.revisionQueue);
-  closeRevisionDialog();
-  renderTodayAndStreak();
-  if (state.currentView === "insights") {
-    renderRevisionQueue();
-  }
-  showToast("Scheduled " + created.item.topic, { durationMs: TOAST_INFO_DURATION_MS });
-}
-
 function renderInsightsSubTabs() {
   const activeTab = elements.insightsTabPanels[state.insightsTab] ? state.insightsTab : "overview";
   state.insightsTab = activeTab;
@@ -7299,12 +6921,11 @@ function renderInsights() {
   elements.shareButton.hidden = !canShareStudy();
   elements.insightsEmptyCard.hidden = hasSessions;
   elements.insightsKpiGrid.hidden = !hasSessions;
-  elements.heatmapPanel.hidden = !hasSessions;
+  elements.progressMore.hidden = !hasSessions;
   elements.chartPanel.hidden = !hasSessions;
   elements.studyLogPanel.hidden = false;
 
   if (state.insightsTab === "revisions") {
-    renderRevisionQueue();
     renderMockTests();
     return;
   }
@@ -7608,10 +7229,6 @@ function renderStampTopic(stamp) {
       : window.DFTSyllabus.describeHours(memory) + " done." +
         (memory.state === "new" ? "" : " Starts fading in about " + lasts);
   }
-  if (elements.stampMore.dataset.sessionId !== stamp.sessionId) {
-    elements.stampMore.dataset.sessionId = stamp.sessionId;
-    elements.stampMore.open = false;
-  }
 }
 
 function persistTopic(topic) {
@@ -7621,15 +7238,6 @@ function persistTopic(topic) {
       return ok;
     })
   );
-}
-
-function markTopicCovered(topicId) {
-  const topic = state.topics.find(function (item) {
-    return item.id === topicId;
-  });
-  if (topic && topic.status === "not_covered") {
-    setTopicKnown(topicId, true);
-  }
 }
 
 function setTopicKnown(topicId, known) {
@@ -7665,11 +7273,11 @@ function startTopicSession(topicId) {
   });
 }
 
-function startUpscMap() {
+function startUpscMap(isQuiet) {
   const preset = Core.EXAM_PRESETS.find(function (item) {
     return item.id === "upsc";
   });
-  applyExamPreset(Object.assign({ packId: preset.id }, preset));
+  applyExamPreset(Object.assign({ packId: preset.id }, preset), isQuiet);
 }
 
 function savePlanItems(items, undoText) {
@@ -7695,6 +7303,7 @@ function fillPlanWeek() {
     labels: state.labels,
     labelTargets: state.labelTargets,
     goalMinutes: state.goalMinutes,
+    hasNews: state.planner.news.on,
     nowMs: Date.now(),
   });
   const added = items.length - state.planner.items.length;
@@ -7812,6 +7421,7 @@ function renderReminder() {
   const reminder = state.planner.reminder;
   const canNotify = "Notification" in window && window.Notification.permission === "granted";
   elements.reminderToggle.setAttribute("aria-checked", reminder.on ? "true" : "false");
+  elements.newsToggle.setAttribute("aria-checked", state.planner.news.on ? "true" : "false");
   if (document.activeElement !== elements.reminderTime) {
     elements.reminderTime.value = reminder.time;
   }
@@ -7827,12 +7437,39 @@ function renderMapView() {
   const pack = getExamPack("upsc");
   const isPreview = state.topics.length === 0;
   const topics = isPreview ? Core.applyExamPackTopics([], pack, 0).topics : state.topics;
+  const wrongMock = state.wrongMockId ? getMockById(state.wrongMockId) : null;
   const examDate = isPreview ? pack.officialExamDate : state.exam ? state.exam.date : "";
   window.DFTSyllabus.renderMap(elements.mapRoot, {
     topics: topics,
     labels: isPreview ? pack.subjects : state.labels,
     planner: state.planner,
     goalMinutes: state.goalMinutes,
+    // 4 hours is where everyone starts, 8 was the start before. Only then is it worth asking.
+    isGoalAsked: !state.planner.isGoalSet && (state.goalMinutes === 240 || state.goalMinutes === 480),
+    onSetGoal: function (minutes) {
+      setDailyGoal(minutes);
+      renderAll();
+    },
+    onToggleNews: function () {
+      savePlanner({ news: Core.toggleNewsDay(state.planner.news, getLocalDateString(new Date())) });
+      renderMapView();
+    },
+    wrongMock: wrongMock || null,
+    onToggleWrong: toggleWrongTopic,
+    onWrongDone: finishWrongTopics,
+    isBackupDue:
+      !isPreview &&
+      Core.isBackupDue({
+        sessions: state.sessions,
+        lastBackupAt: state.lastBackupAt,
+        askedAt: state.planner.backupAskedAt,
+        nowMs: Date.now(),
+      }),
+    onBackup: saveCopy,
+    onBackupLater: function () {
+      savePlanner({ backupAskedAt: Date.now() });
+      renderMapView();
+    },
     todaySeconds: getTodaySecondsWithLive(Date.now()).totalSeconds,
     sessions: state.sessions,
     mockTests: state.mockTests,
@@ -7842,7 +7479,9 @@ function renderMapView() {
     getSubjectInk: function (subjectName) {
       return Core.getSubjectInk(subjectName, isPreview ? pack.subjects : state.labels);
     },
-    onBegin: startUpscMap,
+    onBegin: function () {
+      startUpscMap(true); // The map itself shows that it is ready.
+    },
     onShare: canShareStudy() ? openShareDialog : null,
     onEditTopics: function () {
       switchView("syllabus");
@@ -7860,10 +7499,8 @@ function renderMapView() {
           });
     },
     onStartRevision: startRevisionSession,
-    onOpenRevisions: function () {
-      switchView("insights");
-      setInsightsTab("revisions");
-    },
+    onRevisionDone: markRevisionDone,
+    onRemoveRevision: deleteRevisionItem,
     onStartPlanned: startPlannedItem,
     onSavePlan: savePlanItems,
     onFillWeek: fillPlanWeek,
@@ -8190,7 +7827,12 @@ function setupEventListeners() {
 
   // Tapping the time goes to the number that sets it.
   elements.timerDisplay.addEventListener("click", function () {
-    (getSelectedStep() ? elements.blockMinutes : elements.pomodoroStudy).focus();
+    if (getSelectedStep()) {
+      elements.blockMinutes.focus();
+      return;
+    }
+    setPomodoroCustom(true);
+    elements.pomodoroStudy.focus();
   });
 
   // Primary, Finish, and Discard timer controls
@@ -8200,15 +7842,7 @@ function setupEventListeners() {
   });
   for (let i = 0; i < elements.stampBreakButtons.length; i += 1) {
     elements.stampBreakButtons[i].addEventListener("click", function () {
-      flushStampNoteSave();
       startBreak(this.getAttribute("data-break-minutes"));
-    });
-  }
-  for (let i = 0; i < elements.stampModeButtons.length; i += 1) {
-    elements.stampModeButtons[i].addEventListener("click", function () {
-      applyBlockCompleteSessionPatch({
-        mode: this.getAttribute("data-stamp-mode"),
-      });
     });
   }
   for (let i = 0; i < elements.stampConfidenceButtons.length; i += 1) {
@@ -8223,30 +7857,8 @@ function setupEventListeners() {
       });
     });
   }
-  if (elements.stampNoteInput) {
-    elements.stampNoteInput.addEventListener("input", function () {
-      if (!state.blockComplete) {
-        return;
-      }
-      if (state.stampNoteSaveTimeoutId !== null) {
-        window.clearTimeout(state.stampNoteSaveTimeoutId);
-      }
-      state.stampNoteSaveTimeoutId = window.setTimeout(flushStampNoteSave, NOTE_SAVE_DEBOUNCE_MS);
-    });
-    elements.stampNoteInput.addEventListener("blur", flushStampNoteSave);
-  }
-  for (let i = 0; i < elements.stampReviseChips.length; i += 1) {
-    elements.stampReviseChips[i].addEventListener("click", function () {
-      flushStampNoteSave();
-      toggleStampRevision(this.getAttribute("data-revise-days"));
-    });
-  }
   elements.manualSessionSubject.addEventListener("change", function () {
     renderManualTopicOptions(null);
-  });
-  elements.keepGoingButton.addEventListener("click", function () {
-    flushStampNoteSave();
-    keepGoingFromBlockComplete();
   });
   elements.blockCompleteUndoButton.addEventListener("click", undoBlockComplete);
   elements.blockCompleteDoneButton.addEventListener("click", function () {
@@ -8254,7 +7866,6 @@ function setupEventListeners() {
     const topicId = stamp && stamp.previousActiveSession ? stamp.previousActiveSession.topicId : null;
     dismissBlockComplete();
     if (topicId) {
-      markTopicCovered(topicId);
       state.litTopicId = topicId;
       switchView("map");
     }
@@ -8272,6 +7883,7 @@ function setupEventListeners() {
       const presetId = this.getAttribute("data-seq-preset");
       const defaultLabel = state.selectedLabel || state.labels[0];
       state.selectedStepId = null;
+      state.isPomodoroCustom = false;
       setPomodoroSteps(
         Core.buildSequencePreset(presetId, defaultLabel).map(function (step) {
           return step.type === "study"
@@ -8382,6 +7994,10 @@ function setupEventListeners() {
   });
 
   // Settings: Completion sound
+  elements.newsToggle.addEventListener("click", function () {
+    savePlanner({ news: Object.assign({}, state.planner.news, { on: !state.planner.news.on }) });
+    renderReminder();
+  });
   elements.reminderToggle.addEventListener("click", function () {
     setReminderOn(!state.planner.reminder.on);
   });
@@ -8405,7 +8021,9 @@ function setupEventListeners() {
 
   // Settings: Target Exam
   elements.examDateInput.addEventListener("change", updateExamDate);
-  elements.upscSetupButton.addEventListener("click", startUpscMap);
+  elements.upscSetupButton.addEventListener("click", function () {
+    startUpscMap();
+  });
   elements.editSubjectsButton.addEventListener("click", function () {
     state.isEditingSubjects = !state.isEditingSubjects;
     renderLabels();
@@ -8477,27 +8095,19 @@ function setupEventListeners() {
       closeMockDialog();
     }
   });
-  elements.mockWeakSelect.addEventListener("change", function () {
-    if (elements.mockWeakSelect.value) {
-      state.mockWeakIds.push(elements.mockWeakSelect.value);
-      renderMockWeakTopics();
-      elements.mockWeakSelect.focus();
-    }
+  elements.mockPaperButtons.forEach(function (button) {
+    button.addEventListener("click", function () {
+      setMockPaper(button.getAttribute("data-mock-paper"));
+    });
+  });
+  elements.mockViewButtons.forEach(function (button) {
+    button.addEventListener("click", function () {
+      state.mockView = button.getAttribute("data-mock-view");
+      state.selectedMockId = "";
+      renderMockTests();
+    });
   });
   elements.mockTestForm.addEventListener("submit", submitMockForm);
-
-  // Revision Queue dialog & triggers
-  elements.addRevisionButton.addEventListener("click", function () {
-    openRevisionDialog();
-  });
-  elements.revisionDialogCloseButton.addEventListener("click", closeRevisionDialog);
-  elements.revisionCancelButton.addEventListener("click", closeRevisionDialog);
-  elements.revisionDialogBackdrop.addEventListener("click", function (event) {
-    if (event.target === elements.revisionDialogBackdrop) {
-      closeRevisionDialog();
-    }
-  });
-  elements.revisionForm.addEventListener("submit", submitRevisionForm);
 
   // Shortcuts dialog
   elements.openShortcutsButton.addEventListener("click", openShortcutsDialog);
@@ -8598,11 +8208,6 @@ function setupEventListeners() {
       if (!elements.mockDialogBackdrop.hidden) {
         event.preventDefault();
         closeMockDialog();
-        return;
-      }
-      if (!elements.revisionDialogBackdrop.hidden) {
-        event.preventDefault();
-        closeRevisionDialog();
         return;
       }
       if (!elements.shareBackdrop.hidden) {

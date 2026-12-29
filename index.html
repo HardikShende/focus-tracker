@@ -3,8 +3,17 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Paperlamp</title>
+  <title>Paperlamp: the UPSC Prelims syllabus on one screen</title>
   <meta name="description" content="See your whole UPSC Prelims syllabus on one screen, know what is fading, and study it.">
+
+  <!-- What WhatsApp, Telegram and others show for a shared link. Pictures need a full address. -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Paperlamp">
+  <meta property="og:title" content="The whole UPSC Prelims syllabus, on one screen">
+  <meta property="og:description" content="Every topic fills with colour as you study it, and fades when you leave it alone. Free, no sign-up.">
+  <meta property="og:url" content="https://paperlamp-upsc.vercel.app/">
+  <meta property="og:image" content="https://paperlamp-upsc.vercel.app/icons/icon-512.png">
+  <meta name="twitter:card" content="summary">
 
   <!-- PWA & Mobile App Meta -->
   <link rel="manifest" href="manifest.webmanifest">
@@ -45,14 +54,13 @@
 </head>
 <body data-view="focus" data-hydrated="pending">
   <div class="app-shell">
-    <!-- Precision Top Navigation Bar (56px sticky on desktop >= 1024px; compact Focus header on mobile <= 1023px) -->
+    <!-- Top bar: the name on every screen, the tabs from 1024px up -->
     <header id="top-nav" class="top-nav" aria-label="Primary navigation">
       <div class="top-nav-inner">
         <div class="top-nav-left">
           <span class="top-nav-brand">
             <span class="brand-name">paperlamp</span>
           </span>
-          <span class="top-nav-mobile-title">Timer</span>
         </div>
 
         <nav class="top-nav-links" aria-label="Views">
@@ -279,18 +287,19 @@
 
             <!-- Centered controls below the timer -->
             <div class="focus-below-ring">
-              <!-- Nothing selected: these three numbers shape every round. Block selected: they shape that block. -->
+              <!-- Nothing selected: pick a ready plan, or Custom for three numbers. Block selected: its own controls. -->
               <div id="sequence-builder" class="pomodoro-actions" role="group" aria-label="Pomodoro setup" hidden>
                 <div id="pomodoro-presets">
-                  <div class="pomodoro-fields">
-                    <label class="pomodoro-field">Study<input type="number" id="pomodoro-study" inputmode="numeric" min="1" max="240" placeholder="–" aria-label="Study minutes"></label>
-                    <label class="pomodoro-field">Break<input type="number" id="pomodoro-break" inputmode="numeric" min="0" max="240" placeholder="–" aria-label="Break minutes"></label>
-                    <label class="pomodoro-field">Rounds<input type="number" id="pomodoro-rounds" inputmode="numeric" min="1" max="12"></label>
-                  </div>
                   <div class="pomodoro-row">
                     <button type="button" class="pomodoro-action" data-seq-preset="25-5-4">25 × 4</button>
                     <button type="button" class="pomodoro-action" data-seq-preset="50-10-2">50 × 2</button>
+                    <button type="button" id="pomodoro-custom" class="pomodoro-action" aria-expanded="false" aria-controls="pomodoro-numbers">Custom</button>
                     <button type="button" id="sequence-auto-plan-btn" class="pomodoro-action">Plan for me</button>
+                  </div>
+                  <div id="pomodoro-numbers" class="pomodoro-fields" hidden>
+                    <label class="pomodoro-field">Study<input type="number" id="pomodoro-study" inputmode="numeric" min="1" max="240" placeholder="–" aria-label="Study minutes"></label>
+                    <label class="pomodoro-field">Break<input type="number" id="pomodoro-break" inputmode="numeric" min="0" max="240" placeholder="–" aria-label="Break minutes"></label>
+                    <label class="pomodoro-field">Rounds<input type="number" id="pomodoro-rounds" inputmode="numeric" min="1" max="12"></label>
                   </div>
                 </div>
                 <div id="pomodoro-edit" hidden>
@@ -378,43 +387,7 @@
                   </div>
                 </div>
 
-                <details id="stamp-more" class="stamp-more">
-                <summary>Edit or plan a revision</summary>
-                <div class="stamp-edit-group">
-                  <div id="stamp-mode-selector" class="mode-selector stamp-mode-selector" role="group" aria-label="Edit session mode">
-                    <button type="button" class="mode-btn" data-stamp-mode="learn" aria-pressed="false">Learn</button>
-                    <button type="button" class="mode-btn" data-stamp-mode="revise" aria-pressed="false">Revise</button>
-                    <button type="button" class="mode-btn" data-stamp-mode="practice" aria-pressed="false">Practice</button>
-                  </div>
-                  <label for="stamp-note-input" class="visually-hidden">Session note</label>
-                  <input
-                    type="text"
-                    id="stamp-note-input"
-                    class="text-input stamp-note-input"
-                    placeholder="Session note"
-                    maxlength="140"
-                    autocomplete="off"
-                  >
-                </div>
-
-                <div class="stamp-revise-group" role="group" aria-label="Schedule spaced repetition revision">
-                  <div class="stamp-revise-header">
-                    <span class="stamp-revise-label">Revise again</span>
-                    <span id="stamp-revise-status" class="stamp-revise-status" aria-live="polite" hidden>Scheduled</span>
-                  </div>
-                  <div class="stamp-revise-row">
-                    <button type="button" class="stamp-revise-chip tabular-nums" data-revise-days="1" aria-pressed="false">+1d</button>
-                    <button type="button" class="stamp-revise-chip tabular-nums" data-revise-days="3" aria-pressed="false">+3d</button>
-                    <button type="button" class="stamp-revise-chip tabular-nums" data-revise-days="7" aria-pressed="false">+7d</button>
-                  </div>
-                </div>
-
-                </details>
-
                 <div class="block-complete-actions">
-                  <button type="button" id="keep-going-button" class="btn btn-secondary block-complete-secondary">
-                    Keep going (+15m)
-                  </button>
                   <button type="button" id="block-complete-done-button" class="btn btn-primary block-complete-done">
                     Done
                   </button>
@@ -470,7 +443,7 @@
           <!-- Insights Sub-Tabs (Overview | Revisions & Mocks | Study Log) -->
           <div id="insights-subtabs" class="insights-subtabs" role="tablist" aria-label="Insights sections">
             <button type="button" class="mode-tab-btn insights-tab-btn" data-insights-tab="overview" role="tab" aria-selected="true" aria-controls="insights-tab-overview">Overview</button>
-            <button type="button" class="mode-tab-btn insights-tab-btn" data-insights-tab="revisions" role="tab" aria-selected="false" aria-controls="insights-tab-revisions">Mocks &amp; revision</button>
+            <button type="button" class="mode-tab-btn insights-tab-btn" data-insights-tab="revisions" role="tab" aria-selected="false" aria-controls="insights-tab-revisions">Mocks</button>
             <button type="button" class="mode-tab-btn insights-tab-btn" data-insights-tab="log" role="tab" aria-selected="false" aria-controls="insights-tab-log">Study log</button>
           </div>
           <button type="button" id="share-button" class="map-link" hidden>Share</button>
@@ -478,7 +451,9 @@
 
           <!-- TAB 1: Overview -->
           <div id="insights-tab-overview" class="insights-tab-panel" role="tabpanel">
-            <!-- Am I covering enough? One number, one sentence, one chart. -->
+            <!-- Like the map: the big number on the left, what to do about it on the right. -->
+            <div class="progress-top">
+            <div class="progress-main">
             <section id="coverage-panel" class="coverage" aria-labelledby="coverage-heading" hidden>
               <h2 id="coverage-heading" class="map-days"></h2>
               <p id="coverage-line" class="map-line"></p>
@@ -486,7 +461,7 @@
               <div id="coverage-chart" class="coverage-chart"></div>
             </section>
 
-            <!-- Insights Empty State (shown when total logged sessions === 0) -->
+            <!-- Shown until something is studied -->
             <section id="insights-empty-card" class="panel insights-empty-card" aria-labelledby="insights-empty-title" hidden>
               <h2 id="insights-empty-title" class="insights-empty-title">Nothing studied yet</h2>
               <p id="insights-empty-exam" class="insights-empty-exam tabular-nums" hidden></p>
@@ -496,18 +471,18 @@
                 <button type="button" id="insights-empty-log-btn" class="btn btn-secondary">Log offline study</button>
               </div>
             </section>
-
-            <!-- What to repair first: wrong in a mock, then the most faded -->
+            </div>
+            <!-- What to repair first: wrong in a mock, subjects never opened, then the most faded -->
             <section id="attention-panel" class="panel" aria-labelledby="attention-heading" hidden>
               <div class="panel-header"><h2 id="attention-heading" class="panel-title">Fix these first</h2></div>
               <ul id="attention-list" class="attention-list"></ul>
             </section>
+            </div>
 
             <section id="insights-kpi-grid" class="week-section" aria-labelledby="week-heading">
               <div>
                 <div class="panel-header"><h2 id="week-heading" class="panel-title">Last 7 days</h2></div>
-                <p id="stat-week-total" class="week-total tabular-nums">0h</p>
-                <p class="week-line tabular-nums"><span id="stat-week-sessions"></span><span id="stat-week-average"></span><span id="stat-streak"></span></p>
+                <p class="week-line tabular-nums"><strong id="stat-week-total">0h</strong><span id="stat-week-sessions"></span><span id="stat-week-average"></span><span id="stat-streak"></span></p>
               </div>
             <div class="progress-columns">
             <!-- Daily Trend (7 days) -->
@@ -540,7 +515,10 @@
             </div>
             </section>
 
-            <!-- Study Consistency Goal-Ring Dot Matrix (30 weeks default, expands up to 38) -->
+            <details id="progress-more" class="progress-more" hidden>
+            <summary>Every day, and how you studied</summary>
+            <div class="progress-more-body">
+            <!-- One dot per day, up to 38 weeks -->
             <section id="heatmap-panel" class="panel heatmap-panel" aria-labelledby="heatmap-heading">
               <div class="panel-header heatmap-panel-header">
                 <h2 id="heatmap-heading" class="panel-title">Every day</h2>
@@ -566,6 +544,8 @@
               <p id="session-modes-summary" class="week-line"></p>
               <div id="session-modes-bar" class="mode-rows"></div>
             </section>
+            </div>
+            </details>
           </div>
 
           <!-- TAB 2: Revisions & Mocks -->
@@ -574,16 +554,18 @@
             <section id="mock-tests-panel" class="panel mock-tests-panel" aria-labelledby="mock-tests-heading">
               <div class="panel-header mock-tests-header">
                 <h2 id="mock-tests-heading" class="panel-title">Mock tests</h2>
-                <button type="button" id="log-mock-button" class="btn btn-secondary btn-compact">
-                  Log a mock
-                </button>
               </div>
-              <p id="mock-tests-empty" class="mock-empty-line">
-                Log a full mock or a sectional test and your score trend appears here.
-              </p>
+              <div class="mock-controls">
+                <button type="button" id="log-mock-button" class="btn btn-secondary btn-compact">Log a mock</button>
+                <div class="mode-selector" role="group" aria-label="Paper">
+                  <button type="button" class="mode-btn" data-mock-view="gs" aria-pressed="true">GS</button>
+                  <button type="button" class="mode-btn" data-mock-view="csat" aria-pressed="false">CSAT</button>
+                </div>
+              </div>
+              <p id="mock-tests-empty" class="mock-empty-line"></p>
               <div id="mock-tests-content" class="mock-tests-content" hidden>
                 <p id="mock-stat-latest" class="week-total tabular-nums">0%</p>
-                <p class="week-line tabular-nums"><span>in your latest mock</span><span id="mock-stat-trend"></span><span id="mock-stat-avg"></span><span id="mock-stat-best"></span></p>
+                <p class="week-line tabular-nums"><span id="mock-stat-line"></span><span id="mock-stat-trend"></span><span id="mock-stat-avg"></span><span id="mock-stat-best"></span></p>
                 <div id="mock-chart-wrap" class="mock-chart-wrap" hidden>
                   <div class="mock-chart-meta">
                     <span id="mock-chart-tooltip" class="chart-tooltip tabular-nums" aria-live="polite" hidden></span>
@@ -595,22 +577,6 @@
               </div>
             </section>
 
-            <!-- Spaced-Repetition Revision Queue -->
-            <section id="revision-queue-panel" class="panel revision-queue-panel" aria-labelledby="revision-queue-heading">
-              <div class="panel-header revision-queue-header">
-                <div class="revision-queue-title-group">
-                  <h2 id="revision-queue-heading" class="panel-title">Planned revisions</h2>
-                  <span id="revision-queue-counts" class="panel-meta tabular-nums">0 due · 0 upcoming</span>
-                </div>
-                <button type="button" id="add-revision-button" class="btn btn-secondary btn-compact">
-                  Add
-                </button>
-              </div>
-              <p id="revision-queue-empty" class="mock-empty-line">
-                Nothing planned. The map already brings back topics as they fade, so use this only for a fixed date.
-              </p>
-              <ul id="revision-queue-list" class="revision-queue-list" aria-label="Scheduled revisions" hidden></ul>
-            </section>
           </div>
 
           <!-- TAB 3: Study Log -->
@@ -622,11 +588,11 @@
                   <h2 id="study-log-heading" class="panel-title">Study log</h2>
                   <span id="study-log-count" class="panel-meta tabular-nums">0 sessions</span>
                 </div>
+              </div>
+              <div class="study-log-controls">
                 <button type="button" id="log-session-button" class="btn btn-secondary btn-compact">
                   Log offline study
                 </button>
-              </div>
-              <div class="study-log-controls">
                 <div class="log-subject-filter-wrap">
                   <label for="log-subject-filter" class="visually-hidden">Filter study log by subject</label>
                   <select id="log-subject-filter" class="text-input log-subject-select" aria-label="Filter study log by subject">
@@ -835,6 +801,12 @@
             <a id="reminder-calendar" class="btn-link" target="_blank" rel="noopener noreferrer" hidden>Add to Google Calendar</a>
             <div class="setting-row setting-row-inline">
               <div class="setting-copy">
+                <span class="setting-label" id="news-label">Newspaper on my day</span>
+              </div>
+              <button type="button" id="news-toggle" class="toggle-switch" role="switch" aria-checked="true" aria-labelledby="news-label"></button>
+            </div>
+            <div class="setting-row setting-row-inline">
+              <div class="setting-copy">
                 <span class="setting-label" id="sound-enabled-label">Sound when a round ends</span>
               </div>
               <button
@@ -884,7 +856,7 @@
                 type="file"
                 id="import-file-input"
                 class="visually-hidden"
-                accept=".json,application/json"
+                accept=".json,.txt,application/json,text/plain"
                 tabindex="-1"
                 aria-label="Choose a JSON backup file to import"
               >
@@ -959,41 +931,10 @@
 
   <!-- Mobile Bottom Tab Bar (< 1024px) -->
   <nav class="tab-bar" aria-label="Navigation">
-    <button type="button" class="tab-item" data-nav="map">
-      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <rect x="4" y="4" width="9" height="7" rx="1"></rect>
-        <rect x="16" y="4" width="4" height="7" rx="1"></rect>
-        <rect x="4" y="14" width="4" height="6" rx="1"></rect>
-        <rect x="11" y="14" width="9" height="6" rx="1"></rect>
-      </svg>
-      <span>Map</span>
-    </button>
-    <button type="button" class="tab-item" data-nav="focus">
-      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="9"></circle>
-        <polyline points="12 7 12 12 15.5 14"></polyline>
-      </svg>
-      <span>Timer</span>
-    </button>
-    <button type="button" class="tab-item" data-nav="insights">
-      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <line x1="6" y1="20" x2="6" y2="14"></line>
-        <line x1="12" y1="20" x2="12" y2="8"></line>
-        <line x1="18" y1="20" x2="18" y2="4"></line>
-      </svg>
-      <span>Progress</span>
-    </button>
-    <button type="button" class="tab-item" data-nav="settings">
-      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <line x1="4" y1="6" x2="20" y2="6"></line>
-        <circle cx="9" cy="6" r="2"></circle>
-        <line x1="4" y1="12" x2="20" y2="12"></line>
-        <circle cx="15" cy="12" r="2"></circle>
-        <line x1="4" y1="18" x2="20" y2="18"></line>
-        <circle cx="11" cy="18" r="2"></circle>
-      </svg>
-      <span>Profile</span>
-    </button>
+    <button type="button" class="tab-item" data-nav="map"><span>Map</span></button>
+    <button type="button" class="tab-item" data-nav="focus"><span>Timer</span></button>
+    <button type="button" class="tab-item" data-nav="insights"><span>Progress</span></button>
+    <button type="button" class="tab-item" data-nav="settings"><span>Profile</span></button>
   </nav>
 
   <!-- Toast notification (for Undo and brief notices) -->
@@ -1191,6 +1132,10 @@
         </button>
       </div>
       <form id="mock-test-form" class="manual-session-form" novalidate>
+        <div class="mode-selector" role="group" aria-label="Paper">
+          <button type="button" class="mode-btn" data-mock-paper="gs" aria-pressed="true">GS Paper I</button>
+          <button type="button" class="mode-btn" data-mock-paper="csat" aria-pressed="false">CSAT</button>
+        </div>
         <label class="custom-field">
           <span class="custom-field-label">Test name</span>
           <input type="text" id="mock-title-input" class="text-input" placeholder="e.g. Full Mock 4" maxlength="80" autocomplete="off">
@@ -1210,7 +1155,7 @@
             <span class="custom-field-label">Max score</span>
             <input type="number" id="mock-max-input" class="text-input tabular-nums" min="1" step="1" inputmode="decimal" placeholder="200">
           </label>
-          <label class="custom-field">
+          <label id="mock-cutoff-field" class="custom-field">
             <span class="custom-field-label">Cutoff (optional)</span>
             <input type="number" id="mock-cutoff-input" class="text-input tabular-nums" min="0" step="0.25" inputmode="decimal" placeholder="95">
           </label>
@@ -1223,69 +1168,11 @@
           <span class="custom-field-label">Note (optional)</span>
           <input type="text" id="mock-note-input" class="text-input" placeholder="Weak areas or takeaways" maxlength="240" autocomplete="off">
         </label>
-        <div id="mock-weak-field" class="custom-field" hidden>
-          <label class="custom-field-label" for="mock-weak-select">Topics you got wrong (optional)</label>
-          <select id="mock-weak-select" class="text-input manual-session-select"></select>
-          <div id="mock-weak-list" class="mock-weak-list" role="group" aria-label="Topics you got wrong"></div>
-          <p id="mock-weak-hint" class="mock-weak-hint"></p>
-        </div>
-        <details id="mock-queue-details" class="mock-queue-details">
-          <summary class="mock-queue-summary">Queue weak topic (+1d)</summary>
-          <div class="mock-queue-fields">
-            <label class="custom-field">
-              <span class="custom-field-label">Topic</span>
-              <input type="text" id="mock-queue-topic-input" class="text-input" placeholder="e.g. Scheduling algorithms" maxlength="140" autocomplete="off">
-            </label>
-            <label class="custom-field">
-              <span class="custom-field-label">Subject</span>
-              <select id="mock-queue-subject-select" class="text-input manual-session-select"></select>
-            </label>
-          </div>
-        </details>
+        <p id="mock-next-hint" class="mock-weak-hint">Next you tap the topics you got wrong.</p>
         <p id="mock-form-feedback" class="feedback-line" aria-live="polite"></p>
         <div class="dialog-actions">
           <button type="button" id="mock-cancel-button" class="btn btn-quiet">Cancel</button>
           <button type="submit" id="mock-save-button" class="btn btn-primary">Save mock</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- Add Revision Topic Dialog -->
-  <div id="revision-dialog-backdrop" class="dialog-backdrop" hidden>
-    <div
-      id="revision-dialog"
-      class="dialog"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="revision-dialog-title"
-    >
-      <div class="dialog-header">
-        <h2 id="revision-dialog-title" class="dialog-title">Add revision topic</h2>
-        <button type="button" id="revision-dialog-close-button" class="icon-btn icon-btn-sm" aria-label="Close revision dialog">
-          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18"></line>
-            <line x1="6" y1="6" x2="18" y2="18"></line>
-          </svg>
-        </button>
-      </div>
-      <form id="revision-form" class="manual-session-form" novalidate>
-        <label class="custom-field">
-          <span class="custom-field-label">Subject</span>
-          <select id="revision-subject-select" class="text-input manual-session-select"></select>
-        </label>
-        <label class="custom-field">
-          <span class="custom-field-label">Topic</span>
-          <input type="text" id="revision-topic-input" class="text-input" placeholder="e.g. Fundamental Rights" maxlength="140" autocomplete="off">
-        </label>
-        <label class="custom-field">
-          <span class="custom-field-label">Due date</span>
-          <input type="date" id="revision-due-input" class="text-input tabular-nums">
-        </label>
-        <p id="revision-form-feedback" class="feedback-line" aria-live="polite"></p>
-        <div class="dialog-actions">
-          <button type="button" id="revision-cancel-button" class="btn btn-quiet">Cancel</button>
-          <button type="submit" class="btn btn-primary">Schedule</button>
         </div>
       </form>
     </div>
